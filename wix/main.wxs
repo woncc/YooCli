@@ -16,7 +16,7 @@
         Id="*"
         Name="YooCli"
         UpgradeCode="72AC2201-C9B3-46EF-8235-CD5CA897247E"
-        Manufacturer="meatshell contributors"
+        Manufacturer="YooCli contributors"
         Language="1033"
         Codepage="1252"
         Version="$(var.Version)">
@@ -24,7 +24,7 @@
         <Package Id="*"
             Keywords="Installer"
             Description="YooCli - lightweight Rust + Slint SSH/terminal client"
-            Manufacturer="meatshell contributors"
+            Manufacturer="YooCli contributors"
             InstallerVersion="450"
             Languages="1033"
             Compressed="yes"
@@ -33,14 +33,16 @@
 
         <!--
           The GUI stack (winit/Slint) imports SystemParametersInfoForDpi, which
-          arrived with Windows 10 1607; on Windows 8.1 / Server 2012 R2 the
-          binary only fails at launch with "entry point not found" (#639).
-          VersionNT 1000 = Windows 10/11 and Server 2016+; 8.1 / 2012 R2 report
-          603. `Installed` keeps repair and uninstall working on a machine that
-          no longer qualifies.
+          arrived with Windows 10 1607. Windows Installer may report 603
+          even on Windows 10, so compare the actual build number (KB3202260).
         -->
+        <Property Id="WINDOWSBUILDNUMBER" Secure="yes">
+            <RegistrySearch Id="ReadWindowsBuild" Root="HKLM" Win64="yes"
+                Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                Name="CurrentBuildNumber" Type="raw"/>
+        </Property>
         <Condition Message="YooCli needs Windows 10 (1607) or newer. Windows 8.1 and Windows Server 2012 R2 are not supported: the GUI needs the SystemParametersInfoForDpi API introduced in Windows 10 1607.">
-            Installed OR (VersionNT64 &gt;= 1000)
+            Installed OR (VersionNT64 AND WINDOWSBUILDNUMBER AND (14393 &lt;= WINDOWSBUILDNUMBER))
         </Condition>
 
         <!-- Replace an older install in place instead of erroring out. -->

@@ -131,9 +131,6 @@ jobs:
           esac
           sh scripts/fetch_openh264.sh "$PLATFORM" "$ARCH" \
             "target/${{ matrix.target }}/release/$LIBNAME"
-          # cargo-wix reads from target/release; keep a copy there.
-          mkdir -p target/release
-          cp "target/${{ matrix.target }}/release/$LIBNAME" "target/release/$LIBNAME"
           echo "OPENH264=$LIBNAME" >> "$GITHUB_ENV"
 
       - name: Verify binary version
@@ -211,13 +208,23 @@ jobs:
         shell: pwsh
         run: |
           $VERSION = $env:VERSION
-          # WiX 3 toolset (candle/light) that cargo-wix drives.
-          choco install wixtoolset -y --no-progress
-          $candle = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($candle) { $env:PATH = "$($candle.DirectoryName);$env:PATH" }
-          cargo install cargo-wix --locked
-          cargo wix --no-build --nocapture --target ${{ matrix.target }} --output "yoocli-$VERSION-windows-x86_64.msi"
-          echo "MSI=yoocli-$VERSION-windows-x86_64.msi" >> $env:GITHUB_ENV
+          $bin = "target\${{ matrix.target }}\release"
+          $msi = "yoocli-$VERSION-windows-x86_64.msi"
+          $tools = "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe"
+          if (!(Test-Path $tools)) { choco install wixtoolset -y --no-progress }
+          $candle = Get-Item $tools | Select-Object -First 1
+          & $candle.FullName -nologo -arch x64 -ext WixUtilExtension "-dVersion=$($VERSION.TrimStart('v'))" "-dCargoTargetBinDir=$bin" -out main.wixobj wix\main.wxs
+          if ($LASTEXITCODE) { throw "WiX compilation failed" }
+          & (Join-Path $candle.DirectoryName 'light.exe') -nologo -ext WixUIExtension -ext WixUtilExtension -out $msi main.wixobj
+          if ($LASTEXITCODE) { throw "WiX linking failed" }
+          $setup = Start-Process msiexec.exe -ArgumentList "/i $msi /qn /norestart /l*v install.log" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+            Select-String -Path install.log -Pattern 'Return value 3' -Context 8,1
+            throw "MSI installation failed ($($setup.ExitCode))"
+          }
+          $installed = Join-Path $env:ProgramFiles 'YooCli\yoocli.exe'
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash "$bin\yoocli.exe").Hash) { throw "Installed binary mismatch" }
+          echo "MSI=$msi" >> $env:GITHUB_ENV
 
       # Drag-to-Applications disk image (#503): the download for manual
       # installs, and the package dmg-aware builds prefer for one-click
