@@ -771,7 +771,10 @@ struct ConnectionEnvelope {
 impl ConfigStore {
     pub(crate) fn protected_connections(&self, password: &str, confirmation: &str) -> Result<(String, usize)> {
         if password.chars().count() < MIN_PASSPHRASE_CHARS || password.trim().is_empty() || password != confirmation {
-            bail!("Enter a matching passphrase of at least 8 characters");
+            bail!(crate::i18n::t(
+                "请两次输入相同的文件口令，至少 8 个字符",
+                "Enter a matching passphrase of at least 8 characters",
+            ));
         }
         let mut sessions = self.cache.sessions.clone();
         for s in &mut sessions {
@@ -781,7 +784,10 @@ impl ConfigStore {
         let count = sessions.len();
         let sealed = seal_document(&sessions, password, DEFAULT_KDF, CONNECTION_AAD)?;
         if sealed.ciphertext.len() > (CONNECTION_LIMIT + 16).div_ceil(3) * 4 {
-            bail!("connection export exceeds the size limit");
+            bail!(crate::i18n::t(
+                "导出的连接文件超出大小限制",
+                "connection export exceeds the size limit",
+            ));
         }
         let envelope = ConnectionEnvelope { hicli_connections: 2, sealed };
         Ok((serde_json::to_string(&envelope)?, count))
@@ -792,18 +798,30 @@ impl ConfigStore {
             return self.import_json(raw);
         }
         if raw.len() > ENVELOPE_LIMIT || password.is_empty() {
-            bail!("invalid connection file or missing passphrase");
+            bail!(crate::i18n::t(
+                "连接文件无效或缺少文件口令",
+                "invalid connection file or missing passphrase",
+            ));
         }
         let envelope: ConnectionEnvelope = serde_json::from_str(raw)
-            .map_err(|_| anyhow::anyhow!("invalid encrypted file; select legacy import only for older files"))?;
+            .map_err(|_| anyhow::anyhow!(crate::i18n::t(
+                "加密文件无效。仅在导入旧版文件时勾选旧版导入",
+                "invalid encrypted file; select legacy import only for older files",
+            )))?;
         let sealed = envelope.sealed;
         if envelope.hicli_connections != 2 || sealed.m_cost_kib != DEFAULT_KDF.m_cost_kib
             || sealed.t_cost != DEFAULT_KDF.t_cost || sealed.p_cost != DEFAULT_KDF.p_cost
             || sealed.salt.len() != 22 || sealed.nonce.len() != 16 {
-            bail!("invalid connection file");
+            bail!(crate::i18n::t(
+                "连接文件无效",
+                "invalid connection file",
+            ));
         }
         let sessions: Vec<Session> = open_document(&sealed, password, CONNECTION_AAD)
-            .map_err(|_| anyhow::anyhow!("incorrect passphrase or damaged connection file"))?;
+            .map_err(|_| anyhow::anyhow!(crate::i18n::t(
+                "文件口令错误或连接文件已损坏",
+                "incorrect passphrase or damaged connection file",
+            )))?;
         let result = self.merge_sessions(sessions, false, false)?;
         Ok((result.added, result.skipped))
     }

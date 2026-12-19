@@ -621,6 +621,9 @@ msgstr "向右拆分"
 msgid "Split down"
 msgstr "向下拆分"
 
+msgid "Merge panes"
+msgstr "合并窗格"
+
 msgid "Close tab"
 msgstr "关闭标签页"
 

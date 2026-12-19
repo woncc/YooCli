@@ -149,14 +149,12 @@ pub(super) fn jump_candidates(
         if s.kind != SessionKind::Ssh || s.id == exclude_id {
             continue;
         }
+        let user = s.login_user().trim();
+        let target = if user.is_empty() { s.host.clone() } else { format!("{user}@{}", s.host) };
         let label = if s.name.trim().is_empty() {
-            if s.user.trim().is_empty() {
-                s.host.clone()
-            } else {
-                format!("{}@{}", s.user, s.host)
-            }
+            target
         } else {
-            format!("{} ({}@{}:{})", s.name, s.user, s.host, s.port)
+            format!("{} ({target}:{})", s.name, s.port)
         };
         labels.push(label.into());
         ids.push(s.id.clone().into());

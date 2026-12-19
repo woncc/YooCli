@@ -144,10 +144,10 @@ fn detail(session: &Session) -> String {
         } else {
             format!("{}:{}", session.host, session.port)
         };
-        if session.user.is_empty() {
+        if session.login_user().is_empty() {
             host
         } else {
-            format!("{}@{host}", session.user)
+            format!("{}@{host}", session.login_user())
         }
     };
     match session.kind {
@@ -283,6 +283,12 @@ mod tests {
         assert_eq!(detail(&ssh), "jeff@192.168.100.41");
         ssh.port = 2222;
         assert_eq!(detail(&ssh), "jeff@192.168.100.41:2222");
+
+        let mut blank = ssh.clone();
+        blank.user.clear();
+        assert_eq!(detail(&blank), "192.168.100.41:2222");
+        blank.default_root = true;
+        assert_eq!(detail(&blank), "root@192.168.100.41:2222");
 
         let mut rdp = ssh.clone();
         rdp.kind = SessionKind::Rdp;

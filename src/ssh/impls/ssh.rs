@@ -2489,7 +2489,7 @@ async fn run_session(
     let _ = events.send(SessionEvent::Status(format!(
         "{} {}@{}:{} ...",
         t("连接中", "Connecting"),
-        session.user,
+        session.login_user(),
         session.host,
         session.port
     )));
@@ -2531,7 +2531,7 @@ async fn run_session(
         AuthResult::Failed => {
             tracing::warn!(
                 "ssh authentication failed for {}@{}",
-                session.user,
+                session.login_user(),
                 session.host
             );
             let _ = events.send(SessionEvent::Closed(
@@ -2638,7 +2638,7 @@ async fn run_session(
     let _ = events.send(SessionEvent::Status(format!(
         "{} {}@{}",
         t("已连接", "Connected"),
-        session.user,
+        session.login_user(),
         session.host
     )));
     if let Some(warning) = x11_warning {
@@ -3530,7 +3530,7 @@ async fn run_session(
     disconnect_ssh(&*handle.lock().await, "bye").await;
     // The shell pump loop only exits when the channel closes / EOFs (incl. a
     // peer/bastion-initiated disconnect), so record it for #86 diagnostics.
-    tracing::warn!("ssh connection closed ({}@{})", session.user, session.host);
+    tracing::warn!("ssh connection closed ({}@{})", session.login_user(), session.host);
     let _ = events.send(SessionEvent::Closed(
         t("连接已关闭", "connection closed").into(),
     ));
