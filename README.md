@@ -26,7 +26,7 @@ JVM 压到几十 MB 原生级别。
 
 ## 下载与安装
 
-每次打 `v*` 标签，GitHub Actions 会自动构建 **Windows / Linux / macOS** 三平台二进制，
+每次打 `v*` 标签，GitHub Actions 会自动构建 **Windows / macOS**  安装包，
 发布到 [Releases](https://github.com/woncc/YooCli/releases) 页面。
 
 ### Windows
@@ -35,46 +35,9 @@ JVM 压到几十 MB 原生级别。
 
 系统要求 **Windows 10（1607）或更高，含 Windows Server 2016+**。Windows 8.1 / Server 2012 R2 缺少 GUI 依赖使用的 `SystemParametersInfoForDpi`（Windows 10 1607 才引入），双击会提示「无法定位程序输入点」；这是系统 API 缺失，不是安装包损坏，升级系统后即可正常运行（MSI 安装器会在安装前拦截并提示）。
 
-### Linux
-
-```bash
-tar -xzf yoocli-*-linux-x86_64.tar.gz
-cd yoocli-*-linux-x86_64
-./yoocli                                  # 直接运行
-# 可选：系统级安装程序、图标和启动器入口（需要 sudo）
-chmod +x install-linux.sh && ./install-linux.sh
-```
-
-一键安装会将程序安装到 `/usr/local/bin/yoocli`，启动器安装到
-`/usr/local/share/applications/yoocli.desktop`，图标安装到
-`/usr/local/share/icons/hicolor/512x512/apps/yoocli.png`，并清理旧版 tar 包留下的用户级同名启动器。
-
-> 需要 glibc ≥ 2.35（Ubuntu 22.04+ / Debian 12+）。Wayland 下首次装完图标可能要注销重登一次。
-
-Debian / Ubuntu 也可以直接装 `.deb`，Fedora / RHEL / openSUSE 装 `.rpm`（x86_64 与 aarch64 都有）。
-以这两种方式安装后，应用内的一键更新会通过 apt / dnf 完成：
-
-```bash
-sudo apt install ./yoocli-*-linux-x86_64.deb   # Debian / Ubuntu
-sudo dnf install ./yoocli-*-linux-x86_64.rpm   # Fedora / RHEL
-```
-
-从源码 `cargo run`（Linux Mint / Ubuntu / Debian）需要先安装 Slint/winit/rfd 等用到的系统开发包：
-
-```bash
-sudo apt update
-sudo apt install -y --no-install-recommends \
-  build-essential pkg-config cmake \
-  libfontconfig1-dev libfreetype6-dev \
-  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libgl1-mesa-dev libegl1-mesa-dev libgtk-3-dev \
-  libudev-dev
-```
-
 ### macOS
 
-下载得到的是 `.zip`，里面是 `YooCli.app` 应用程序包：
+可从 `.dmg` 拖入「应用程序」，或下载 `.zip`，里面是 `YooCli.app` 应用程序包：
 
 ```bash
 # 解压(aarch64 = Apple 芯片，x86_64 = Intel)
@@ -92,6 +55,21 @@ open /Applications/YooCli.app
 > 需要 macOS 11 Big Sur 或更高版本，支持 Apple Silicon 和 Intel Mac。
 
 > 从源码构建见下方 [运行](#运行)。
+
+### Linux（仅源码构建）
+
+从源码 `cargo run`（Linux Mint / Ubuntu / Debian）需要先安装 Slint/winit/rfd 等用到的系统开发包：
+
+```bash
+sudo apt update
+sudo apt install -y --no-install-recommends \
+  build-essential pkg-config cmake \
+  libfontconfig1-dev libfreetype6-dev \
+  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libgl1-mesa-dev libegl1-mesa-dev libgtk-3-dev \
+  libudev-dev
+```
 
 ## 功能
 
@@ -114,7 +92,7 @@ open /Applications/YooCli.app
 - [x] 系统托盘：关闭主窗口后会话继续运行；从托盘恢复或新建窗口，选择“退出”才结束程序。
 - [x] 快捷命令 + 命令输入框（可群发到所有会话）+ 命令历史
 - [x] 串口 / Telnet 会话
-- [x] RDP 远程桌面：只保存主机 / 端口 / 用户名 / 密码 / 域，分辨率可选全屏 / 常见分辨率 / 自定义，连接时交给远程桌面客户端（Windows 用系统自带 `mstsc`；Linux / macOS 用 FreeRDP 的 `xfreerdp3` / `xfreerdp`，需自行安装，Flatpak 版已内置）
+- [x] RDP 远程桌面：只保存主机 / 端口 / 用户名 / 密码 / 域，分辨率可选全屏 / 常见分辨率 / 自定义，连接时交给远程桌面客户端（Windows 用系统自带 `mstsc`；Linux / macOS 用 FreeRDP 的 `xfreerdp3` / `xfreerdp`，需自行安装）
   - Linux / macOS 的 RDP 会话可单独设置证书策略、网络类型、声音、剪贴板、GFX 和旧版 TLS 兼容选项。高级参数每行填写一个 FreeRDP 参数，例如 `/bpp:24` 或 `/drive:资料,/tmp/中文路径`；也支持 `网络=局域网`、`音频=开` 等中文别名以及 `network=lan`、`sound=on` 等英文别名。点击“预览 FreeRDP 参数”可查看最终参数列表（不包含保存的密码）。主机、账号、密码、证书及分辨率等冲突参数不能在高级参数中覆盖；密码始终通过标准输入传递。Windows 的 `mstsc` 不使用这些 FreeRDP 专属参数。
 - [x] 出站代理（SOCKS5 / HTTP）
 - [x] 导入 `~/.ssh/config`

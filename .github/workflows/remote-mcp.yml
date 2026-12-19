@@ -1,9 +1,8 @@
-name: Remote MCP checks and headless Linux
+name: Remote MCP checks
 
 on:
   push:
     branches: ["feat/authenticated-remote-mcp"]
-    tags: ["v*-remote.*"]
   pull_request:
     paths:
       - "src/mcp/**"
@@ -27,8 +26,6 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install build and synthetic test dependencies
@@ -68,32 +65,3 @@ jobs:
           python3 tests/ssh_jump_chain_e2e.py --exe target/release/yoocli
           python3 tests/ssh_jump_chain_e2e.py --exe target/release/yoocli --stage-timeouts
           python3 tests/sftp_folder_e2e.py --exe target/release/yoocli
-      - name: Stage portable headless package
-        shell: bash
-        run: |
-          set -eu
-          VERSION="$(target/release/yoocli --version | cut -d' ' -f2)"
-          STAGE="yoocli-v${VERSION}-linux-x86_64-headless"
-          mkdir -p "$STAGE/docs"
-          cp target/release/yoocli "$STAGE/"
-          cp README.md README.en.md THIRD_PARTY_NOTICES.md "$STAGE/"
-          cp docs/REMOTE_MCP.md "$STAGE/docs/"
-          printf 'Headless CLI/MCP service; no desktop GUI.\nSource: %s\nVersion: %s\n' "$GITHUB_SHA" "$VERSION" > "$STAGE/BUILD_INFO.txt"
-          tar -czf "$STAGE.tar.gz" "$STAGE"
-          sha256sum "$STAGE.tar.gz" > "$STAGE.tar.gz.sha256"
-          echo "ASSET=$STAGE.tar.gz" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-x86_64-headless
-          path: |
-            ${{ env.ASSET }}
-            ${{ env.ASSET }}.sha256
-      - name: Attach tested headless service to fork release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          prerelease: true
-          fail_on_unmatched_files: true
-          files: |
-            ${{ env.ASSET }}
-            ${{ env.ASSET }}.sha256

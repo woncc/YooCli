@@ -150,7 +150,7 @@ fn only_the_release_flatpak_bundle_with_host_access_updates_itself() {
 }
 
 #[test]
-fn system_install_asset_names_match_the_release_workflow() {
+fn legacy_linux_system_install_asset_names_remain_readable() {
     let exe = PathBuf::from("/usr/bin/yoocli");
     assert_eq!(
         asset_names(&Target::Deb { exe: exe.clone() }, "v0.8.0", "aarch64", Some("glibc228")),
@@ -164,14 +164,10 @@ fn system_install_asset_names_match_the_release_workflow() {
         asset_names(&Target::Flatpak { system: false, instance: "1".into() }, "v0.8.0", "x86_64", None),
         ["yoocli-v0.8.0-linux-x86_64.flatpak"]
     );
-    let workflow = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/release.yml"));
-    assert!(workflow.contains("yoocli-${{ github.ref_name }}-linux-x86_64.flatpak"));
-    assert!(workflow.contains(r#"DEB="target/debian/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb""#));
     assert_eq!(
         asset_names(&Target::Rpm { exe: "/usr/bin/yoocli".into() }, "v0.8.0", "x86_64", None),
         ["yoocli-v0.8.0-linux-x86_64.rpm"]
     );
-    assert!(workflow.contains(r#"RPM="target/generate-rpm/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.rpm""#));
 }
 
 #[test]
@@ -386,15 +382,17 @@ fn release_workflow_keeps_the_macos_update_zip() {
     let mac = &mac[..mac.find("elif").unwrap()];
     assert!(mac.contains(r#"ditto -c -k --keepParent "$APP" "${STAGE}.zip""#));
     assert!(mac.contains(r#"echo "ASSET=${STAGE}.zip" >> "$GITHUB_ENV""#));
-    // The step from its own "- name:" up to the next step's.
-    let start = workflow.find("- name: Attach to GitHub Release").unwrap();
-    let end = start + 1 + workflow[start + 1..].find("- name:").unwrap();
-    let attach = &workflow[start..end];
-    assert!(attach.contains("files: ${{ env.ASSET }}"));
-    assert!(attach.contains("fail_on_unmatched_files: true"));
-    // The .dmg is an extra, best-effort file.
+    // Only desktop ZIPs are mandatory. Wait for all targets and the
+    // Windows regressions before exposing a release or its manifest.
+    assert!(workflow.contains("needs: [check-version, regression, build]"));
+    assert!(workflow.contains("for platform in windows-x86_64 macos-aarch64 macos-x86_64;"));
+    assert!(workflow.contains(r#"unzip -tq "$base.zip""#));
+    assert!(workflow.contains(r#"files+=("$base.zip")"#));
+    assert!(workflow.contains(r#"--notes-file notes.md "${files[@]}""#));
     assert!(workflow.contains("- name: Build DMG (macOS)"));
-    assert!(workflow.contains("files: ${{ env.DMG }}"));
+    assert!(workflow.contains("path: ${{ env.DMG }}"));
+    assert!(!workflow.contains("linux-"));
+    assert!(!workflow.contains("unknown-linux"));
 }
 
 /// Build `<root>/yoocli-v9.9.9-linux-x86_64/{yoocli,README.md,docs/REMOTE_MCP.md}` as a .tar.gz.

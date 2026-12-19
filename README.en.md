@@ -28,7 +28,7 @@ the tens-of-MB range of a native binary.
 ## Download & install
 
 Every `v*` tag triggers a GitHub Actions build that produces native binaries for
-**Windows / Linux / macOS**, published on the
+**Windows / macOS**, published on the
 [Releases](https://github.com/woncc/YooCli/releases) page.
 
 ### Windows
@@ -37,50 +37,9 @@ Download `yoocli-*-windows-x86_64.zip`, unzip, and run `yoocli.exe`.
 
 Requires **Windows 10 (1607) or newer, including Windows Server 2016+**. Windows 8.1 / Server 2012 R2 lack `SystemParametersInfoForDpi` (introduced in Windows 10 1607), which the GUI stack imports, so launching shows "entry point not found"; that is a missing system API rather than a broken download, and upgrading the OS fixes it. The MSI installer refuses to install on those systems and explains why.
 
-### Linux
-
-```bash
-tar -xzf yoocli-*-linux-x86_64.tar.gz
-cd yoocli-*-linux-x86_64
-./yoocli                                  # run it directly
-# Optional: system-wide install of the binary, icon, and launcher (requires sudo)
-chmod +x install-linux.sh && ./install-linux.sh
-```
-
-The installer places the binary at `/usr/local/bin/yoocli`, the launcher at
-`/usr/local/share/applications/yoocli.desktop`, and the icon at
-`/usr/local/share/icons/hicolor/512x512/apps/yoocli.png`. It also removes a
-stale same-named user launcher left by older tarball installers.
-
-> Requires glibc ≥ 2.35 (Ubuntu 22.04+ / Debian 12+). On Wayland you may need to
-> log out/in once after installing the icon.
-
-Debian / Ubuntu can install the `.deb` instead, and Fedora / RHEL / openSUSE the
-`.rpm` (both for x86_64 and aarch64). Installed either way, the in-app one-click
-update goes through apt / dnf:
-
-```bash
-sudo apt install ./yoocli-*-linux-x86_64.deb   # Debian / Ubuntu
-sudo dnf install ./yoocli-*-linux-x86_64.rpm   # Fedora / RHEL
-```
-
-Building from source with `cargo run` on Linux Mint / Ubuntu / Debian requires
-the Slint/winit/rfd system development packages:
-
-```bash
-sudo apt update
-sudo apt install -y --no-install-recommends \
-  build-essential pkg-config cmake \
-  libfontconfig1-dev libfreetype6-dev \
-  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libgl1-mesa-dev libegl1-mesa-dev libgtk-3-dev \
-  libudev-dev
-```
-
 ### macOS
 
-The download is a `.zip` containing the `YooCli.app` bundle:
+Drag the app from the `.dmg` to Applications, or download the `.zip` containing the `YooCli.app` bundle:
 
 ```bash
 # Unzip (aarch64 = Apple Silicon, x86_64 = Intel)
@@ -98,6 +57,22 @@ open /Applications/YooCli.app
 > Requires macOS 11 Big Sur or later. Both Apple Silicon and Intel Macs are supported.
 
 > To build from source, see [Running](#running) below.
+
+### Linux (source only)
+
+Building from source with `cargo run` on Linux Mint / Ubuntu / Debian requires
+the Slint/winit/rfd system development packages:
+
+```bash
+sudo apt update
+sudo apt install -y --no-install-recommends \
+  build-essential pkg-config cmake \
+  libfontconfig1-dev libfreetype6-dev \
+  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libgl1-mesa-dev libegl1-mesa-dev libgtk-3-dev \
+  libudev-dev
+```
 
 ## Features
 
@@ -120,7 +95,7 @@ open /Applications/YooCli.app
 - [x] System tray: closing the main window keeps sessions running; restore or create a window from the tray, or choose Quit to exit.
 - [x] Quick commands + command box (broadcast to all sessions) + command history
 - [x] Serial / Telnet sessions
-- [x] RDP remote desktop: stores host / port / user / password / domain with a resolution choice (full screen / common sizes / custom) and hands the session to a remote desktop client (`mstsc` on Windows; FreeRDP's `xfreerdp3` / `xfreerdp` on Linux / macOS — install it yourself, or use the Flatpak build, which bundles it)
+- [x] RDP remote desktop: stores host / port / user / password / domain with a resolution choice (full screen / common sizes / custom) and hands the session to a remote desktop client (`mstsc` on Windows; FreeRDP's `xfreerdp3` / `xfreerdp` on Linux / macOS — install it yourself)
   - On Linux / macOS, each RDP session can select certificate policy, network profile, sound, clipboard, GFX, and legacy TLS compatibility. Advanced arguments accept one native FreeRDP argument per line (for example `/bpp:24` or `/drive:share,/tmp/path`) or supported aliases such as `network=lan`, `sound=on`, `网络=局域网`, and `音频=开`. Preview shows the final argument list without the saved password. Host, identity, certificate, and display switches cannot be overridden there; passwords stay on stdin. These FreeRDP options do not apply to Windows `mstsc`.
 - [x] Outbound proxy (SOCKS5 / HTTP)
 - [x] Import `~/.ssh/config`
