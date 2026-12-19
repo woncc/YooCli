@@ -1266,9 +1266,8 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
     }
     // Global UI scale (#100): persist the percent and apply it live.
     {
-        let weak = window.as_weak();
+        let registry = registry.clone();
         let store = store.clone();
-        let editor_weak = editor_win.as_weak();
         window.on_set_ui_scale(move |percent: i32| {
             let clamped = (percent.max(0) as u32).clamp(80, 200);
             {
@@ -1276,16 +1275,16 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
                 s.set_ui_scale(clamped);
                 let _ = s.save();
             }
-            if let Some(w) = weak.upgrade() {
-                w.set_ui_scale(clamped as f32 / 100.0);
-            }
-            if let Some(editor) = editor_weak.upgrade() {
-                editor.set_ui_scale(clamped as f32 / 100.0);
-            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_ui_scale(clamped as f32 / 100.0);
+                    w.invoke_refresh_ui_type();
+                }
+            });
         });
     }
     {
-        let weak = window.as_weak();
+        let registry = registry.clone();
         let store = store.clone();
         window.on_set_panel_font(move |percent: i32| {
             let clamped = (percent.max(0) as u32).clamp(80, 160);
@@ -1294,9 +1293,11 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
                 s.set_panel_font(clamped);
                 let _ = s.save();
             }
-            if let Some(w) = weak.upgrade() {
-                w.set_panel_font(clamped as f32 / 100.0);
-            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_panel_font(clamped as f32 / 100.0);
+                }
+            });
         });
     }
 
