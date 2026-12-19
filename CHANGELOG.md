@@ -5,6 +5,18 @@ All notable changes are documented here. 本文件记录所有重要变更。
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-20
+
+- YooCli 现提供 Windows x64、macOS Apple Silicon 和 Intel 版本。Windows 可解压 ZIP，macOS 可使用 DMG 或 ZIP。macOS 应用采用临时签名，未公证。
+- 界面字体和字号可独立调整。终端可分别设置主字体和亚洲字体、四边留白、行距和字距。更改会同步到已打开的窗口。
+- 调整 Windows 字体匹配与小字号渲染，补齐缺少粗体字形时的处理。修复按住 Shift+Insert 时重复粘贴的问题。中文输入法和显示器上的实际观感仍待 Windows 实机复核。
+
+- YooCli ships for Windows x64 and both Apple Silicon and Intel Macs. macOS builds are ad-hoc signed and not notarized.
+- Customize UI typography separately from the terminal, choose a CJK font, and adjust padding and spacing across windows.
+- Improved Windows font matching, small text rendering and fallback bold. Holding Shift+Insert no longer repeats a paste. Physical keyboard, IME and display checks on Windows remain pending.
+
+### 上游变更 / Upstream changes
+
 - **最高透明度下弹窗不再“浮字”。** 壁纸透明度拉满时，设置 / 确认弹窗、菜单、下拉框和编辑器会保留一层随深 / 浅模式变化的玻璃底色（深色约 62%–68%，白天约 52%–58%），不再完全透明把文字直接压在壁纸上；「弹窗与菜单保持不透明」开关仍可一键改成完全实色。
 - **Dialogs no longer float on the wallpaper at maximum transparency.** With the wallpaper transparency slider at its highest, settings/confirm dialogs, menus, dropdowns and editors keep a mode-aware glass base (about 62–68% in dark mode, 52–58% in light mode) instead of going fully transparent and leaving text on top of the image; the "Opaque dialogs & menus" switch still pins them fully solid.
 
