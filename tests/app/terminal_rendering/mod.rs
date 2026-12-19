@@ -912,3 +912,24 @@ fn local_terminal_notices_stay_out_of_session_log_and_preserve_open_prompt() {
     assert!(!text.contains("Cannot open foo.bin"), "{text}");
     assert!(!text.contains("Disconnected"), "{text}");
 }
+
+#[test]
+fn repeated_alt_screen_refreshes_preserve_ordered_scrollback() {
+    let mut buf = make_buf(5, 40, &[], &[], 0);
+    for i in 0..30 {
+        let _ = buf.ingest(format!("line-{i:02}\r\n").as_bytes());
+    }
+    let history = |b: &TermBuffer| b.history.iter()
+        .map(|line| line.plain().to_string()).collect::<Vec<_>>();
+    let expected = history(&buf);
+    assert!(expected.len() > 5);
+    for _ in 0..3 {
+        let _ = buf.ingest(b"\x1b[?1049h\x1b[H\x1b[2J");
+        for _ in 0..8 {
+            let _ = buf.ingest(b"\x1b[H\x1b[2Jinteractive refresh");
+            let _ = buf.render();
+        }
+        let _ = buf.ingest(b"\x1b[H\x1b[2J\x1b[?1049l");
+        assert_eq!(history(&buf), expected);
+    }
+}
