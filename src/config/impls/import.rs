@@ -54,12 +54,16 @@ fn identity(session: &Session, sessions: &[Session]) -> Result<SessionIdentity> 
 }
 
 fn read_import(path: &Path) -> Result<String> {
+    read_bounded(path, MAX_IMPORT_BYTES)
+}
+
+pub(super) fn read_bounded(path: &Path, limit: usize) -> Result<String> {
     let metadata = fs::metadata(path).context("failed to inspect import file")?;
     if !metadata.is_file() {
         bail!("import source must be a regular JSON file");
     }
-    if metadata.len() > MAX_IMPORT_BYTES as u64 {
-        bail!("import file exceeds the 16 MiB limit");
+    if metadata.len() > limit as u64 {
+        bail!("import file exceeds the {} MiB limit", limit / 1048576);
     }
     let file = fs::File::open(path).context("failed to open import file")?;
     if !file
@@ -70,11 +74,11 @@ fn read_import(path: &Path) -> Result<String> {
         bail!("import source must be a regular JSON file");
     }
     let mut bytes = Vec::new();
-    file.take((MAX_IMPORT_BYTES + 1) as u64)
+    file.take((limit + 1) as u64)
         .read_to_end(&mut bytes)
         .context("failed to read import file")?;
-    if bytes.len() > MAX_IMPORT_BYTES {
-        bail!("import file exceeds the 16 MiB limit");
+    if bytes.len() > limit {
+        bail!("import file exceeds the {} MiB limit", limit / 1048576);
     }
     // Do not attach UTF-8/serde errors: they can quote credential-bearing input.
     String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("import file must be UTF-8 JSON"))
@@ -101,7 +105,7 @@ impl ConfigStore {
             )
         })?;
         let meatshell = value.get("meatshell_export").is_some() || value.get("sessions").is_some();
-        let mut sessions = if meatshell {
+        let sessions = if meatshell {
             if let Some(version) = value.get("meatshell_export") {
                 if version.as_u64() != Some(1) {
                     bail!("unsupported MeatShell export version; expected version 1");
@@ -118,6 +122,10 @@ impl ConfigStore {
             })?
         };
 
+        self.merge_sessions(sessions, meatshell, dry_run)
+    }
+
+    pub(super) fn merge_sessions(&mut self, mut sessions: Vec<Session>, decode_legacy: bool, dry_run: bool) -> Result<ImportSummary> {
         let mut source_ids = HashSet::new();
         for (index, session) in sessions.iter_mut().enumerate() {
             if session.id.trim().is_empty() || !source_ids.insert(session.id.clone()) {
@@ -140,7 +148,7 @@ impl ConfigStore {
             // Saved credentials (#526) are machine-local and never imported:
             // exports already carry each session's own copy of the login.
             session.credential_id.clear();
-            if meatshell {
+            if decode_legacy {
                 self.decode_import_secret(&mut session.password, index, "password")?;
                 self.decode_import_secret(&mut session.private_key_inline, index, "private key")?;
                 for trigger in &mut session.triggers {

@@ -21,6 +21,7 @@ export struct LaunchItem {
 
 // --- SingleTab -------------------------------------------------------------
 component SingleTab inherits Rectangle {
+    in property <bool> mask-list;
     in property <TabInfo> info;
     in property <bool> active;
     // A ghost is the floating copy that follows the cursor while its original is
@@ -142,7 +143,7 @@ component SingleTab inherits Rectangle {
         }
 
         title-text := Text {
-            text: info.title;
+            text: root.mask-list && info.kind == "terminal" && !info.local ? "****" : info.title;
             color: active ? Theme.text-primary : Theme.text-secondary;
             font-size: info.title_len > 24 ? 9px * Theme.ui-scale
                 : (info.title_len > 12 ? 10px * Theme.ui-scale : Theme.fs-sm);
@@ -270,6 +271,7 @@ component TabMenuItem inherits Rectangle {
 
 // --- TabBar ----------------------------------------------------------------
 export component TabBar inherits Rectangle {
+    in property <bool> mask-list;
     in property <[TabInfo]> tabs;
     in property <string> active-id;
     in property <bool> show-new-tab: true;
@@ -545,7 +547,7 @@ export component TabBar inherits Rectangle {
                         // The dragged tab leaves a hole; the ghost carries it.
                         opacity: root.reordering && i == root.drag-from ? 0.0 : 1.0;
                         animate x { duration: 120ms; easing: ease-out; }
-                        info: tab;
+                        info: tab; mask-list: root.mask-list;
                         active: tab.id == root.active-id;
                         selected => { root.tab-selected(tab.id); }
                         closed => { root.tab-closed(tab.id); }
@@ -598,7 +600,7 @@ export component TabBar inherits Rectangle {
             // compile-time constant, so stacking has to come from declaration order.
             if root.reordering && root.drag-from < root.tabs.length : SingleTab {
                 ghost: true;
-                info: root.tabs[root.drag-from];
+                info: root.tabs[root.drag-from]; mask-list: root.mask-list;
                 active: root.tabs[root.drag-from].id == root.active-id;
                 x: root.ghost-x;
                 y: 0px;

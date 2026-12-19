@@ -106,18 +106,11 @@ fn webdav_agent(accept_invalid_certs: bool) -> ureq::Agent {
 }
 
 fn webdav_error(e: ureq::Error) -> anyhow::Error {
-    if let ureq::Error::Status(status, response) = e {
-        let url = response.get_url().to_string();
-        let body = response.into_string().unwrap_or_default();
-        let body = body.trim();
-        let detail = if body.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", body.chars().take(240).collect::<String>())
-        };
+    // Never echo request URLs, credentials or server response bodies in UI errors.
+    if let ureq::Error::Status(status, _) = e {
         if status == 400 {
             return anyhow::anyhow!(
-                "{}: {url}: status code 400{detail}",
+                "{}: status code 400",
                 t(
                     "请求被 WebDAV 服务拒绝，请检查地址协议/端口是否匹配，以及远端文件所在目录是否已开启 WebDAV 协议访问",
                     "WebDAV rejected the request; check the URL scheme/port and whether the remote folder allows WebDAV access"
@@ -126,26 +119,26 @@ fn webdav_error(e: ureq::Error) -> anyhow::Error {
         }
         if status == 405 {
             return anyhow::anyhow!(
-                "{}: {url}: status code 405{detail}",
+                "{}: status code 405",
                 t(
                     "当前 WebDAV 路径不允许上传；飞牛请写入已开启协议访问的共享目录，例如 WebDAV 地址填 https://IP:5006/all/，或远端文件填 all/meatshell-connections.json",
                     "The current WebDAV path does not allow upload; for FnOS, write into a shared folder such as https://IP:5006/all/ or set remote file to all/meatshell-connections.json"
                 )
             );
         }
-        return anyhow::anyhow!("{url}: status code {status}{detail}");
+        return anyhow::anyhow!("status code {status}");
     }
     let msg = e.to_string();
     if msg.contains("UnknownIssuer") || msg.contains("invalid peer certificate") {
         anyhow::anyhow!(
-            "{} ({msg})",
+            "{}",
             t(
                 "HTTPS 证书不受信任；如果这是可信 NAS/局域网 WebDAV，请在设置里开启“信任自签名/内网证书”",
                 "HTTPS certificate is not trusted; enable \"Trust self-signed / intranet certs\" for a trusted NAS/LAN WebDAV"
             )
         )
     } else {
-        anyhow::anyhow!("{msg}")
+        anyhow::anyhow!("{}", t("WebDAV 连接失败", "WebDAV connection failed"))
     }
 }
 
@@ -247,10 +240,13 @@ pub(super) fn webdav_get_json(
     let agent = webdav_agent(accept_invalid_certs);
     let auth = webdav_auth_header(username, password);
     let req = webdav_auth_req(agent.get(&url), auth.as_deref());
-    req.call()
-        .map_err(webdav_error)?
-        .into_string()
-        .map_err(|e| anyhow::anyhow!("{e}"))
+    use std::io::Read;
+    let mut json = String::new();
+    const LIMIT: u64 = 32 * 1024 * 1024;
+    req.call().map_err(webdav_error)?.into_reader().take(LIMIT + 1)
+        .read_to_string(&mut json).map_err(|_| anyhow::anyhow!("invalid WebDAV document"))?;
+    if json.len() as u64 > LIMIT { anyhow::bail!("WebDAV document too large"); }
+    Ok(json)
 }
 
 /// WebDAV config sync (#185): settings and manual upload.
@@ -293,7 +289,7 @@ pub(super) fn wire_webdav_upload(ctx: &WinCtx) {
     {
         let weak = window.as_weak();
         let store = store.clone();
-        window.on_webdav_upload(move || {
+        window.on_webdav_upload(move |key, repeat| {
             let Some(w) = weak.upgrade() else { return };
             let enabled = w.get_webdav_enabled();
             let url = w.get_webdav_url().to_string();
@@ -301,23 +297,11 @@ pub(super) fn wire_webdav_upload(ctx: &WinCtx) {
             let password = w.get_webdav_password().to_string();
             let remote_path = w.get_webdav_remote_path().to_string();
             let accept_invalid_certs = w.get_webdav_accept_invalid_certs();
-            {
-                let mut s = store.borrow_mut();
-                s.set_webdav_settings(
-                    enabled,
-                    url.clone(),
-                    username.clone(),
-                    password.clone(),
-                    remote_path.clone(),
-                    accept_invalid_certs,
-                );
-                let _ = s.save();
-            }
             if !enabled {
                 w.set_webdav_status(t("请先启用 WebDAV 同步", "enable WebDAV sync first").into());
                 return;
             }
-            let res = store.borrow().export_json().and_then(|(json, count)| {
+            let res = store.borrow().protected_connections(&key, &repeat).and_then(|(json, count)| {
                 webdav_put_json(
                     &url,
                     &remote_path,
@@ -350,7 +334,7 @@ pub(super) fn wire_webdav_download(ctx: &WinCtx, sessions_model: &Rc<VecModel<Se
         let store = store.clone();
         let sessions_model = sessions_model.clone();
         let registry = registry.clone();
-        window.on_webdav_download(move || {
+        window.on_webdav_download(move |key, legacy| {
             let Some(w) = weak.upgrade() else { return };
             let enabled = w.get_webdav_enabled();
             let url = w.get_webdav_url().to_string();
@@ -358,18 +342,6 @@ pub(super) fn wire_webdav_download(ctx: &WinCtx, sessions_model: &Rc<VecModel<Se
             let password = w.get_webdav_password().to_string();
             let remote_path = w.get_webdav_remote_path().to_string();
             let accept_invalid_certs = w.get_webdav_accept_invalid_certs();
-            {
-                let mut s = store.borrow_mut();
-                s.set_webdav_settings(
-                    enabled,
-                    url.clone(),
-                    username.clone(),
-                    password.clone(),
-                    remote_path.clone(),
-                    accept_invalid_certs,
-                );
-                let _ = s.save();
-            }
             if !enabled {
                 w.set_webdav_status(t("请先启用 WebDAV 同步", "enable WebDAV sync first").into());
                 return;
@@ -381,7 +353,7 @@ pub(super) fn wire_webdav_download(ctx: &WinCtx, sessions_model: &Rc<VecModel<Se
                 &password,
                 accept_invalid_certs,
             )
-            .and_then(|json| store.borrow_mut().import_json(&json));
+            .and_then(|json| store.borrow_mut().import_connections(&json, &key, legacy));
             let msg = match res {
                 Ok((added, skipped)) => {
                     sync_sessions_for_window(&weak, &store.borrow(), &sessions_model);

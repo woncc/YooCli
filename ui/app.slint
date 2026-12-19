@@ -70,6 +70,7 @@ export struct TransferInfo {
 // ProcRow now lives in proc_window.slint (the detachable process window).
 
 export struct TerminalState {
+    ssh: bool,
     id: string,
     status: string,
     spans: [TermSpan],     // coloured runs of the visible terminal screen
@@ -1142,6 +1143,7 @@ export component AppWindow inherits Window {
     in-out property <string> group-dialog-parent;
     in-out property <string> group-dialog-name;
     in-out property <string> group-dialog-error;
+    callback toggle-group-pin(string);
     callback delete-group(string /* name */);
     callback submit-group(string /* orig */, string /* parent */, string /* name */) -> string;
     callback toggle-theme();               // flip dark ↔ light
@@ -1166,8 +1168,8 @@ export component AppWindow inherits Window {
     in-out property <bool> webdav-accept-invalid-certs: false;
     in-out property <string> webdav-status;
     callback save-webdav-settings(bool, string, string, string, string, bool);
-    callback webdav-upload();
-    callback webdav-download();
+    callback webdav-upload(string, string);
+    callback webdav-download(string, bool);
     // Backup & restore (#604).
     in-out property <bool> backup-connections: true;
     in-out property <bool> backup-credentials: true;
@@ -1508,7 +1510,8 @@ export component AppWindow inherits Window {
         root.mfa-prompt-open ? ModalKind.mfa :
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
-        root.confirm-delete-open ? ModalKind.delete-confirm :
+        root.transfer-action != 0 ? ModalKind.transfer-key :
+        (root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
         root.paste-confirm-open ? ModalKind.paste-confirm :
         root.param-prompt-open ? ModalKind.command-params :
         root.qcg-open ? ModalKind.command-group :
@@ -1539,8 +1542,8 @@ export component AppWindow inherits Window {
     callback new-session-clicked();
     callback import-ssh-config();             // import hosts from ~/.ssh/config
     in-out property <string> ssh-import-hint;  // result text shown after import
-    callback export-sessions();               // export all sessions to a file (#46)
-    callback import-sessions();               // import sessions from a file (#46)
+    callback export-sessions(string, string);               // export all sessions to a file (#46)
+    callback import-sessions(string, bool);               // import sessions from a file (#46)
     in-out property <bool> batch-import-open: false;  // text batch-import dialog (#150)
     in-out property <string> batch-import-text;       // the textarea content
     callback batch-import-confirm(string /* pasted text */);
@@ -2390,8 +2393,10 @@ export component AppWindow inherits Window {
                         root.group-dialog-error = "";
                         root.group-dialog-open = true;
                     }
-                    delete-group(name) => { root.delete-group(name); }
-                    remove-session(id) => { root.remove-session(id); }
+                    lang-en: root.lang-en;
+                    toggle-group-pin(name) => { root.toggle-group-pin(name); }
+                    delete-group(name) => { root.list-delete-group = true; root.list-delete-target = name; root.list-delete-open = true; }
+                    remove-session(id) => { root.list-delete-group = false; root.list-delete-target = id; root.list-delete-open = true; }
                 }
                 Rectangle {
                     x: root.welcome-sidebar-dock == "left" ? parent.width - 1px : 0px;
@@ -2489,8 +2494,8 @@ export component AppWindow inherits Window {
                 lay-horizontal: !root.sidebar-horizontal;
                 dock-edge: root.sidebar-dock;
                 animate width, height { duration: root.sidebar-dragging ? 0ms : 150ms; easing: ease-out; }
-                connection-state: root.connection-state;
-                conn-host: root.conn-host;
+                connection-state: root.display-connection-state;
+                conn-host: root.mask-active ? "" : root.conn-host;
                 conn-state: root.conn-state;
                 resource-title: root.resource-title;
                 cpu-percent: root.cpu-percent; load-one: root.load-one;
@@ -2678,7 +2683,7 @@ export component AppWindow inherits Window {
                         launch-shells: root.launch-shells;
                         launch-agents: root.agents;
                         can-merge-pane: root.panes.length > 1;
-                        tabs: pane.tabs;
+                        tabs: pane.tabs; mask-list: root.mask-list;
                         active-id: pane.active-id;
                         ext-drag-over: root.tab-drag-live
                             && root.tab-drag-px >= pane.x
@@ -2765,7 +2770,7 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
                         max-rows: max(1, floor((parent.height - self.chrome-height) / self.row-height));
-                        items: root.recent-sessions;
+                        items: root.recent-sessions; mask-list: root.mask-list;
                         connect(id) => { root.connect-session(id); }
                         remove(id) => { root.remove-recent(id); }
                         clear => { root.clear-recents(); }
@@ -2820,8 +2825,10 @@ export component AppWindow inherits Window {
                             root.group-dialog-error = "";
                             root.group-dialog-open = true;
                         }
-                        delete-group(name) => { root.delete-group(name); }
-                        remove-session(id) => { root.remove-session(id); }
+                        lang-en: root.lang-en;
+                        toggle-group-pin(name) => { root.toggle-group-pin(name); }
+                        delete-group(name) => { root.list-delete-group = true; root.list-delete-target = name; root.list-delete-open = true; }
+                        remove-session(id) => { root.list-delete-group = false; root.list-delete-target = id; root.list-delete-open = true; }
                         cycle-tab(reverse) => { root.cycle-tab(reverse); }
                         match-shortcut(t, c, m, a, s, alt-screen) => {
                             return root.match-shortcut(t, c, m, a, s, alt-screen);
@@ -2843,7 +2850,7 @@ export component AppWindow inherits Window {
                         width: term.id == pane.active-id ? parent.width : 0px;
                         height: term.id == pane.active-id ? parent.height : 0px;
                         tab-id: term.id;
-                        status-line: term.status;
+                        status-line: root.mask-list && term.ssh ? "SSH  ****@****" : term.status;
                         spans: term.spans;
                         cursor-row: term.cursor-row;
                         cursor-col: term.cursor-col;
@@ -3402,8 +3409,8 @@ export component AppWindow inherits Window {
                     height: parent.height;
                     lay-horizontal: gp.edge == "top" || gp.edge == "bottom";
                     dock-edge: gp.edge;
-                    connection-state: root.connection-state;
-                    conn-host: root.conn-host;
+                    connection-state: root.display-connection-state;
+                    conn-host: root.mask-active ? "" : root.conn-host;
                     conn-state: root.conn-state;
                     resource-title: root.resource-title;
                     cpu-percent: root.cpu-percent; load-one: root.load-one;
@@ -3522,8 +3529,10 @@ export component AppWindow inherits Window {
                         root.group-dialog-error = "";
                         root.group-dialog-open = true;
                     }
-                    delete-group(name) => { root.delete-group(name); }
-                    remove-session(id) => { root.remove-session(id); }
+                    lang-en: root.lang-en;
+                    toggle-group-pin(name) => { root.toggle-group-pin(name); }
+                    delete-group(name) => { root.list-delete-group = true; root.list-delete-target = name; root.list-delete-open = true; }
+                    remove-session(id) => { root.list-delete-group = false; root.list-delete-target = id; root.list-delete-open = true; }
                 }
                 if gp.kind == "quick" : QuickDockPanel {
                     // Inset card, like the resource and session panels (#560);
@@ -3750,7 +3759,13 @@ export component AppWindow inherits Window {
     // controls share the same bindings in the overflow strip.
     in property <bool> compact-toolbar;
     property <bool> more-open;
-    property <bool> mask-list;
+    in-out property <bool> mask-list;
+    in property <bool> ssh-source;
+    property <bool> mask-active: root.mask-list && root.ssh-source;
+    property <string> display-connection-state: !root.mask-active ? root.connection-state
+        : (root.conn-state == 1 ? (root.lang-en ? "Connected" : "已连接")
+         : root.conn-state == 2 ? (root.lang-en ? "Disconnected" : "已断开")
+         : (root.lang-en ? "Connecting..." : "连接中")) + "  ****@****";
     changed compact-toolbar => { root.more-open = false; }
     changed more-open => {
         if root.more-open { root.settings-open = false; root.download-open = false; }
@@ -3869,8 +3884,8 @@ export component AppWindow inherits Window {
         icon: root.mask-list ? "\u{E8F5}" : "\u{E8F4}";
         active: root.mask-list;
         tooltip: root.lang-en
-            ? (root.mask-list ? "Show session list details" : "Hide session list details")
-            : (root.mask-list ? "显示会话列表详情" : "隐藏会话列表详情");
+            ? (root.mask-list ? "Show connection identities" : "Hide connection identities")
+            : (root.mask-list ? "显示连接身份信息" : "隐藏连接身份信息");
         clicked => { root.mask-list = !root.mask-list; }
     }
     IconBtn {
@@ -4305,7 +4320,7 @@ export component AppWindow inherits Window {
                     mouse-cursor: pointer;
                     clicked => {
                         root.settings-open = false;
-                        root.export-sessions();
+                        root.transfer-action = 1;
                     }
                 }
                 HorizontalLayout {
@@ -4327,7 +4342,7 @@ export component AppWindow inherits Window {
                     mouse-cursor: pointer;
                     clicked => {
                         root.settings-open = false;
-                        root.import-sessions();
+                        root.transfer-action = 2;
                     }
                 }
                 HorizontalLayout {
@@ -5749,6 +5764,29 @@ export component AppWindow inherits Window {
         delete-trigger(i) => { root.delete-trigger(i); }
     }
 
+    private property <bool> list-delete-open;
+    private property <bool> list-delete-group;
+    private property <string> list-delete-target;
+    ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+        is-open <=> root.list-delete-open;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.delete-confirm;
+        title: root.list-delete-group ? @tr("Delete group") : @tr("Confirm delete");
+        message: root.list-delete-group
+            ? (root.lang-en ? "Delete this empty group and its subgroups?" : "删除此空分组及其子分组？")
+            : (root.lang-en ? "Delete this saved connection? This cannot be undone." : "删除此连接？此操作不可撤销。");
+        detail: root.list-delete-group ? root.list-delete-target : "";
+        confirm-label: @tr("Delete");
+        confirm => {
+            root.list-delete-open = false;
+            if (root.list-delete-group) { root.delete-group(root.list-delete-target); }
+            else { root.remove-session(root.list-delete-target); }
+        }
+        cancel => { root.list-delete-open = false; }
+    }
+
     // --- Delete confirmation (#28) ----------------------------------------
     ConfirmDialog {
         width: parent.width;
@@ -6501,8 +6539,8 @@ export component AppWindow inherits Window {
                     save-webdav-settings(enabled, url, username, password, remote-path, accept-invalid-certs) => {
                         root.save-webdav-settings(enabled, url, username, password, remote-path, accept-invalid-certs);
                     }
-                    webdav-upload => { root.webdav-upload(); }
-                    webdav-download => { root.webdav-download(); }
+                    webdav-upload => { root.transfer-action = 3; }
+                    webdav-download => { root.transfer-action = 4; }
                     backup-page-opened => { root.backup-page-opened(); }
                     backup-export-file => { root.backup-export-file(); }
                     backup-export-webdav => { root.backup-export-webdav(); }
@@ -6614,6 +6652,89 @@ export component AppWindow inherits Window {
                                 round((root.ifd-base-h + (self.absolute-position.y + self.mouse-y - root.ifd-grab-y)) / 1px) * 1px,
                                 420px, max(420px, root.height - root.ifd-y));
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Connection transfers use a transient passphrase, separate from DAV login.
+    property <int> transfer-action;
+    property <bool> transfer-writing: root.transfer-action == 1 || root.transfer-action == 3;
+    property <string> transfer-key;
+    property <string> transfer-repeat;
+    property <bool> transfer-legacy;
+    function cancel-connection-transfer() {
+        root.transfer-action = 0;
+        root.transfer-key = "";
+        root.transfer-repeat = "";
+        root.transfer-legacy = false;
+    }
+    function submit-transfer() {
+        if root.transfer-writing && (root.transfer-key.character-count < 8 || root.transfer-key != root.transfer-repeat) { return; }
+        if !root.transfer-writing && !root.transfer-legacy && root.transfer-key == "" { return; }
+        if root.transfer-action == 1 { root.export-sessions(root.transfer-key, root.transfer-repeat); }
+        else if root.transfer-action == 2 { root.import-sessions(root.transfer-key, root.transfer-legacy); }
+        else if root.transfer-action == 3 { root.webdav-upload(root.transfer-key, root.transfer-repeat); }
+        else if root.transfer-action == 4 { root.webdav-download(root.transfer-key, root.transfer-legacy); }
+        root.cancel-connection-transfer();
+    }
+    if root.transfer-action != 0 : ModalLayer {
+        is-open: true;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.transfer-key;
+        cancel-requested => { root.cancel-connection-transfer(); }
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        Rectangle {
+            width: min(430px, parent.width - 24px);
+            height: 302px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.popup-bg;
+            border-radius: Theme.radius-lg;
+            TouchArea {}
+            VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                Text {
+                    text: root.transfer-writing ? (root.lang-en ? "Encrypt connections" : "加密连接文件") : (root.lang-en ? "Unlock connections" : "解密连接文件");
+                    font-size: Theme.fs-md; color: Theme.text-primary;
+                }
+                Text {
+                    text: root.lang-en ? "File passphrase only. It is not saved or sent to WebDAV." : "文件口令与 WebDAV 登录密码分开，口令不会保存或上传。";
+                    wrap: word-wrap; font-size: Theme.fs-xs; color: Theme.text-secondary;
+                }
+                if !root.transfer-legacy : LabeledInput {
+                    label: root.lang-en ? "File passphrase" : "文件口令";
+                    password: true;
+                    value <=> root.transfer-key;
+                    canceled => { root.cancel-connection-transfer(); }
+                }
+                if root.transfer-writing : LabeledInput {
+                    label: root.lang-en ? "Repeat passphrase" : "确认口令";
+                    password: true;
+                    value <=> root.transfer-repeat;
+                    accepted => { root.submit-transfer(); }
+                    canceled => { root.cancel-connection-transfer(); }
+                }
+                if !root.transfer-writing : CheckBox {
+                    text: root.lang-en ? "Import legacy file without a passphrase" : "导入未使用文件口令的旧版文件";
+                    checked <=> root.transfer-legacy;
+                }
+                Text {
+                    text: root.transfer-writing ? (root.transfer-key != root.transfer-repeat
+                        ? (root.lang-en ? "Passphrases differ" : "两次口令不一致")
+                        : (root.lang-en ? "At least 8 characters. Lost passphrases cannot be recovered." : "至少 8 个字符。忘记口令将无法恢复文件。")) : "";
+                    color: Theme.text-secondary; font-size: Theme.fs-xs; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end; spacing: 8px;
+                    GhostButton { text: @tr("Cancel"); clicked => { root.cancel-connection-transfer(); } }
+                    PrimaryButton { text: root.lang-en ? "Continue" : "继续";
+                        disabled: root.transfer-writing ? root.transfer-key.character-count < 8 || root.transfer-key != root.transfer-repeat : !root.transfer-legacy && root.transfer-key == "";
+                        clicked => { root.submit-transfer(); }
                     }
                 }
             }

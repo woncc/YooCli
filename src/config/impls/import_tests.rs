@@ -539,3 +539,42 @@ fn same_endpoint_profiles_preserve_names_auth_credentials_proxy_and_routes() {
     );
     remove_fixture(&store);
 }
+
+#[test]
+fn connection_file_authenticated_roundtrip_and_rejection_are_atomic() {
+    let mut source = temp_store();
+    let mut target = temp_store();
+    let mut item = session("hidden");
+    item.password = Secret::new("enc:synthetic-only");
+    item.private_key_inline = Secret::new("test-inline-key");
+    source.cache.sessions.push(item);
+    let key = "demo-only-passphrase";
+    let path = source.path.with_extension("portable");
+    assert!(source.protected_connections(key, "different").is_err());
+    assert!(source.protected_connections("", "").is_err());
+    source.export_connection_file(&path, key, key).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    for token in ["hidden", "fixture-user", "enc:synthetic-only", "test-inline-key", key] {
+        assert!(!raw.contains(token));
+    }
+    let mut damaged: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let second: serde_json::Value = serde_json::from_str(&source.protected_connections(key,key).unwrap().0).unwrap();
+    assert_ne!(second["sealed"]["salt"], damaged["sealed"]["salt"]);
+    let mut text = damaged["sealed"]["ciphertext"].as_str().unwrap().to_owned();
+    text.replace_range(..1, if text.starts_with('A') {"B"} else {"A"});
+    damaged["sealed"]["ciphertext"] = text.into();
+    let before = snapshot(&target);
+    let disk = fs::read(&target.path).ok();
+    assert!(target.import_connections(&raw,"wrong-password",false).is_err());
+    assert!(target.import_connections(&damaged.to_string(),key,false).is_err());
+    let old = native(vec![session("legacy")]);
+    assert!(target.import_connections(&old,key,false).is_err());
+    assert_eq!(before, snapshot(&target));
+    assert_eq!(disk, fs::read(&target.path).ok());
+    assert_eq!(target.import_connection_file(&path,key,false).unwrap(),(1,0));
+    assert_eq!(snapshot(&target)["sessions"][0]["password"],"enc:synthetic-only");
+    assert_eq!(target.import_connections(&old,"",true).unwrap(),(1,0));
+    fs::remove_file(path).unwrap();
+    remove_fixture(&source);
+    remove_fixture(&target);
+}

@@ -70,6 +70,7 @@ const NON_PREFERENCE_KEYS: &[&str] = &[
     "credentials",
     "groups",
     "collapsed_session_groups",
+    "pinned_session_groups",
     "session_group_colors",
     "sftp_places",
     "quick_commands",
@@ -233,6 +234,10 @@ fn derive_key(passphrase: &str, salt: &[u8], cost: KdfCost) -> Result<[u8; 32]> 
 }
 
 fn seal(bundle: &SecretBundle, passphrase: &str, cost: KdfCost) -> Result<SealedSecrets> {
+    seal_document(bundle, passphrase, cost, SEAL_AAD)
+}
+
+fn seal_document<T: serde::Serialize>(bundle: &T, passphrase: &str, cost: KdfCost, aad: &[u8]) -> Result<SealedSecrets> {
     let mut salt = [0u8; 16];
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut salt);
@@ -243,7 +248,7 @@ fn seal(bundle: &SecretBundle, passphrase: &str, cost: KdfCost) -> Result<Sealed
         Nonce::from_slice(&nonce),
         Payload {
             msg: &plain,
-            aad: SEAL_AAD,
+            aad,
         },
     );
     plain.zeroize();
@@ -261,6 +266,10 @@ fn seal(bundle: &SecretBundle, passphrase: &str, cost: KdfCost) -> Result<Sealed
 }
 
 fn open(sealed: &SealedSecrets, passphrase: &str) -> Result<SecretBundle> {
+    open_document(sealed, passphrase, SEAL_AAD)
+}
+
+fn open_document<T: serde::de::DeserializeOwned>(sealed: &SealedSecrets, passphrase: &str, aad: &[u8]) -> Result<T> {
     if sealed.kdf != "argon2id" {
         bail!("unsupported key derivation in backup");
     }
@@ -291,7 +300,7 @@ fn open(sealed: &SealedSecrets, passphrase: &str) -> Result<SecretBundle> {
         Nonce::from_slice(&nonce),
         Payload {
             msg: &ciphertext,
-            aad: SEAL_AAD,
+            aad,
         },
     );
     key.zeroize();
@@ -745,3 +754,78 @@ impl ConfigStore {
 #[cfg(test)]
 #[path = "backup_tests.rs"]
 mod tests;
+
+// Separate purpose and version from the optional secrets section of a backup.
+const CONNECTION_AAD: &[u8] = b"hicli-connections-v2";
+const CONNECTION_LIMIT: usize = 16 * 1024 * 1024;
+const ENVELOPE_LIMIT: usize = 24 * 1024 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectionEnvelope {
+    hicli_connections: u8,
+    sealed: SealedSecrets,
+}
+
+impl ConfigStore {
+    pub(crate) fn protected_connections(&self, password: &str, confirmation: &str) -> Result<(String, usize)> {
+        if password.chars().count() < MIN_PASSPHRASE_CHARS || password.trim().is_empty() || password != confirmation {
+            bail!("Enter a matching passphrase of at least 8 characters");
+        }
+        let mut sessions = self.cache.sessions.clone();
+        for s in &mut sessions {
+            s.last_used = None;
+            s.credential_id.clear();
+        }
+        let count = sessions.len();
+        let sealed = seal_document(&sessions, password, DEFAULT_KDF, CONNECTION_AAD)?;
+        if sealed.ciphertext.len() > (CONNECTION_LIMIT + 16).div_ceil(3) * 4 {
+            bail!("connection export exceeds the size limit");
+        }
+        let envelope = ConnectionEnvelope { hicli_connections: 2, sealed };
+        Ok((serde_json::to_string(&envelope)?, count))
+    }
+
+    pub(crate) fn import_connections(&mut self, raw: &str, password: &str, legacy: bool) -> Result<(usize, usize)> {
+        if legacy {
+            return self.import_json(raw);
+        }
+        if raw.len() > ENVELOPE_LIMIT || password.is_empty() {
+            bail!("invalid connection file or missing passphrase");
+        }
+        let envelope: ConnectionEnvelope = serde_json::from_str(raw)
+            .map_err(|_| anyhow::anyhow!("invalid encrypted file; select legacy import only for older files"))?;
+        let sealed = envelope.sealed;
+        if envelope.hicli_connections != 2 || sealed.m_cost_kib != DEFAULT_KDF.m_cost_kib
+            || sealed.t_cost != DEFAULT_KDF.t_cost || sealed.p_cost != DEFAULT_KDF.p_cost
+            || sealed.salt.len() != 22 || sealed.nonce.len() != 16 {
+            bail!("invalid connection file");
+        }
+        let sessions: Vec<Session> = open_document(&sealed, password, CONNECTION_AAD)
+            .map_err(|_| anyhow::anyhow!("incorrect passphrase or damaged connection file"))?;
+        let result = self.merge_sessions(sessions, false, false)?;
+        Ok((result.added, result.skipped))
+    }
+
+    pub(crate) fn import_connection_file(&mut self, path: &std::path::Path, password: &str, legacy: bool) -> Result<(usize, usize)> {
+        if legacy { return self.import_from(path); }
+        let raw = super::import::read_bounded(path, ENVELOPE_LIMIT)?;
+        self.import_connections(&raw, password, false)
+    }
+
+    pub(crate) fn export_connection_file(&self, path: &std::path::Path, password: &str, confirmation: &str) -> Result<usize> {
+        use std::io::Write;
+        let (document, count) = self.protected_connections(password, confirmation)?;
+        let tmp = path.with_file_name(format!(".hicli-{:032x}.tmp", rand::random::<u128>()));
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let result = (|| -> std::io::Result<()> {
+            file.write_all(document.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, path)
+        })();
+        if result.is_err() { let _ = std::fs::remove_file(&tmp); }
+        result?;
+        Ok(count)
+    }
+}

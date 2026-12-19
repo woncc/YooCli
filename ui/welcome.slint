@@ -21,6 +21,7 @@ export struct SessionInfo {
     has-color: bool,      // false → no colour of its own
     group-color: color,   // the folder's label colour
     group-has-color: bool,
+    group-pinned: bool,
     group-count: int,     // sessions anywhere in this row's folder subtree
     group-own-color: bool, // group-color is the folder's own, not inherited
     // Nested folders (#590) — `group` is a path such as "Project/dev".
@@ -513,6 +514,8 @@ export component Welcome inherits Rectangle {
     callback new-group();
     callback edit-group(string /* path */, string /* own name */);
     callback new-subgroup(string /* parent path */);
+    in property <bool> lang-en;
+    callback toggle-group-pin(string);
     callback delete-group(string /* name */);
     // Label colours (#561): "#rrggbb", or "" to clear.
     callback set-session-color(string /* id */, string /* color */);
@@ -605,7 +608,7 @@ export component Welcome inherits Rectangle {
         // get the room — like Spotlight, which drops its recents as you type.
         if !root.compact && root.recents.length > 0 && root.search-query == "" : RecentsShelf {
             vertical-stretch: 0;
-            items: root.recents;
+            items: root.recents; mask-list: root.mask-list;
             connect(id) => { root.connect-session(id); }
             remove(id) => { root.remove-recent(id); }
             clear => { root.clear-recents(); }
@@ -785,6 +788,23 @@ export component Welcome inherits Rectangle {
                     }
                 }
 
+                Rectangle {
+                    height: 28px;
+                    border-radius: Theme.radius-sm;
+                    background: add-group-ta.has-hover ? Theme.bg-hover : Theme.bg-root;
+                    accessible-role: button;
+                    accessible-label: @tr("New group");
+                    accessible-action-default => { root.new-group(); }
+                    Text {
+                        text: "+  " + @tr("New group");
+                        color: Theme.accent;
+                        font-size: Theme.fs-md;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    add-group-ta := TouchArea { mouse-cursor: pointer; clicked => { root.new-group(); } }
+                }
+
                 if sessions.length == 0 : Rectangle {
                     vertical-stretch: 1;
                     background: Theme.bg-root;
@@ -893,7 +913,7 @@ export component Welcome inherits Rectangle {
                                         vertical-alignment: center;
                                     }
                                     Text {
-                                        text: session.label;
+                                        text: session.group-pinned ? "★ " + session.label : session.label;
                                         color: Theme.text-primary;
                                         font-size: Theme.fs-sm;
                                         font-weight: 600;
@@ -958,6 +978,19 @@ export component Welcome inherits Rectangle {
                                     grp-menu-vl := VerticalLayout {
                                         padding: 4px;
                                         spacing: 1px;
+                                        Rectangle {
+                                            height: 28px;
+                                            border-radius: Theme.radius-sm;
+                                            background: pin-ta.has-hover ? Theme.bg-hover : transparent;
+                                            pin-ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-group-pin(session.group); } }
+                                            Text {
+                                                x: 10px;
+                                                text: session.group-pinned ? (root.lang-en ? "☆  Unpin group" : "☆  取消置顶") : (root.lang-en ? "★  Pin group" : "★  置顶分组");
+                                                color: Theme.text-primary;
+                                                font-size: Theme.fs-md;
+                                                vertical-alignment: center;
+                                            }
+                                        }
                                         // Edit (rename) group
                                         Rectangle {
                                             height: 28px;

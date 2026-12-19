@@ -49,6 +49,7 @@ fn terminal(
 ) -> TerminalState {
     TerminalState {
         id: "t1".into(),
+        ssh: true,
         status: "connected".into(),
         spans: ModelRc::from(Rc::new(VecModel::default())),
         cursor_row: 0,

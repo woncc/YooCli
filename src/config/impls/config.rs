@@ -988,6 +988,7 @@ impl ConfigStore {
             &self.cache.sessions,
         ));
 
+        Self::order_groups(&mut display, self.pinned_groups());
         let Some(pos) = display.iter().position(|g| g == &group) else {
             return false;
         };
@@ -2639,6 +2640,7 @@ impl ConfigStore {
         }
         // The whole subtree goes with it (#590): the UI only offers delete
         // when no session is filed anywhere beneath the folder.
+        self.cache.pinned_session_groups.retain(|g| !group_in_subtree(g, name));
         self.cache.groups.retain(|g| !group_in_subtree(g, name));
         if let Some(groups) = &mut self.cache.collapsed_session_groups {
             groups.retain(|group| !group_in_subtree(group, name));
@@ -2651,6 +2653,32 @@ impl ConfigStore {
                 s.group.clear();
             }
         }
+    }
+
+    pub fn pinned_groups(&self) -> &[String] {
+        &self.cache.pinned_session_groups
+    }
+
+    pub fn toggle_group_pin(&mut self, group: &str) {
+        let pins = &mut self.cache.pinned_session_groups;
+        if pins.iter().any(|g| g == group) {
+            pins.retain(|g| g != group);
+        } else {
+            pins.push(group.to_owned());
+        }
+    }
+
+    // Rank each ancestor before its children, keeping original sibling order.
+    pub fn order_groups(groups: &mut [String], pins: &[String]) {
+        if pins.is_empty() { return; }
+        let ranks: std::collections::HashMap<_, _> = groups.iter().enumerate()
+            .map(|(i,g)| (g.clone(), (!pins.contains(g), i))).collect();
+        groups.sort_by_cached_key(|g| {
+            let mut key = group_ancestors(g).filter_map(|p| ranks.get(p).copied()).collect::<Vec<_>>();
+            key.reverse();
+            key.push(ranks[g]);
+            key
+        });
     }
 
     /// Rename a group, moving its sessions along. No-op for reserved names.
@@ -2686,6 +2714,9 @@ impl ConfigStore {
             }
             groups.sort();
             groups.dedup();
+        }
+        for group in &mut self.cache.pinned_session_groups {
+            remap(group);
         }
         // The folder keeps its colour under the new name (#561), and so does
         // every subfolder.
@@ -2866,6 +2897,7 @@ impl ConfigStore {
     // ── Portable export / import (issue #46) ──────────────────────────────
 
     /// Encrypt a password with the portable export key → `"enc:exp:v1:<b64>"`.
+    #[cfg(test)]
     fn encrypt_export(plaintext: &str) -> Result<String> {
         let cipher = ChaCha20Poly1305::new((&Self::EXPORT_KEY).into());
         let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
@@ -2898,6 +2930,7 @@ impl ConfigStore {
     /// Export all sessions to a portable JSON file. Passwords are re-encrypted
     /// with the built-in export key; everything else stays plaintext so the
     /// file is human-readable and editable. Returns the number of sessions.
+    #[cfg(test)]
     pub fn export_json(&self) -> Result<(String, usize)> {
         let mut out = ExportFile {
             meatshell_export: 1,
@@ -2931,6 +2964,7 @@ impl ConfigStore {
     /// Export all sessions to a portable JSON file. Passwords are re-encrypted
     /// with the built-in export key; everything else stays plaintext so the
     /// file is human-readable and editable. Returns the number of sessions.
+    #[cfg(test)]
     pub fn export_to(&self, path: &Path) -> Result<usize> {
         let (raw, count) = self.export_json()?;
         fs::write(path, raw).with_context(|| format!("failed to write {}", path.display()))?;
@@ -3005,6 +3039,22 @@ mod tests {
         assert!(!group_in_subtree("ab", "a"), "a sibling with a shared prefix is not a child");
         assert!(is_reserved_session_group("System/x"));
         assert!(!is_reserved_session_group("prod/system"));
+    }
+
+    #[test]
+    fn folder_pin_order_follows_subtree_rename_and_removal() {
+        let mut store = temp_store();
+        for group in ["z/a", "z/b", "a"] {store.add_group(group.into());}
+        store.toggle_group_pin("z");
+        store.toggle_group_pin("z/b");
+        let mut groups = named_display_groups(store.groups(), &[]);
+        ConfigStore::order_groups(&mut groups, store.pinned_groups());
+        assert_eq!(groups, ["z","z/b","z/a","a"]);
+        store.rename_group("z","y".into());
+        assert_eq!(store.pinned_groups(), ["y","y/b"]);
+        store.toggle_group_pin("y");
+        store.remove_group("y");
+        assert!(store.pinned_groups().is_empty());
     }
 
     #[test]

@@ -210,6 +210,8 @@ pub struct ConfigFile {
     /// `Some([])` means the user explicitly expanded every folder.
     #[serde(default)]
     pub collapsed_session_groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_session_groups: Vec<String>,
     /// Quick Connect folder label colours (#561): display group name
     /// ("default" for ungrouped, "system"/"agents" for the built-in folders)
     /// → lowercase `#rrggbb`. Folders without an entry use the theme colours.

@@ -298,6 +298,7 @@ pub(super) fn refresh_sidebar(
         statuses.lock().unwrap().get(&active).cloned()
     };
 
+    win.set_ssh_source(status.as_ref().is_some_and(|s| s.is_ssh));
     win.set_local_source(status.as_ref().is_none_or(|s| s.is_local));
     win.set_shell_no_latency(win.get_hide_shell_latency() && status.as_ref().is_some_and(|s|
         s.is_local && matches!(s.session_id.as_str(), "system:cmd" | "system:powershell" | "system:pwsh")));

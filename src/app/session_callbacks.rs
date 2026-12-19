@@ -332,19 +332,18 @@ pub(super) fn wire_session_callbacks(
         });
     }
 
-    // Export all sessions to a portable JSON file (issue #46). Passwords are
-    // obfuscated with the built-in export key; host/user/port stay plaintext.
+    // Protect the entire portable document, including host and login metadata.
     {
         let weak = window.as_weak();
         let store = store.clone();
-        window.on_export_sessions(move || {
+        window.on_export_sessions(move |key, repeat| {
             if let Some(path) = DialogOwner::of_weak(&weak)
                 .file()
-                .set_file_name("meatshell-connections.json")
+                .set_file_name("HiCli-connections.json")
                 .add_filter("JSON", &["json"])
                 .save_file()
             {
-                let res = store.borrow().export_to(&path);
+                let res = store.borrow().export_connection_file(&path, &key, &repeat);
                 if let Some(w) = weak.upgrade() {
                     let hint = match res {
                         Ok(n) => format!("{} {}", t("已导出连接", "exported"), n),
@@ -408,13 +407,13 @@ pub(super) fn wire_session_callbacks(
         let store = store.clone();
         let sessions_model = sessions_model.clone();
         let registry = registry.clone();
-        window.on_import_sessions(move || {
+        window.on_import_sessions(move |key, legacy| {
             if let Some(path) = DialogOwner::of_weak(&weak)
                 .file()
                 .add_filter("JSON", &["json"])
                 .pick_file()
             {
-                let res = store.borrow_mut().import_from(&path);
+                let res = store.borrow_mut().import_connection_file(&path, &key, legacy);
                 if let Some(w) = weak.upgrade() {
                     let hint = match res {
                         Ok((added, skipped)) => {
@@ -892,6 +891,28 @@ pub(super) fn wire_session_callbacks(
             SharedString::new()
         });
     }
+    // Keep sibling order consistent in every window.
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let sessions_model = sessions_model.clone();
+        let registry = registry.clone();
+        window.on_toggle_group_pin(move |name: SharedString| {
+            {
+                let mut s = store.borrow_mut();
+                s.toggle_group_pin(&name);
+                if let Err(err) = s.save() {
+                    tracing::warn!("failed to save config: {err:#}");
+                }
+            }
+            sync_sessions_for_window(&weak, &store.borrow(), &sessions_model);
+            registry.broadcast_config_changed();
+            if let Some(w) = weak.upgrade() {
+                let _ = w.get_sessions();
+            }
+        });
+    }
+
     // Group delete (#41) — UI only offers this on empty groups.
     {
         let weak = window.as_weak();
@@ -901,7 +922,8 @@ pub(super) fn wire_session_callbacks(
         window.on_delete_group(move |name: SharedString| {
             {
                 let mut s = store.borrow_mut();
-                s.remove_group(&name.to_string());
+                if s.sessions().iter().any(|item| group_in_subtree(&item.group, &name)) { return; }
+                s.remove_group(&name);
                 if let Err(err) = s.save() {
                     tracing::warn!("failed to save config: {err:#}");
                 }
@@ -1642,6 +1664,7 @@ pub(super) fn wire_session_callbacks(
                 ));
             terminals_model.push(TerminalState {
                 id: tab_id.clone().into(),
+                ssh: session.kind == SessionKind::Ssh,
                 status: t("连接中...", "Connecting...").into(),
                 spans: ModelRc::from(std::rc::Rc::new(VecModel::<TermSpan>::default())),
                 cursor_row: 0,
