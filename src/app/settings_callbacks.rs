@@ -2,6 +2,24 @@
 
 use super::*;
 
+fn ui_size(size: i32) -> i32 {
+    if size == 0 { 13 } else { size.clamp(11, 16) }
+}
+
+pub(super) fn sync_ui_fonts(w: &AppWindow, config: &crate::config::ConfigFile) {
+    use slint::Model;
+    // Resolve on this machine without overwriting unavailable saved families.
+    let choice = |model: ModelRc<SharedString>, name: &str| {
+        model.iter().skip(1).find(|s| s.as_str() == name).unwrap_or_default()
+    };
+    let ui = choice(w.get_ui_fonts(), &config.ui_font_family);
+    let data = choice(w.get_data_fonts(), &config.data_font_family);
+    w.set_ui_font_family(if ui.is_empty() { w.get_system_ui_font() } else { ui.clone() });
+    w.set_ui_choice(ui);
+    w.set_data_choice(data);
+    w.set_ui_base_size(ui_size(config.ui_font_size));
+}
+
 fn terminal_metrics(layout: &crate::config::TerminalLayout) -> TerminalMetrics {
     let edge = |v: Option<i32>| v.map_or(-1, |n| n.clamp(0, 48));
     TerminalMetrics {
@@ -134,9 +152,14 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
     // embedded font. Instead probe what fontdb actually loaded and pick the first
     // resolvable CJK family, falling back to the embedded "Meatshell Mono" so the
     // window is never fully blank even when the system font DB is unreadable.
-    window.set_ui_font_family(resolve_ui_font_family());
-    // Populate the Interface font picker with installed monospace families.
-    let (mono, mut asian) = terminal_font_lists();
+    window.set_system_ui_font(resolve_ui_font_family());
+    let FontLists { mono, mut asian, mut ui } = installed_font_lists();
+    ui.insert(0, t("系统推荐", "System default").into());
+    let mut data = mono.clone();
+    data.insert(0, t("跟随界面", "Match interface").into());
+    window.set_ui_fonts(ModelRc::from(Rc::new(VecModel::from(ui))));
+    window.set_data_fonts(ModelRc::from(Rc::new(VecModel::from(data))));
+    sync_ui_fonts(window, &store.borrow().cache);
     let metrics = terminal_metrics(&store.borrow().cache.terminal_layout);
     // Retain a saved selection across machines, but render with the automatic
     // family when the requested face isn't installed here.
@@ -1197,6 +1220,42 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
         editor_win,
         ..
     } = ctx;
+    {
+        let store = store.clone();
+        let registry = registry.clone();
+        let weak = window.as_weak();
+        let detached = (proc_win.as_weak(), ctx.sys_win.as_weak(), editor_win.as_weak());
+        let prefs = store.clone();
+        window.on_refresh_ui_type(move || {
+            if let Some(w) = weak.upgrade() {
+                sync_ui_fonts(&w, &prefs.borrow().cache);
+                super::color_theme::sync_detached(&w, &detached.0, &detached.1, &detached.2);
+            }
+        });
+        window.on_set_ui_type(move |field, family, size| {
+            {
+                let mut s = store.borrow_mut();
+                match field.as_str() {
+                    "ui" => s.cache.ui_font_family = family.to_string(),
+                    "data" => s.cache.data_font_family = family.to_string(),
+                    "size" => s.cache.ui_font_size = ui_size(size),
+                    "reset" => {
+                        s.cache.ui_font_family.clear();
+                        s.cache.data_font_family.clear();
+                        s.cache.ui_font_size = 0;
+                    }
+                    _ => return,
+                }
+                let _ = s.save();
+            }
+            // Avoid rebuilding sessions and reapplying terminal settings on each step.
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.invoke_refresh_ui_type();
+                }
+            });
+        });
+    }
     // Global UI scale (#100): persist the percent and apply it live.
     {
         let weak = window.as_weak();
@@ -1304,6 +1363,24 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
 mod layout_tests {
     use super::{saved_metrics, terminal_metrics};
     use crate::config::ConfigFile;
+
+    #[test]
+    fn ui_fonts_are_independent_of_terminal_and_zoom() {
+        let mut config: ConfigFile = serde_json::from_str("{}").unwrap();
+        assert_eq!(super::ui_size(config.ui_font_size), 13);
+        assert_eq!((super::ui_size(-1), super::ui_size(50)), (11, 16));
+        config.ui_font_family = "Example".into();
+        config.ui_font_size = 15;
+        config.data_font_family = "YooCli Mono".into();
+        let loaded: ConfigFile = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(loaded.ui_font_family, "Example");
+        assert_eq!(loaded.data_font_family, "YooCli Mono");
+        assert_eq!(super::ui_size(loaded.ui_font_size), 15);
+        assert_eq!(loaded.font_family, config.font_family);
+        assert_eq!(loaded.font_size, config.font_size);
+        assert_eq!(loaded.panel_font, config.panel_font);
+        assert_eq!(loaded.ui_scale, config.ui_scale);
+    }
 
     #[test]
     fn terminal_layout_preserves_explicit_zero_and_auto_across_reload() {

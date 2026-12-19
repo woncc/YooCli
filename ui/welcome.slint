@@ -427,7 +427,7 @@ component SessionRow inherits Rectangle {
                 overflow: elide;
             }
             Text {
-                text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
+                font-family: Theme.data-family; text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
                     : session.builtin ? session.host
                     : (session.user != "" ? session.user + "@" : "")
                         + (session.port > 0 ? session.host + ":" + session.port : session.host);
@@ -445,7 +445,7 @@ component SessionRow inherits Rectangle {
             overflow: elide;
         }
         if !root.compact : Text {
-            text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
+            font-family: Theme.data-family; text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
                 : session.port > 0 ? session.host + ":" + session.port : session.host;
             color: Theme.text-secondary;
             font-size: Theme.fs-sm;

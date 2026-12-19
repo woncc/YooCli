@@ -100,7 +100,13 @@ pub(super) fn resolve_ui_font_family() -> slint::SharedString {
     "Meatshell Mono".into()
 }
 
-pub(super) fn terminal_font_lists() -> (Vec<slint::SharedString>, Vec<slint::SharedString>) {
+pub(super) struct FontLists {
+    pub mono: Vec<slint::SharedString>,
+    pub asian: Vec<slint::SharedString>,
+    pub ui: Vec<slint::SharedString>,
+}
+
+pub(super) fn installed_font_lists() -> FontLists {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     let mut names: Vec<String> = db
@@ -120,11 +126,16 @@ pub(super) fn terminal_font_lists() -> (Vec<slint::SharedString>, Vec<slint::Sha
     // A CJK face need not be monospaced. Inspect one regular face per family,
     // without building a full coverage table for every system font.
     let mut asian = Vec::new();
+    let mut ui = Vec::new();
     for face in db.faces().filter(|f| f.style == fontdb::Style::Normal && f.weight == fontdb::Weight::NORMAL) {
         let Some((name, _)) = face.families.first() else { continue };
         if name.starts_with('.') { continue; }
         if db.with_face_data(face.id, |data, index| {
             ttf_parser::Face::parse(data, index).is_ok_and(|font| {
+                // Exclude symbol-only faces from the interface picker.
+                if ['A', 'a', '0', '?'].iter().all(|&ch| font.glyph_index(ch).is_some()) {
+                    ui.push(name.clone());
+                }
                 ['中', 'あ', '한'].iter().any(|&ch| font.glyph_index(ch).is_some())
             })
         }) == Some(true) {
@@ -133,7 +144,13 @@ pub(super) fn terminal_font_lists() -> (Vec<slint::SharedString>, Vec<slint::Sha
     }
     asian.sort();
     asian.dedup();
-    (out, asian.into_iter().map(slint::SharedString::from).collect())
+    ui.sort();
+    ui.dedup();
+    FontLists {
+        mono: out,
+        asian: asian.into_iter().map(Into::into).collect(),
+        ui: ui.into_iter().map(Into::into).collect(),
+    }
 }
 
 /// System families tried, in order, for glyphs the terminal font lacks (#461).

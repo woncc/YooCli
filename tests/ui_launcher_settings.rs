@@ -25,6 +25,7 @@ slint::slint! {
             width: 100%; height: 100%;
             start-page: root.page;
             lang-en: true;
+            term-font-size: 13px;
             is-windows: true;
             builtin-shells: [
                 { id: "system:powershell", name: "PowerShell", detail: "powershell", hidden: false, edited: false },

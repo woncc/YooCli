@@ -435,7 +435,7 @@ mod tests {
         // Description text.
         let hits = search("Windows 中安装", false);
         assert!(hits.iter().any(|h| h.page == "font"), "{hits:?}");
-        for label in ["亚洲字体", "字符间距", "上下内边距", "左右内边距"] {
+        for label in ["界面字体", "界面基准字号", "数据列字体", "设置面板缩放", "亚洲字体", "字符间距", "上下内边距", "左右内边距"] {
             assert!(search(label, false).iter().any(|h| h.page == "font" && h.focus == label));
         }
         // Combo option text ("Frosted glass" is only a dropdown option).

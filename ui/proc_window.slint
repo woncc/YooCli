@@ -110,6 +110,8 @@ export component ProcWindow inherits Window {
     in-out property <bool> dark-mode <=> Theme.dark;
     in-out property <float> ui-scale <=> Theme.ui-scale;
     in-out property <string> ui-font-family <=> Theme.ui-font-family;
+    in-out property <int> ui-base-size <=> Theme.ui-base-size;
+    in-out property <string> data-choice <=> Theme.data-choice;
     // Immersive wallpaper — mirrored from the main window so this detached window
     // gets the same frosted-glass backdrop (synced in app.rs::sync_proc_theme).
     in-out property <image> wallpaper-img <=> Theme.wallpaper;
@@ -383,11 +385,11 @@ export component ProcWindow inherits Window {
                 padding-left: 6px;
                 padding-right: 6px;
                 spacing: 6px;
-                SortHeader { label: "PID"; column: 1; width: 56px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "PID"; column: 1; width: 56px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 SortHeader { label: @tr("User"); column: 2; width: 84px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
-                SortHeader { label: "CPU%"; column: 3; width: 52px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
-                SortHeader { label: "MEM%"; column: 4; width: 52px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
-                SortHeader { label: "RSS"; column: 5; width: 82px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "CPU%"; column: 3; width: 52px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "MEM%"; column: 4; width: 52px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "RSS"; column: 5; width: 82px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 Rectangle { width: 6px; background: transparent; }
                 SortHeader { label: @tr("Command"); column: 6; horizontal-stretch: 1; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
             }
@@ -450,7 +452,7 @@ export component ProcWindow inherits Window {
                             padding-right: 6px;
                             spacing: 6px;
                             Rectangle {
-                                width: 56px;
+                                width: 56px * max(1, Theme.text-scale);
                                 pid-touch := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
@@ -459,18 +461,18 @@ export component ProcWindow inherits Window {
                                         root.action-error = false;
                                     }
                                 }
-                                Text { text: p.pid; color: pid-touch.has-hover ? Theme.accent : Theme.text-secondary;
+                                Text { font-family: Theme.data-family; overflow: elide; horizontal-alignment: right; text: p.pid; color: pid-touch.has-hover ? Theme.accent : Theme.text-secondary;
                                        font-size: Theme.fs-xs; vertical-alignment: center; }
                             }
                             Text { text: p.user; width: 84px; color: Theme.text-secondary;
                                    font-size: Theme.fs-xs; vertical-alignment: center; overflow: elide; }
-                            Text { text: p.cpu; width: 52px; color: Theme.text-primary;
+                            Text { font-family: Theme.data-family; overflow: elide; text: p.cpu; width: 52px * max(1, Theme.text-scale); color: Theme.text-primary;
                                    font-size: Theme.fs-xs; vertical-alignment: center;
                                    horizontal-alignment: right; }
-                            Text { text: p.mem; width: 52px; color: Theme.text-secondary;
+                            Text { font-family: Theme.data-family; overflow: elide; text: p.mem; width: 52px * max(1, Theme.text-scale); color: Theme.text-secondary;
                                    font-size: Theme.fs-xs; vertical-alignment: center;
                                    horizontal-alignment: right; }
-                            Text { text: p.mem-mb; width: 82px; color: Theme.text-secondary;
+                            Text { font-family: Theme.data-family; overflow: elide; text: p.mem-mb; width: 82px * max(1, Theme.text-scale); color: Theme.text-secondary;
                                    font-size: Theme.fs-xs; vertical-alignment: center;
                                    horizontal-alignment: right; }
                             Rectangle { width: 6px; background: transparent; }

@@ -131,7 +131,6 @@ pub(super) fn open_window(
     let editor_win = Rc::new(EditorWindow::new().context("failed to build editor window")?);
     editor_win.set_custom_titlebar(cfg!(not(target_os = "macos")));
     editor_win.set_is_mac(cfg!(target_os = "macos"));
-    sync_editor_theme(&window, &editor_win);
     // Every fallible construction has now succeeded — register the window.
     // (cascade_origin above was captured before this point, as required.)
     let window_id = registry.register(window.as_weak());
@@ -167,6 +166,7 @@ pub(super) fn open_window(
     wire_monitor_windows(&ctx);
 
     apply_saved_appearance(&ctx);
+    sync_editor_theme(&window, &editor_win);
 
     // Interface setting: SFTP follows the terminal's cd. The shell event pumps
     // read this AtomicBool on every CwdChanged, so toggling applies live to

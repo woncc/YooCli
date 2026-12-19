@@ -33,7 +33,7 @@ component InfoRow inherits HorizontalLayout {
         overflow: elide;
     }
     Text {
-        text: root.value;
+        font-family: Theme.data-family; text: root.value;
         color: Theme.text-primary;
         font-size: Theme.fs-sm;
         horizontal-stretch: 1;
@@ -84,7 +84,7 @@ component StatRow inherits HorizontalLayout {
 
         Text {
             x: 6px;
-            text: root.percent-na ? "—" : Math.round(percent * 100) + "%";
+            font-family: Theme.data-family; text: root.percent-na ? "—" : Math.round(percent * 100) + "%";
             color: Theme.text-primary;
             font-size: Theme.fs-xs;
             vertical-alignment: center;
@@ -94,7 +94,7 @@ component StatRow inherits HorizontalLayout {
 
     // Used/total figure, right-aligned; reserve width so it never gets clipped.
     Text {
-        text: detail;
+        font-family: Theme.data-family; text: detail;
         color: Theme.text-muted;
         font-size: Theme.fs-xs;
         horizontal-stretch: 1;
@@ -157,34 +157,35 @@ component NetGraph inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: 3px;
-        Text {                              // ↑ upload (green)
-            text: "\u{E5D8}";
-            font-family: "Material Icons";
-            color: Theme.success;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
+        // Stack the two rates when their measured widths exceed the available space.
+        rates := Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            property <bool> stacked: up.preferred-width + down.preferred-width + 3px > self.width;
+            property <length> line: max(up.preferred-height, down.preferred-height);
+            height: self.stacked ? 2 * self.line : self.line;
+            up := HorizontalLayout {
+                x: 0px; y: 0px;
+                width: min(parent.width, self.preferred-width);
+                height: rates.line;
+                spacing: 3px;
+                Text { text: "\u{E5D8}"; font-family: "Material Icons"; color: Theme.success;
+                       font-size: Theme.fs-xs; vertical-alignment: center; }
+                Text { text: root.up-text; font-family: Theme.data-family; color: Theme.text-secondary;
+                       font-size: Theme.fs-xs; vertical-alignment: center; overflow: elide; }
+            }
+            down := HorizontalLayout {
+                x: rates.stacked ? 0px : up.width + 3px;
+                y: rates.stacked ? rates.line : 0px;
+                width: min(parent.width, self.preferred-width);
+                height: rates.line;
+                spacing: 3px;
+                Text { text: "\u{E5DB}"; font-family: "Material Icons"; color: Theme.accent;
+                       font-size: Theme.fs-xs; vertical-alignment: center; }
+                Text { text: root.down-text; font-family: Theme.data-family; color: Theme.text-secondary;
+                       font-size: Theme.fs-xs; vertical-alignment: center; overflow: elide; }
+            }
         }
-        Text {
-            text: root.up-text;
-            color: Theme.text-secondary;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
-        }
-        Text {                              // ↓ download (blue)
-            text: "\u{E5DB}";
-            font-family: "Material Icons";
-            color: Theme.accent;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.down-text;
-            color: Theme.text-secondary;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
-        }
-        Rectangle { horizontal-stretch: 1; } // spacer pushes selector to the right
-
         if root.show-selector : Rectangle {
             width: 44px;
             height: 18px;
@@ -321,13 +322,17 @@ component StatusBlock inherits Rectangle {
             spacing: 6px;
             alignment: start;
             ip-wrap := Rectangle {
-                width: ip-txt.preferred-width + (root.conn-host != "" ? 10px : 0px);
+                min-width: 0px;
+                preferred-width: ip-txt.preferred-width + (root.conn-host != "" ? 10px : 0px);
                 height: ip-txt.preferred-height + 4px;
                 border-radius: Theme.radius-sm;
                 background: (root.conn-host != "" && ip-ta.has-hover) ? Theme.bg-hover : transparent;
                 ip-txt := Text {
                     x: root.conn-host != "" ? 5px : 0px;
                     y: (parent.height - self.height) / 2;
+                    width: max(0px, parent.width - 2 * self.x);
+                    overflow: elide;
+                    font-family: root.conn-host == "" ? Theme.ui-font-family : Theme.data-family;
                     text: root.connection-state;
                     color: Theme.text-secondary; font-size: Theme.fs-sm;
                 }
@@ -448,7 +453,7 @@ component StatsBlock inherits VerticalLayout {
             }
         }
         Text {
-            text: "CPU  " + root.load-one;
+            font-family: Theme.data-family; text: "CPU  " + root.load-one;
             color: Theme.text-muted;
             font-size: 9px * Theme.ui-scale;
             horizontal-alignment: center;
@@ -586,7 +591,7 @@ component DiskBlock inherits Rectangle {
                         padding-left: 6px; padding-right: 6px; spacing: 4px;
                         Text { text: d.path; color: Theme.text-secondary; font-size: Theme.fs-xs;
                                vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        Text { text: d.detail; color: Theme.text-muted; font-size: Theme.fs-xs;
+                        Text { font-family: Theme.data-family; text: d.detail; color: Theme.text-muted; font-size: Theme.fs-xs;
                                vertical-alignment: center; horizontal-alignment: right; }
                     }
                 }

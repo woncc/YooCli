@@ -481,7 +481,7 @@ pub(super) fn apply_color_theme(window: &AppWindow, store: &ConfigStore) {
 
 /// Mirror the theme into the detached windows of `ctx` (their Theme global is
 /// a separate instance).
-fn sync_detached(
+pub(super) fn sync_detached(
     main: &AppWindow,
     proc: &slint::Weak<ProcWindow>,
     sys: &slint::Weak<SystemInfoWindow>,

@@ -474,6 +474,13 @@ pub struct ConfigFile {
     /// Terminal colour scheme used in light mode. Empty = default.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub terminal_scheme_light: String,
+    /// Empty families and size 0 preserve the platform UI and original type scale.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ui_font_family: String,
+    #[serde(default)]
+    pub ui_font_size: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data_font_family: String,
     /// Settings-panel font scale, percent (80–160). 0 = 100% default (v0.5).
     #[serde(default)]
     pub panel_font: u32,

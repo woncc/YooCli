@@ -958,7 +958,7 @@ component LocalPane inherits Rectangle {
                     }
                 }
                 if root.show-size : Rectangle {
-                    width: 64px;
+                    width: 64px * max(1, Theme.text-scale);
                     background: size-ta.has-hover ? Theme.bg-hover : transparent;
                     size-ta := TouchArea {
                         mouse-cursor: pointer;
@@ -972,7 +972,7 @@ component LocalPane inherits Rectangle {
                     }
                 }
                 if root.show-modified : Rectangle {
-                    width: 104px;
+                    width: 104px * max(1, Theme.text-scale);
                     background: mod-ta.has-hover ? Theme.bg-hover : transparent;
                     mod-ta := TouchArea {
                         mouse-cursor: pointer;
@@ -1155,14 +1155,14 @@ component LocalPane inherits Rectangle {
                                 }
                             }
                             if root.show-size : Text {
-                                text: entry.is-dir ? "" : entry.size;
+                                font-family: Theme.data-family; overflow: elide; text: entry.is-dir ? "" : entry.size;
                                 color: Theme.text-secondary; font-size: Theme.fs-xs;
-                                width: 64px; horizontal-alignment: right; vertical-alignment: center;
+                                width: 64px * max(1, Theme.text-scale); horizontal-alignment: right; vertical-alignment: center;
                             }
                             if root.show-modified : Text {
-                                text: entry.modified;
+                                font-family: Theme.data-family; overflow: elide; text: entry.modified;
                                 color: Theme.text-muted; font-size: Theme.fs-xs;
-                                width: 104px; horizontal-alignment: right; vertical-alignment: center;
+                                width: 104px * max(1, Theme.text-scale); horizontal-alignment: right; vertical-alignment: center;
                             }
                         }
                     }
@@ -2902,7 +2902,7 @@ export component SftpPanel inherits Rectangle {
                             }
                         }
                         if root.show-size-col : Rectangle {
-                            width: 72px;
+                            width: 72px * max(1, Theme.text-scale);
                             header-size-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.sort-request("size"); }
@@ -2924,7 +2924,7 @@ export component SftpPanel inherits Rectangle {
                             }
                         }
                         if root.show-modified-col : Rectangle {
-                            width: 116px;
+                            width: 116px * max(1, Theme.text-scale);
                             header-modified-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.sort-request("modified"); }
@@ -2962,7 +2962,7 @@ export component SftpPanel inherits Rectangle {
                                    width: parent.width; horizontal-alignment: right; vertical-alignment: center; }
                         }
                         if root.show-permissions-col : Rectangle {
-                            width: 104px;
+                            width: 104px * max(1, Theme.text-scale);
                             permissions-header-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.sort-request("permissions"); }
@@ -3317,14 +3317,14 @@ export component SftpPanel inherits Rectangle {
                                         }
                                     }
                                     if root.show-size-col : Text {
-                                        text: entry.is-dir ? "" : entry.size;
+                                        font-family: Theme.data-family; overflow: elide; text: entry.is-dir ? "" : entry.size;
                                         color: Theme.text-secondary; font-size: Theme.fs-xs;
-                                        width: 72px; horizontal-alignment: right; vertical-alignment: center;
+                                        width: 72px * max(1, Theme.text-scale); horizontal-alignment: right; vertical-alignment: center;
                                     }
                                     if root.show-modified-col : Text {
-                                        text: entry.modified;
+                                        font-family: Theme.data-family; overflow: elide; text: entry.modified;
                                         color: Theme.text-muted; font-size: Theme.fs-xs;
-                                         width: 116px; horizontal-alignment: right; vertical-alignment: center;
+                                         width: 116px * max(1, Theme.text-scale); horizontal-alignment: right; vertical-alignment: center;
                                      }
                                     if root.show-type-col : Text {
                                         text: entry.file-type;
@@ -3332,9 +3332,9 @@ export component SftpPanel inherits Rectangle {
                                         width: 100px; horizontal-alignment: right; vertical-alignment: center;
                                     }
                                     if root.show-permissions-col : Text {
-                                        text: entry.permissions;
+                                        font-family: Theme.data-family; overflow: elide; text: entry.permissions;
                                         color: Theme.text-secondary; font-size: Theme.fs-xs;
-                                        width: 104px; horizontal-alignment: right; vertical-alignment: center;
+                                        width: 104px * max(1, Theme.text-scale); horizontal-alignment: right; vertical-alignment: center;
                                     }
                                     if root.show-owner-col : Text {
                                         text: entry.owner;

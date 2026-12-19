@@ -834,6 +834,14 @@ export component AppWindow inherits Window {
     in-out property <float> panel-font <=> Theme.panel-font;  // settings-panel font scale
     callback set-panel-font(int);                          // apply + persist (percent)
     in-out property <string> ui-font-family <=> Theme.ui-font-family;
+    in-out property <int> ui-base-size <=> Theme.ui-base-size;
+    in-out property <string> data-choice <=> Theme.data-choice;
+    in-out property <string> ui-choice <=> Theme.ui-choice;
+    in-out property <string> system-ui-font <=> Theme.system-ui-font;
+    in-out property <[string]> ui-fonts <=> Theme.ui-fonts;
+    in-out property <[string]> data-fonts <=> Theme.data-fonts;
+    callback set-ui-type(string, string, int);
+    callback refresh-ui-type();
     // Window focused & visible — Rust drives it from winit events; gates the
     // cursor blink so an idle background window stops repainting (#127).
     in-out property <bool> window-focused <=> Theme.window-focused;
@@ -5947,10 +5955,29 @@ export component AppWindow inherits Window {
                                     font-family: "Material Icons"; font-size: 18px;
                                     color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
                                 }
-                                Text { text: root.mask-list ? "****" : item.name; color: Theme.text-primary; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; font-size: Theme.fs-md; }
-                                Text { text: root.mask-list ? "****" : (item.user == "" ? "" : item.user + "@") + item.host + ":" + item.port;
-                                    color: Theme.text-secondary; overflow: elide; horizontal-stretch: 3; vertical-alignment: center; font-size: Theme.fs-sm; }
-                                Text { text: item.group; color: Theme.text-secondary; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; font-size: Theme.fs-sm; }
+                                // Use the same column origins on every row. Keep the port visible
+                                // even when the user and host need to be elided.
+                                Text {
+                                    width: 26%; text: root.mask-list ? "****" : item.name;
+                                    color: Theme.text-primary; overflow: elide;
+                                    vertical-alignment: center; font-size: Theme.fs-md;
+                                }
+                                Text {
+                                    font-family: Theme.data-family;
+                                    text: root.mask-list ? "****" : (item.user == "" ? "" : item.user + "@") + item.host;
+                                    color: Theme.text-secondary; overflow: elide; horizontal-stretch: 1;
+                                    min-width: 0px; vertical-alignment: center; font-size: Theme.fs-sm;
+                                }
+                                Text {
+                                    width: max(48px, Theme.fs-sm * 4); text: root.mask-list ? "" : "" + item.port;
+                                    font-family: Theme.data-family; horizontal-alignment: right;
+                                    color: Theme.text-secondary; vertical-alignment: center; font-size: Theme.fs-sm;
+                                }
+                                Text {
+                                    width: 16%; text: item.group;
+                                    color: Theme.text-secondary; overflow: elide;
+                                    vertical-alignment: center; font-size: Theme.fs-sm;
+                                }
                             }
                             row-ta := TouchArea {
                                 enabled: !root.manager-confirm;
@@ -6655,6 +6682,7 @@ export component AppWindow inherits Window {
                         root.set-output-highlight-rule-enabled(index, enabled);
                     }
                     set-ui-scale(v) => { root.set-ui-scale(v); }
+                    set-ui-type(field, family, size) => { root.set-ui-type(field, family, size); }
                     set-panel-font(v) => { root.set-panel-font(v); }
                     set-renderer-mode(v) => { root.set-renderer-mode(v); }
                     set-sftp-follow-cd(v) => { root.set-sftp-follow-cd(v); }

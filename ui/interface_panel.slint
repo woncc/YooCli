@@ -86,16 +86,16 @@ component SchemePreview inherits Rectangle {
                 Rectangle { width: 9px; height: 9px; border-radius: 4.5px; background: c; }
             }
             Rectangle { width: 4px; }
-            Text { text: root.item.name; color: root.item.fg; font-size: 12px * Theme.panel-font;
+            Text { text: root.item.name; color: root.item.fg; font-size: 12px * Theme.panel-text;
                    font-weight: 700; vertical-alignment: center; }
-            Text { text: root.item.subtitle; color: root.item.ansi[8]; font-size: 11px * Theme.panel-font;
+            Text { text: root.item.subtitle; color: root.item.ansi[8]; font-size: 11px * Theme.panel-text;
                    vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
             Rectangle {
                 width: tag.preferred-width + 12px; height: 18px; border-radius: 9px;
                 background: root.item.fg.with-alpha(0.12);
                 tag := Text {
                     text: root.item.dark ? (root.lang-en ? "Dark" : "深色") : (root.lang-en ? "Light" : "浅色");
-                    color: root.item.fg; font-size: 10px * Theme.panel-font;
+                    color: root.item.fg; font-size: 10px * Theme.panel-text;
                     horizontal-alignment: center; vertical-alignment: center;
                 }
             }
@@ -185,19 +185,19 @@ component SchemeRow inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                Text { text: root.item.name; color: Theme.text-primary; font-size: 13px * Theme.panel-font;
+                Text { text: root.item.name; color: Theme.text-primary; font-size: 13px * Theme.panel-text;
                        font-weight: root.current ? 700 : 400; overflow: elide; }
                 Rectangle {
                     width: chip.preferred-width + 10px; height: 16px; border-radius: 4px;
                     background: Theme.bg-elevated;
                     chip := Text {
                         text: root.item.dark ? (root.lang-en ? "Dark" : "深色") : (root.lang-en ? "Light" : "浅色");
-                        color: Theme.text-muted; font-size: 10px * Theme.panel-font;
+                        color: Theme.text-muted; font-size: 10px * Theme.panel-text;
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                 }
             }
-            Text { text: root.item.subtitle; color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide; }
+            Text { text: root.item.subtitle; color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide; }
         }
         if root.current : VerticalLayout {
             alignment: center;
@@ -209,7 +209,7 @@ component SchemeRow inherits Rectangle {
                     Text { text: "\u{E5CA}"; font-family: "Material Icons"; color: white;
                            font-size: 12px; vertical-alignment: center; }
                     in-use := Text { text: root.lang-en ? "In use" : "当前使用"; color: white;
-                                     font-size: 11px * Theme.panel-font; vertical-alignment: center; }
+                                     font-size: 11px * Theme.panel-text; vertical-alignment: center; }
                 }
             }
         }
@@ -250,9 +250,9 @@ component ModeChip inherits Rectangle {
         alignment: start;
         Text { text: root.icon; font-family: "Material Icons"; font-size: 14px;
                color: root.selected ? Theme.accent : Theme.text-secondary; vertical-alignment: center; }
-        Text { text: root.label; font-size: 12px * Theme.panel-font;
+        Text { text: root.label; font-size: 12px * Theme.panel-text;
                color: root.selected ? Theme.text-primary : Theme.text-secondary; vertical-alignment: center; }
-        Text { text: "· " + root.value; font-size: 12px * Theme.panel-font; color: Theme.text-muted;
+        Text { text: "· " + root.value; font-size: 12px * Theme.panel-text; color: Theme.text-muted;
                vertical-alignment: center; overflow: elide; max-width: 150px; }
     }
 }
@@ -310,12 +310,12 @@ component BuiltinLauncherRow inherits Rectangle {
                     + (root.item.edited ? (root.lang-en ? "  ·  edited" : "  ·  已修改") : "")
                     + (root.item.hidden ? (root.lang-en ? "  ·  removed" : "  ·  已删除") : "");
                 color: root.item.hidden ? Theme.text-muted : Theme.text-primary;
-                font-size: 13px * Theme.panel-font;
+                font-size: 13px * Theme.panel-text;
                 overflow: elide;
             }
             Text {
                 text: root.item.detail;
-                color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide;
+                color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide;
             }
         }
         VerticalLayout {
@@ -362,7 +362,7 @@ component AuthChoice inherits Rectangle {
     Text {
         text: root.label;
         color: root.selected ? Theme.text-primary : Theme.text-secondary;
-        font-size: 12px * Theme.panel-font;
+        font-size: 12px * Theme.panel-text;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -390,11 +390,11 @@ component NavItem inherits Rectangle {
         spacing: 9px;
         if !root.nested : Text { text: root.icon; font-family: "Material Icons";
                color: root.active ? Theme.text-primary : Theme.text-secondary;
-               font-size: 15px * Theme.panel-font; vertical-alignment: center; }
+               font-size: 15px * Theme.panel-text; vertical-alignment: center; }
         Text { text: root.label;
                color: root.active || root.expanded ? Theme.text-primary : Theme.text-secondary;
                font-weight: root.expanded ? 600 : 400;
-               font-size: (root.nested ? 12px : 13px) * Theme.panel-font;
+               font-size: (root.nested ? 12px : 13px) * Theme.panel-text;
                overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
         if root.expandable : Text {
             text: root.expanded ? "\u{E5CF}" : "\u{E5CC}";
@@ -406,7 +406,7 @@ component NavItem inherits Rectangle {
 
 // Small muted group heading (字体 / 预览 / SFTP …).
 component SectionHeader inherits Text {
-    font-size: 11px * Theme.panel-font;
+    font-size: 11px * Theme.panel-text;
     font-weight: 700;
     color: Theme.text-muted;
     vertical-alignment: center;
@@ -468,8 +468,8 @@ component SettingRow inherits Rectangle {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 3px;
-                Text { text: root.label; font-size: 13px * Theme.panel-font; color: Theme.text-primary; }
-                if root.desc != "" : Text { text: root.desc; font-size: 11px * Theme.panel-font;
+                Text { text: root.label; font-size: 13px * Theme.panel-text; color: Theme.text-primary; }
+                if root.desc != "" : Text { text: root.desc; font-size: 11px * Theme.panel-text;
                        color: Theme.text-muted; wrap: word-wrap; }
             }
             VerticalLayout {
@@ -533,12 +533,12 @@ component Stepper inherits Rectangle {
                 mouse-cursor: pointer;
                 clicked => { root.changed(max(root.minimum, root.value - root.step)); }
             }
-            Text { text: "\u{E15B}"; font-family: "Material Icons"; font-size: 14px * Theme.panel-font;
+            Text { text: "\u{E15B}"; font-family: "Material Icons"; font-size: 14px * Theme.panel-text;
                    color: Theme.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle { width: 1px; background: Theme.border-subtle; }
         Text { text: root.value < 0 && root.auto-label != "" ? root.auto-label : root.value + root.unit; horizontal-stretch: 1;
-               font-size: 12px * Theme.panel-font; color: Theme.text-primary;
+               font-size: 12px * Theme.panel-text; color: Theme.text-primary;
                horizontal-alignment: center; vertical-alignment: center; }
         Rectangle { width: 1px; background: Theme.border-subtle; }
         Rectangle {
@@ -548,7 +548,7 @@ component Stepper inherits Rectangle {
                 mouse-cursor: pointer;
                 clicked => { root.changed(min(root.maximum, root.value + root.step)); }
             }
-            Text { text: "\u{E145}"; font-family: "Material Icons"; font-size: 14px * Theme.panel-font;
+            Text { text: "\u{E145}"; font-family: "Material Icons"; font-size: 14px * Theme.panel-text;
                    color: Theme.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
@@ -596,7 +596,7 @@ component CursorStyleButton inherits Rectangle {
         Text {
             text: root.label;
             color: root.selected ? Theme.text-primary : Theme.text-secondary;
-            font-size: 11px * Theme.panel-font;
+            font-size: 11px * Theme.panel-text;
             vertical-alignment: center;
         }
     }
@@ -653,7 +653,7 @@ component CursorColorInput inherits Rectangle {
         text <=> root.value;
         color: Theme.text-primary;
         font-family: Theme.term-font-family;
-        font-size: 12px * Theme.panel-font;
+        font-size: 12px * Theme.panel-text;
         vertical-alignment: center;
         single-line: true;
         changed text => { root.valid = root.apply-color(self.text); }
@@ -677,7 +677,7 @@ component CursorColorInput inherits Rectangle {
                     text: root.value;
                     color: Theme.text-secondary;
                     font-family: Theme.term-font-family;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     vertical-alignment: center;
                 }
                 HorizontalLayout {
@@ -763,7 +763,7 @@ component ColorThemePicker inherits Rectangle {
             Text {
                 text: root.lang-en ? item.name-en : item.name-zh;
                 color: Theme.text-primary;
-                font-size: 12px * Theme.panel-font;
+                font-size: 12px * Theme.panel-text;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -775,7 +775,7 @@ component ColorThemePicker inherits Rectangle {
         height: parent.height;
         text: "\u{E5CF}"; // expand_more
         font-family: "Material Icons";
-        font-size: 16px * Theme.panel-font;
+        font-size: 16px * Theme.panel-text;
         color: Theme.text-secondary;
         vertical-alignment: center;
         horizontal-alignment: center;
@@ -820,14 +820,14 @@ component ColorThemePicker inherits Rectangle {
                             Text {
                                 text: root.lang-en ? item.name-en : item.name-zh;
                                 color: Theme.text-primary;
-                                font-size: 12px * Theme.panel-font;
+                                font-size: 12px * Theme.panel-text;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
                             Text {
                                 text: item.id == root.current ? "\u{E5CA}" : ""; // check
                                 font-family: "Material Icons";
-                                font-size: 15px * Theme.panel-font;
+                                font-size: 15px * Theme.panel-text;
                                 color: Theme.text-primary;
                                 vertical-alignment: center;
                             }
@@ -861,7 +861,7 @@ component WallpaperSwatch inherits Rectangle {
         background: Theme.accent;
         Text {
             text: "\u{E5CA}"; // check
-            font-family: "Material Icons"; color: white; font-size: 13px * Theme.panel-font;
+            font-family: "Material Icons"; color: white; font-size: 13px * Theme.panel-text;
             width: 100%; height: 100%;
             horizontal-alignment: center; vertical-alignment: center;
         }
@@ -1151,6 +1151,7 @@ export component InterfacePanel inherits Rectangle {
     callback add-output-highlight-rule(string, bool, bool, bool, string) -> bool;
     callback remove-output-highlight-rule(int);
     callback set-output-highlight-rule-enabled(int, bool);
+    callback set-ui-type(string, string, int);
     callback set-ui-scale(int);
     callback set-panel-font(int);   // settings-panel font scale, percent
     callback set-renderer-mode(string);
@@ -1238,7 +1239,7 @@ export component InterfacePanel inherits Rectangle {
                 y: 10px;
                 width: parent.width - 21px;
                 height: 30px;
-                font-size: 12px * Theme.panel-font;
+                font-size: 12px * Theme.panel-text;
                 placeholder-text: root.lang-en ? "Search settings…" : "搜索设置…";
                 edited(text) => { root.run-settings-search(text); }
                 // Enter opens the top result.
@@ -1470,7 +1471,7 @@ export component InterfacePanel inherits Rectangle {
                                 spacing: 8px;
                                 Text {
                                     text: hit.label;
-                                    font-size: 13px * Theme.panel-font;
+                                    font-size: 13px * Theme.panel-text;
                                     color: Theme.text-primary;
                                     overflow: elide;
                                     horizontal-stretch: 1;
@@ -1483,7 +1484,7 @@ export component InterfacePanel inherits Rectangle {
                                     background: Theme.bg-active;
                                     page-chip := Text {
                                         text: hit.page-title;
-                                        font-size: 10px * Theme.panel-font;
+                                        font-size: 10px * Theme.panel-text;
                                         color: Theme.text-secondary;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -1492,7 +1493,7 @@ export component InterfacePanel inherits Rectangle {
                             }
                             if hit.detail != "" : Text {
                                 text: hit.detail;
-                                font-size: 11px * Theme.panel-font;
+                                font-size: 11px * Theme.panel-text;
                                 color: Theme.text-muted;
                                 overflow: elide;
                             }
@@ -1549,7 +1550,58 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
 
-                SectionHeader { text: root.lang-en ? "FONT" : "字体"; height: 24px; }
+                SectionHeader { text: root.lang-en ? "INTERFACE" : "界面"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Interface font" : "界面字体";
+                    desc: root.lang-en ? "Menus, buttons and labels. Terminal text is independent."
+                                       : "用于菜单、按钮和标签，不影响终端文字。";
+                    ui-picker := ComboBox {
+                        width: 220px;
+                        model: Theme.ui-fonts;
+                        current-value: Theme.ui-choice == "" ? Theme.ui-fonts[0] : Theme.ui-choice;
+                        selected(v) => { root.set-ui-type("ui", self.current-index == 0 ? "" : v, 0); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Base font size" : "界面基准字号";
+                    Stepper {
+                        value: Theme.ui-base-size; minimum: 11; maximum: 16; step: 1; unit: "px";
+                        changed(v) => { root.set-ui-type("size", "", v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Data column font" : "数据列字体";
+                    desc: root.lang-en ? "Choose a monospace face for addresses, permissions and numbers."
+                                       : "地址、权限和数值可用等宽字体，文件名和路径沿用界面字体。";
+                    data-picker := ComboBox {
+                        width: 220px;
+                        model: Theme.data-fonts;
+                        current-value: Theme.data-choice == "" ? Theme.data-fonts[0] : Theme.data-choice;
+                        selected(v) => { root.set-ui-type("data", self.current-index == 0 ? "" : v, 0); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Interface preview" : "界面预览";
+                    show-divider: false;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            Text { text: "YooCli  /资料/logs"; font-family: Theme.ui-font-family;
+                                   font-size: Theme.ui-base-size * 1px; color: Theme.text-primary; overflow: elide; }
+                            Text { text: "10.0.8.1:22   1,024"; font-family: Theme.data-family;
+                                   font-size: Theme.ui-base-size * 1px; color: Theme.text-secondary; overflow: elide; }
+                        }
+                        GhostButton {
+                            text: root.lang-en ? "Reset UI fonts" : "恢复界面默认值";
+                            clicked => {
+                                ui-picker.current-index = 0;
+                                data-picker.current-index = 0;
+                                root.set-ui-type("reset", "", 0);
+                            }
+                        }
+                    }
+                }
+                SectionHeader { text: root.lang-en ? "TERMINAL" : "终端"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Terminal font" : "终端主字体";
                     main-picker := ComboBox {
@@ -1638,7 +1690,7 @@ export component InterfacePanel inherits Rectangle {
                         spacing: 12px;
                         VerticalLayout {
                             alignment: center;
-                            Text { text: root.lang-en ? "Left" : "左"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                            Text { text: root.lang-en ? "Left" : "左"; color: Theme.text-secondary; font-size: 12px * Theme.panel-text; }
                         }
                         Stepper {
                             value: Theme.metrics.left; minimum: -1; maximum: 48; unit: "px";
@@ -1647,7 +1699,7 @@ export component InterfacePanel inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: root.lang-en ? "Right" : "右"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                            Text { text: root.lang-en ? "Right" : "右"; color: Theme.text-secondary; font-size: 12px * Theme.panel-text; }
                         }
                         Stepper {
                             value: Theme.metrics.right; minimum: -1; maximum: 48; unit: "px";
@@ -1662,7 +1714,7 @@ export component InterfacePanel inherits Rectangle {
                         spacing: 12px;
                         VerticalLayout {
                             alignment: center;
-                            Text { text: root.lang-en ? "Top" : "上"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                            Text { text: root.lang-en ? "Top" : "上"; color: Theme.text-secondary; font-size: 12px * Theme.panel-text; }
                         }
                         Stepper {
                             value: Theme.metrics.top; minimum: -1; maximum: 48; unit: "px";
@@ -1671,7 +1723,7 @@ export component InterfacePanel inherits Rectangle {
                         }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: root.lang-en ? "Bottom" : "下"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                            Text { text: root.lang-en ? "Bottom" : "下"; color: Theme.text-secondary; font-size: 12px * Theme.panel-text; }
                         }
                         Stepper {
                             value: Theme.metrics.bottom; minimum: -1; maximum: 48; unit: "px";
@@ -1793,7 +1845,7 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
                 SettingRow {
-                    label: root.lang-en ? "Settings font size" : "界面字体大小";
+                    label: root.lang-en ? "Settings panel scale" : "设置面板缩放";
                     desc: root.lang-en ? "Enlarges this settings panel (font + window)."
                                        : "放大本设置面板的字体和窗口。";
                     show-divider: false;
@@ -1984,7 +2036,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Custom rules run before the built-in preset and never overwrite ANSI colours."
                         : "自定义规则优先于内置规则，且不会覆盖程序输出的 ANSI 颜色。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 Rectangle { height: 10px; }
@@ -2065,14 +2117,14 @@ export component InterfacePanel inherits Rectangle {
                 if root.output-highlight-rule-status != "" : Text {
                     text: root.output-highlight-rule-status;
                     color: Theme.danger;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
 
                 if root.output-highlight-rules.length == 0 : Text {
                     text: root.lang-en ? "No custom rules yet." : "暂无自定义规则。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     height: 34px;
                     vertical-alignment: center;
                 }
@@ -2101,7 +2153,7 @@ export component InterfacePanel inherits Rectangle {
                                 text: rule.pattern;
                                 color: rule.enabled ? Theme.text-primary : Theme.text-muted;
                                 font-family: Theme.term-font-family;
-                                font-size: 12px * Theme.panel-font;
+                                font-size: 12px * Theme.panel-text;
                                 overflow: elide;
                             }
                             Text {
@@ -2109,7 +2161,7 @@ export component InterfacePanel inherits Rectangle {
                                     + (rule.case-sensitive ? " · Aa" : "")
                                     + (rule.whole-line ? (root.lang-en ? " · whole line" : " · 整行") : "");
                                 color: Theme.text-muted;
-                                font-size: 10px * Theme.panel-font;
+                                font-size: 10px * Theme.panel-text;
                             }
                         }
                         Switch {
@@ -2129,7 +2181,7 @@ export component InterfacePanel inherits Rectangle {
                                 text: "\u{E872}";
                                 font-family: "Material Icons";
                                 color: Theme.text-muted;
-                                font-size: 15px * Theme.panel-font;
+                                font-size: 15px * Theme.panel-text;
                                 width: 100%; height: 100%;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
@@ -2153,7 +2205,7 @@ export component InterfacePanel inherits Rectangle {
                     text: root.lang-en
                         ? "Pick one scheme for dark mode and one for light mode; the terminal follows the light/dark switch."
                         : "为深色和浅色模式各选一套配色，终端会跟随浅色 / 深色切换。";
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
                 Rectangle { height: 10px; }
                 HorizontalLayout {
@@ -2196,7 +2248,7 @@ export component InterfacePanel inherits Rectangle {
                 }
                 if root.term-scheme-status != "" : Text {
                     text: root.term-scheme-status;
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
                 Rectangle { height: 8px; }
                 Rectangle {
@@ -2225,7 +2277,7 @@ export component InterfacePanel inherits Rectangle {
                             }
                             if root.term-schemes.length == 0 : Text {
                                 text: root.lang-en ? "No schemes match." : "没有匹配的配色。";
-                                color: Theme.text-muted; font-size: 12px * Theme.panel-font;
+                                color: Theme.text-muted; font-size: 12px * Theme.panel-text;
                                 horizontal-alignment: center;
                                 height: 60px; vertical-alignment: center;
                             }
@@ -2304,7 +2356,7 @@ export component InterfacePanel inherits Rectangle {
                     text: root.lang-en
                         ? "Immersive colors are on, so the wallpaper's colors override the theme accent. Turn them off below to use the theme with this wallpaper."
                         : "已开启沉浸式配色，壁纸颜色会覆盖主题强调色。在下方关闭后，可在保留壁纸的同时使用该主题。";
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
                 Rectangle { height: 16px; }
 
@@ -2313,7 +2365,7 @@ export component InterfacePanel inherits Rectangle {
                     text: root.lang-en
                         ? "Pick a wallpaper. With immersive colors on, the interface tints itself to match (accent, panels, light/dark)."
                         : "选一张壁纸。开启沉浸式配色时，界面会适配它的颜色（强调色、面板、深浅）。";
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
                 Rectangle { height: 12px; }
 
@@ -2340,13 +2392,13 @@ export component InterfacePanel inherits Rectangle {
                                 Text {
                                     text: "\u{E14C}"; // clear / none
                                     font-family: "Material Icons"; color: Theme.text-muted;
-                                    font-size: 22px * Theme.panel-font;
+                                    font-size: 22px * Theme.panel-text;
                                     width: 100%; height: 100%;
                                     horizontal-alignment: center; vertical-alignment: center;
                                 }
                             }
                         }
-                        Text { text: root.lang-en ? "None" : "无"; font-size: 11px * Theme.panel-font;
+                        Text { text: root.lang-en ? "None" : "无"; font-size: 11px * Theme.panel-text;
                                color: Theme.text-secondary; horizontal-alignment: center; }
                     }
                     VerticalLayout {
@@ -2365,7 +2417,7 @@ export component InterfacePanel inherits Rectangle {
                                 }
                             }
                         }
-                        Text { text: root.lang-en ? "Meat Light" : "简约·浅"; font-size: 11px * Theme.panel-font;
+                        Text { text: root.lang-en ? "Meat Light" : "简约·浅"; font-size: 11px * Theme.panel-text;
                                color: Theme.text-secondary; horizontal-alignment: center; }
                     }
                     VerticalLayout {
@@ -2384,7 +2436,7 @@ export component InterfacePanel inherits Rectangle {
                                 }
                             }
                         }
-                        Text { text: root.lang-en ? "Meat Dark" : "简约·暗"; font-size: 11px * Theme.panel-font;
+                        Text { text: root.lang-en ? "Meat Dark" : "简约·暗"; font-size: 11px * Theme.panel-text;
                                color: Theme.text-secondary; horizontal-alignment: center; }
                     }
                     VerticalLayout {
@@ -2410,7 +2462,7 @@ export component InterfacePanel inherits Rectangle {
                                 }
                             }
                         }
-                        Text { text: root.lang-en ? "Fantasy 3048" : "幻想3048"; font-size: 11px * Theme.panel-font;
+                        Text { text: root.lang-en ? "Fantasy 3048" : "幻想3048"; font-size: 11px * Theme.panel-text;
                                color: Theme.text-secondary; horizontal-alignment: center; }
                     }
                     }
@@ -2437,7 +2489,7 @@ export component InterfacePanel inherits Rectangle {
                             Text {
                                 text: "\u{E2C6}"; // folder-open
                                 font-family: "Material Icons"; color: Theme.text-secondary;
-                                font-size: 22px * Theme.panel-font;
+                                font-size: 22px * Theme.panel-text;
                                 width: 100%; height: 100%;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
@@ -2456,14 +2508,14 @@ export component InterfacePanel inherits Rectangle {
                             }
                             Text {
                                 text: root.lang-en ? "Choose file…" : "选择文件…";
-                                color: white; font-size: 12px * Theme.panel-font;
+                                color: white; font-size: 12px * Theme.panel-text;
                                 width: 100%; height: 100%;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
                         if root.wp-is-custom : Text {
                             text: root.custom-wallpaper-name;
-                            color: Theme.text-muted; font-size: 11px * Theme.panel-font;
+                            color: Theme.text-muted; font-size: 11px * Theme.panel-text;
                             width: 150px; overflow: elide;
                         }
                     }
@@ -2560,7 +2612,7 @@ export component InterfacePanel inherits Rectangle {
                         Text {
                             text: "\{round((1.0 - root.wallpaper-overlay) * 100)}%";
                             color: Theme.text-secondary;
-                            font-size: 12px * Theme.panel-font;
+                            font-size: 12px * Theme.panel-text;
                             vertical-alignment: center;
                             width: 34px;
                         }
@@ -2667,7 +2719,7 @@ export component InterfacePanel inherits Rectangle {
                                     ? "现有安装继续默认使用兼容性更好的软件渲染。"
                                     : "Linux 默认继续使用自动渲染器。")));
                     color: root.renderer-restart-required ? Theme.accent : Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
             }
@@ -2781,7 +2833,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Save a login once and pick it in any SSH session's editor. Changing the password here changes it for every session that uses it. Secrets are encrypted on disk like session passwords."
                         : "登录信息只需保存一次，在任意 SSH 会话的编辑窗口中选择即可。在这里修改密码，所有使用它的会话都会同步更新。密码和私钥与会话密码一样加密保存。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 LabeledInput {
@@ -2827,7 +2879,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Uses a key from a running SSH agent (Bitwarden, 1Password, KeePassXC, OpenSSH agent). Nothing secret is saved here."
                         : "使用正在运行的 SSH Agent（Bitwarden、1Password、KeePassXC、OpenSSH Agent）中的密钥，这里不保存任何密码或私钥。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 if root.cred-new-auth == "key" : HorizontalLayout {
@@ -2861,7 +2913,7 @@ export component InterfacePanel inherits Rectangle {
                 if root.cred-status != "" : Text {
                     text: root.cred-status;
                     color: Theme.danger;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -2885,7 +2937,7 @@ export component InterfacePanel inherits Rectangle {
                 if root.credentials.length == 0 : Text {
                     text: root.lang-en ? "No saved credentials yet." : "暂无已保存的认证。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                 }
                 for cred in root.credentials : Rectangle {
                     height: 54px;
@@ -2897,7 +2949,7 @@ export component InterfacePanel inherits Rectangle {
                         padding-left: 10px; padding-right: 8px; spacing: 8px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            Text { text: cred.name; color: Theme.text-primary; font-size: 13px * Theme.panel-font; overflow: elide; }
+                            Text { text: cred.name; color: Theme.text-primary; font-size: 13px * Theme.panel-text; overflow: elide; }
                             Text {
                                 text: root.cred-confirm-remove == cred.id && cred.usage > 0
                                     ? (root.lang-en
@@ -2906,7 +2958,7 @@ export component InterfacePanel inherits Rectangle {
                                     : cred.summary + "  ·  " + (root.lang-en
                                         ? (cred.usage == 1 ? "used by 1 session" : "used by " + cred.usage + " sessions")
                                         : cred.usage + " 个会话在用");
-                                color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide;
+                                color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide;
                             }
                         }
                         if root.cred-confirm-remove != cred.id : GhostButton {
@@ -2980,7 +3032,7 @@ export component InterfacePanel inherits Rectangle {
                             ? "Used by \"Edit with external editor\". Leave it empty to use the system's default app for each file type (on Windows that can run .js / .vbs files instead of opening them)."
                             : "用于「用外部编辑器编辑」。留空则按文件类型使用系统默认程序（Windows 下 .js / .vbs 等文件可能会被直接运行，而不是打开编辑）。";
                         color: Theme.text-muted;
-                        font-size: 11px * Theme.panel-font;
+                        font-size: 11px * Theme.panel-text;
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
@@ -3047,7 +3099,7 @@ export component InterfacePanel inherits Rectangle {
                             ? "PowerShell 7 and Nushell are listed automatically when installed. Add any other shell here: the program starts directly as the tab's shell, e.g. /usr/bin/fish with arguments -l."
                             : "已安装的 PowerShell 7 和 Nushell 会被自动列出。其他终端可在此添加：程序会直接作为标签页的 shell 启动，例如 /usr/bin/fish，参数 -l。");
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 if root.shell-edit-id != "" : Text {
@@ -3057,7 +3109,7 @@ export component InterfacePanel inherits Rectangle {
                             : "正在编辑内置终端。名称或程序留空即恢复原值。")
                         : (root.lang-en ? "Editing a custom shell." : "正在编辑自定义终端。");
                     color: Theme.accent;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 LabeledInput {
@@ -3139,7 +3191,7 @@ export component InterfacePanel inherits Rectangle {
                         horizontal-stretch: 1;
                         text: root.lang-en ? "Built-in and detected" : "内置与自动检测";
                         color: Theme.text-secondary;
-                        font-size: 12px * Theme.panel-font;
+                        font-size: 12px * Theme.panel-text;
                         vertical-alignment: center;
                     }
                     GhostButton {
@@ -3154,7 +3206,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Removed shells leave Quick connect and the + menu. Re-scan & reset brings every built-in shell back as it was found and lists newly installed ones; your own shells below are kept."
                         : "删除的终端不再出现在快速连接和 + 菜单中。“重新检测并恢复”会把所有内置终端恢复为检测到的原样，并列出新安装的终端；下方自定义终端不受影响。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 for item in root.builtin-shells : BuiltinLauncherRow {
@@ -3166,12 +3218,12 @@ export component InterfacePanel inherits Rectangle {
                 Text {
                     text: root.lang-en ? "Custom" : "自定义";
                     color: Theme.text-secondary;
-                    font-size: 12px * Theme.panel-font;
+                    font-size: 12px * Theme.panel-text;
                 }
                 if root.custom-shells.length == 0 : Text {
                     text: root.lang-en ? "No custom shells yet." : "暂无自定义终端。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                 }
                 for shell in root.custom-shells : Rectangle {
                     height: 54px;
@@ -3181,11 +3233,11 @@ export component InterfacePanel inherits Rectangle {
                         padding-left: 10px; padding-right: 8px; spacing: 8px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            Text { text: shell.name; color: Theme.text-primary; font-size: 13px * Theme.panel-font; }
+                            Text { text: shell.name; color: Theme.text-primary; font-size: 13px * Theme.panel-text; }
                             Text {
                                 text: shell.program + (shell.args == "" ? "" : " " + shell.args)
                                     + (shell.directory == "" ? "" : "  ·  " + shell.directory);
-                                color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide;
+                                color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide;
                             }
                         }
                         GhostButton {
@@ -3214,7 +3266,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Add multiple WSL launch entries. A blank distribution uses the Windows default; ~ opens the selected Linux user's home directory."
                         : "可添加多个 WSL 启动项。发行版留空时使用 Windows 默认发行版；~ 表示所选 Linux 用户的主目录。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 LabeledInput {
@@ -3264,11 +3316,11 @@ export component InterfacePanel inherits Rectangle {
                         padding-left: 10px; padding-right: 8px; spacing: 8px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            Text { text: profile.name; color: Theme.text-primary; font-size: 13px * Theme.panel-font; }
+                            Text { text: profile.name; color: Theme.text-primary; font-size: 13px * Theme.panel-text; }
                             Text {
                                 text: (profile.distribution == "" ? (root.lang-en ? "Default distribution" : "默认发行版") : profile.distribution)
                                     + "  ·  " + profile.directory;
-                                color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide;
+                                color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide;
                             }
                         }
                         GhostButton {
@@ -3297,7 +3349,7 @@ export component InterfacePanel inherits Rectangle {
                             ? "Installed agents such as Claude Code, Codex and Gemini CLI are found automatically. Add any other agent here: the command runs in your login shell, e.g. kiro-cli chat."
                             : "Claude Code、Codex、Gemini CLI 等已安装的智能体会被自动识别。其他智能体可在此添加：命令在登录 shell 中运行，例如 kiro-cli chat。");
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 // Where every agent starts (#629). A coding agent works on a
@@ -3306,7 +3358,7 @@ export component InterfacePanel inherits Rectangle {
                 Text {
                     text: root.lang-en ? "Start folder for every agent" : "所有智能体的启动目录";
                     color: Theme.text-secondary;
-                    font-size: 12px * Theme.panel-font;
+                    font-size: 12px * Theme.panel-text;
                 }
                 HorizontalLayout {
                     spacing: 8px;
@@ -3346,7 +3398,7 @@ export component InterfacePanel inherits Rectangle {
                     Text {
                         text: root.lang-en ? "Folders recorded by the launch popup" : "启动弹窗记录的目录";
                         color: Theme.text-secondary;
-                        font-size: 12px * Theme.panel-font;
+                        font-size: 12px * Theme.panel-text;
                     }
                     for rec in root.agent-folder-records : VerticalLayout {
                         spacing: 2px;
@@ -3355,7 +3407,7 @@ export component InterfacePanel inherits Rectangle {
                             Text {
                                 text: rec.name;
                                 color: Theme.text-primary;
-                                font-size: 12px * Theme.panel-font;
+                                font-size: 12px * Theme.panel-text;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
@@ -3398,7 +3450,7 @@ export component InterfacePanel inherits Rectangle {
                             : "正在编辑自动检测的智能体。名称或命令留空即恢复原值。")
                         : (root.lang-en ? "Editing a custom agent." : "正在编辑自定义智能体。");
                     color: Theme.accent;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 LabeledInput {
@@ -3462,7 +3514,7 @@ export component InterfacePanel inherits Rectangle {
                         horizontal-stretch: 1;
                         text: root.lang-en ? "Detected on this computer" : "本机检测到的智能体";
                         color: Theme.text-secondary;
-                        font-size: 12px * Theme.panel-font;
+                        font-size: 12px * Theme.panel-text;
                         vertical-alignment: center;
                     }
                     GhostButton {
@@ -3479,7 +3531,7 @@ export component InterfacePanel inherits Rectangle {
                             ? "Removed agents leave Quick connect and the + menu. Re-scan & reset brings every detected agent back as it was found and lists newly installed ones; your own agents below are kept."
                             : "删除的智能体不再出现在快速连接和 + 菜单中。“重新检测并恢复”会把所有检测到的智能体恢复原样，并列出新安装的；下方自定义智能体不受影响。");
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 for item in root.builtin-agents : BuiltinLauncherRow {
@@ -3491,12 +3543,12 @@ export component InterfacePanel inherits Rectangle {
                 Text {
                     text: root.lang-en ? "Custom" : "自定义";
                     color: Theme.text-secondary;
-                    font-size: 12px * Theme.panel-font;
+                    font-size: 12px * Theme.panel-text;
                 }
                 if root.custom-agents.length == 0 : Text {
                     text: root.lang-en ? "No custom agents yet." : "暂无自定义智能体。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                 }
                 for agent in root.custom-agents : Rectangle {
                     height: 54px;
@@ -3506,10 +3558,10 @@ export component InterfacePanel inherits Rectangle {
                         padding-left: 10px; padding-right: 8px; spacing: 8px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            Text { text: agent.name; color: Theme.text-primary; font-size: 13px * Theme.panel-font; }
+                            Text { text: agent.name; color: Theme.text-primary; font-size: 13px * Theme.panel-text; }
                             Text {
                                 text: agent.command + (agent.directory == "" ? "" : "  ·  " + agent.directory);
-                                color: Theme.text-muted; font-size: 11px * Theme.panel-font; overflow: elide;
+                                color: Theme.text-muted; font-size: 11px * Theme.panel-text; overflow: elide;
                             }
                         }
                         GhostButton {
@@ -3635,7 +3687,7 @@ export component InterfacePanel inherits Rectangle {
                     text: root.lang-en
                         ? "Session sync itself is toggled from the sync icon in the top-right bar."
                         : "会话同步本身从右上角的同步图标开关。";
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
             }
 
@@ -3715,7 +3767,7 @@ export component InterfacePanel inherits Rectangle {
                 Text {
                     text: root.webdav-status;
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
             }
@@ -3731,7 +3783,7 @@ export component InterfacePanel inherits Rectangle {
                 SectionHeader { text: root.lang-en ? "BACK UP" : "备份"; height: 24px; }
                 Text {
                     text: root.backup-inventory;
-                    color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                    color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
                 SettingRow {
                     label: root.lang-en ? "Connections" : "连接";
@@ -3794,7 +3846,7 @@ export component InterfacePanel inherits Rectangle {
                         text: root.lang-en
                             ? "Nothing changes until you have checked the preview. Existing items are kept unless you choose to overwrite them. WebDAV uses the WebDAV page's server and saves as yoocli-backup.json beside the connections file."
                             : "确认预览前不会做任何改动。默认保留现有配置，选择覆盖时才替换。WebDAV 使用「WebDAV」页的服务器，文件名为 yoocli-backup.json，与连接文件放在同一目录。";
-                        color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
+                        color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                     }
                     HorizontalLayout {
                         spacing: 8px;
@@ -3818,7 +3870,7 @@ export component InterfacePanel inherits Rectangle {
                             padding: 10px;
                             Text {
                                 text: root.restore-preview;
-                                color: Theme.text-primary; font-size: 12px * Theme.panel-font; wrap: word-wrap;
+                                color: Theme.text-primary; font-size: 12px * Theme.panel-text; wrap: word-wrap;
                             }
                         }
                     }
@@ -3851,7 +3903,7 @@ export component InterfacePanel inherits Rectangle {
                         text: root.lang-en
                             ? "This replaces " + root.restore-conflicts + " item(s) on this computer. Click Overwrite to continue."
                             : "这将替换本机的 " + root.restore-conflicts + " 项配置。点击「确认覆盖」继续。";
-                        color: Theme.danger; font-size: 12px * Theme.panel-font; wrap: word-wrap;
+                        color: Theme.danger; font-size: 12px * Theme.panel-text; wrap: word-wrap;
                     }
                     HorizontalLayout {
                         spacing: 8px;
@@ -3878,7 +3930,7 @@ export component InterfacePanel inherits Rectangle {
                 Text {
                     text: root.backup-status;
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
             }
@@ -3958,7 +4010,7 @@ export component InterfacePanel inherits Rectangle {
                     text: root.lang-en
                         ? "One file per tab: <session>_<date-time>.log. Changes apply to tabs opened afterwards."
                         : "每个标签页一个文件:<会话名>_<日期-时间>.log。修改仅对之后打开的标签页生效。";
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     color: Theme.text-muted;
                     wrap: word-wrap;
                 }
@@ -4064,7 +4116,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "To keep a server manual-only, untick \"Allow MCP access to this session\" in its session editor."
                         : "如需某台服务器仅供手动使用，请在其会话编辑窗口中取消勾选“允许 MCP 访问此会话”。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 Rectangle { height: 18px; }
@@ -4074,7 +4126,7 @@ export component InterfacePanel inherits Rectangle {
                         ? "Add this entry under \"mcpServers\" in your MCP client's config (for example claude_desktop_config.json). Transport: stdio, local process only."
                         : "把这段配置加到 MCP 客户端配置的 \"mcpServers\" 下（例如 claude_desktop_config.json）。传输方式：stdio，仅本机进程。";
                     color: Theme.text-muted;
-                    font-size: 11px * Theme.panel-font;
+                    font-size: 11px * Theme.panel-text;
                     wrap: word-wrap;
                 }
                 Rectangle { height: 8px; }
@@ -4092,7 +4144,7 @@ export component InterfacePanel inherits Rectangle {
                         text: root.mcp-config-json;
                         color: Theme.text-primary;
                         font-family: Theme.term-font-family;
-                        font-size: 12px * Theme.panel-font;
+                        font-size: 12px * Theme.panel-text;
                         wrap: char-wrap;
                     }
                     copy-btn := Rectangle {
@@ -4105,7 +4157,7 @@ export component InterfacePanel inherits Rectangle {
                         Text {
                             text: root.mcp-json-copied ? "\u{E5CA}" : "\u{E14D}"; // check / content_copy
                             font-family: "Material Icons";
-                            font-size: 16px * Theme.panel-font;
+                            font-size: 16px * Theme.panel-text;
                             color: root.mcp-json-copied ? Theme.success : Theme.text-secondary;
                             width: 100%;
                             height: 100%;

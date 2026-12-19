@@ -43,7 +43,7 @@ component CellText inherits Text {
     in property <bool> muted: false;
     color: root.muted ? Theme.text-muted : Theme.text-primary;
     font-size: Theme.fs-xs;
-    font-family: Theme.font-mono;
+    font-family: Theme.data-choice == "" ? Theme.font-mono : Theme.data-family;
     // Long values (mount paths, CPU breakdown lines, wide headers) wrap into a
     // second line instead of being elided; rows grow to fit via preferred-height.
     wrap: char-wrap;
@@ -173,6 +173,8 @@ export component SystemInfoWindow inherits Window {
     in-out property <bool> dark-mode <=> Theme.dark;
     in-out property <float> ui-scale <=> Theme.ui-scale;
     in-out property <string> ui-font-family <=> Theme.ui-font-family;
+    in-out property <int> ui-base-size <=> Theme.ui-base-size;
+    in-out property <string> data-choice <=> Theme.data-choice;
     in-out property <image> wallpaper-img <=> Theme.wallpaper;
     in-out property <image> wallpaper-blurred <=> Theme.wallpaper-blurred;
     in-out property <bool> wallpaper-frost <=> Theme.wallpaper-frost;

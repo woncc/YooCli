@@ -477,11 +477,11 @@ export global Theme {
     in-out property <float> panel-font: 1.0;
 
     // --- Typography --------------------------------------------------------
-    out property <length> fs-xs: 11px * root.ui-scale;
-    out property <length> fs-sm: 12px * root.ui-scale;
-    out property <length> fs-md: 13px * root.ui-scale;
-    out property <length> fs-lg: 15px * root.ui-scale;
-    out property <length> fs-xl: 18px * root.ui-scale;
+    out property <length> fs-xs: 11px * root.text-scale;
+    out property <length> fs-sm: 12px * root.text-scale;
+    out property <length> fs-md: 13px * root.text-scale;
+    out property <length> fs-lg: 15px * root.text-scale;
+    out property <length> fs-xl: 18px * root.text-scale;
 
     // Embedded glyph-complete monospace (Cascadia Mono under a unique name, #114).
     out property <string> font-mono: "Meatshell Mono";
@@ -491,6 +491,16 @@ export global Theme {
     // typing Chinese into a bare TextInput renders tofu. Rust sets this to a
     // CJK-capable system font on startup (empty = platform default).
     in-out property <string> ui-font-family: "";
+    in-out property <string> system-ui-font;
+    in-out property <string> ui-choice;
+    in-out property <string> data-choice;
+    in-out property <[string]> ui-fonts;
+    in-out property <[string]> data-fonts;
+    in-out property <int> ui-base-size: 13;
+    out property <float> text-scale: root.ui-scale * root.ui-base-size / 13;
+    out property <float> panel-text: root.panel-font * root.ui-base-size / 13;
+    out property <string> data-family: root.data-choice == "" ? root.ui-font-family
+        : root.data-choice == "YooCli Mono" ? root.font-mono : root.data-choice;
 
     // Terminal font — user-configurable via Interface settings, set by Rust
     // from the config on startup. cell size in terminal_view derives from these.
@@ -506,7 +516,7 @@ export global Theme {
     out property <length> tracking: root.metrics.tracking * 1px;
     in-out property <string> missing-asian-font;
     out property <bool> asian-missing: root.metrics.asian-family != "" && root.metrics.asian-family == root.missing-asian-font;
-    out property <string> asian-family: root.metrics.asian-family == "" || root.asian-missing ? root.ui-font-family : root.metrics.asian-family;
+    out property <string> asian-family: root.metrics.asian-family == "" || root.asian-missing ? root.system-ui-font : root.metrics.asian-family;
     out property <bool> custom-asian: root.metrics.asian-family != "" || root.metrics.asian-size != 0 || root.metrics.asian-weight != 0;
     out property <bool> asian-bold: root.metrics.asian-weight == 0 ? root.term-font-bold : root.metrics.asian-weight == 700;
     public pure function asian-size(base-size: float) -> length {

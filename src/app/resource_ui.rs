@@ -395,6 +395,8 @@ pub(super) fn sync_proc_theme(main: &AppWindow, proc: &ProcWindow) {
     proc.set_dark_mode(main.get_dark_mode());
     proc.set_ui_scale(main.get_ui_scale());
     proc.set_ui_font_family(main.get_ui_font_family());
+    proc.set_ui_base_size(main.get_ui_base_size());
+    proc.set_data_choice(main.get_data_choice());
     // Mirror the immersive wallpaper so the detached window shares the frosted
     // backdrop instead of a flat panel.
     proc.set_wallpaper_img(main.get_wallpaper_img());
@@ -414,6 +416,8 @@ pub(super) fn sync_system_info_theme(main: &AppWindow, sys: &SystemInfoWindow) {
     sys.set_dark_mode(main.get_dark_mode());
     sys.set_ui_scale(main.get_ui_scale());
     sys.set_ui_font_family(main.get_ui_font_family());
+    sys.set_ui_base_size(main.get_ui_base_size());
+    sys.set_data_choice(main.get_data_choice());
     sys.set_wallpaper_img(main.get_wallpaper_img());
     sys.set_wallpaper_blurred(main.get_wallpaper_blurred());
     sys.set_wallpaper_frost(main.get_wallpaper_frost());
@@ -431,6 +435,8 @@ pub(super) fn sync_editor_theme(main: &AppWindow, editor: &EditorWindow) {
     editor.set_dark_mode(main.get_dark_mode());
     editor.set_ui_scale(main.get_ui_scale());
     editor.set_ui_font_family(main.get_ui_font_family());
+    editor.set_ui_base_size(main.get_ui_base_size());
+    editor.set_data_choice(main.get_data_choice());
     editor.set_wallpaper_img(main.get_wallpaper_img());
     editor.set_wallpaper_blurred(main.get_wallpaper_blurred());
     editor.set_wallpaper_frost(main.get_wallpaper_frost());

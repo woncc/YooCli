@@ -16,13 +16,23 @@ const HISTORY: usize = 60;
 
 slint::slint! {
     import { Sidebar } from "../ui/sidebar.slint";
-    import { Theme } from "../ui/theme.slint";
+    import { Theme, TerminalMeasure } from "../ui/theme.slint";
     import "../ui/fonts/MaterialIcons-Regular.ttf";
 
     export component MonitorFixture inherits Window {
         width: 260px;
         height: 760px;
         background: Theme.card-bg;
+        in-out property <int> base-size <=> Theme.ui-base-size;
+        in-out property <string> family <=> Theme.ui-font-family;
+        in-out property <string> data-choice <=> Theme.data-choice;
+        in-out property <string> automatic <=> Theme.system-ui-font;
+        out property <string> asian: Theme.asian-family;
+        out property <string> data: Theme.data-family;
+        out property <length> body: Theme.fs-md;
+        out property <length> cell-w: probe.cell-w;
+        out property <length> cell-h: probe.cell-h;
+        probe := TerminalMeasure {}
         in property <string> resource-title;
         in property <bool> remote-session: false;
         in property <string> resolution;
@@ -216,4 +226,21 @@ fn hiding_shell_latency_moves_disk_rows_up_without_hiding_traffic() {
     assert_eq!(disk_bottom(true, false, true), disk_bottom(true, false, false));
     assert_eq!(disk_bottom(false, true, false), hidden);
     assert_eq!(disk_bottom(true, true, false), full);
+}
+
+#[test]
+fn interface_typography_does_not_resize_the_terminal_grid() {
+    let (_window, ui) = fixture(false);
+    ui.set_automatic("System CJK".into());
+    ui.set_family("System CJK".into());
+    assert_eq!(ui.get_body(), 13.0);
+    assert_eq!(ui.get_data(), ui.get_family());
+    let grid = (ui.get_cell_w(), ui.get_cell_h());
+    ui.set_family("Custom UI".into());
+    ui.set_data_choice("Custom Mono".into());
+    ui.set_base_size(16);
+    assert_eq!(ui.get_body(), 16.0);
+    assert_eq!(ui.get_data().as_str(), "Custom Mono");
+    assert_eq!(ui.get_asian().as_str(), "System CJK");
+    assert_eq!((ui.get_cell_w(), ui.get_cell_h()), grid);
 }
