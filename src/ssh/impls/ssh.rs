@@ -4346,7 +4346,7 @@ pub(crate) async fn resolve_credentials(
     session: &Session,
     events: &UnboundedSender<SessionEvent>,
 ) -> Option<(String, String)> {
-    let mut user = session.user.trim().to_string();
+    let mut user = session.login_user().trim().to_string();
     let mut password = session.password.as_str().to_string();
     let need_user = user.is_empty();
     let need_password = matches!(session.auth, AuthMethod::Password) && password.is_empty();

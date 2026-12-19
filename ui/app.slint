@@ -1408,6 +1408,7 @@ export component AppWindow inherits Window {
 
     // --- Dialog state ------------------------------------------------------
     in-out property <bool> dialog-open: false;
+    in-out property <bool> dialog-default-root: true;
     in-out property <bool> dialog-editing: false;
     in-out property <string> dialog-id;
     in-out property <string> dialog-name;
@@ -1502,6 +1503,7 @@ export component AppWindow inherits Window {
         root.chmod-open ? ModalKind.permissions :
         root.tab-rename-open ? ModalKind.tab-rename :
         root.group-dialog-open ? ModalKind.group :
+        root.manager-open ? ModalKind.ssh-manager :
         root.batch-import-open ? ModalKind.batch-import :
         root.agent-dir-open ? ModalKind.agent-dir :
         root.dialog-open ? ModalKind.session :
@@ -1554,6 +1556,7 @@ export component AppWindow inherits Window {
     callback connect-session(string /* session-id */);
     callback edit-session(string /* session-id */);
     callback duplicate-session(string /* session-id */);
+    callback drop-ssh(string, string, string);
     callback move-session(string /* session-id */, string /* group */);
     // Quick Connect label colours (#561): "#rrggbb", or "" to clear.
     callback set-session-color(string /* session-id */, string /* color */);
@@ -2350,12 +2353,14 @@ export component AppWindow inherits Window {
                     connect-session(id) => { root.connect-session(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
+                    drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
                     move-session(id, group) => { root.move-session(id, group); }
                     set-session-color(id, c) => { root.set-session-color(id, c); }
                     set-group-color(g, c) => { root.set-group-color(g, c); }
                     reorder-session(id, dir) => { return root.reorder-session(id, dir); }
                     reorder-end => { root.reorder-session-end(); }
                     toggle-group(group) => { root.toggle-group(group); }
+                    manage-ssh(group, deleting) => { root.manage-ssh(group, deleting); }
                     new-group => {
                         root.group-dialog-orig = "";
                         root.group-dialog-parent = "";
@@ -2782,12 +2787,14 @@ export component AppWindow inherits Window {
                         connect-session(id) => { root.connect-session(id); }
                         edit-session(id) => { root.edit-session(id); }
                         duplicate-session(id) => { root.duplicate-session(id); }
+                        drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
                         move-session(id, group) => { root.move-session(id, group); }
                         set-session-color(id, c) => { root.set-session-color(id, c); }
                         set-group-color(g, c) => { root.set-group-color(g, c); }
                         reorder-session(id, dir) => { return root.reorder-session(id, dir); }
                         reorder-end => { root.reorder-session-end(); }
                         toggle-group(group) => { root.toggle-group(group); }
+                        manage-ssh(group, deleting) => { root.manage-ssh(group, deleting); }
                         new-group => {
                             root.group-dialog-orig = "";
                             root.group-dialog-parent = "";
@@ -3486,12 +3493,14 @@ export component AppWindow inherits Window {
                     connect-session(id) => { root.connect-session(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
+                    drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
                     move-session(id, group) => { root.move-session(id, group); }
                     set-session-color(id, c) => { root.set-session-color(id, c); }
                     set-group-color(g, c) => { root.set-group-color(g, c); }
                     reorder-session(id, dir) => { return root.reorder-session(id, dir); }
                     reorder-end => { root.reorder-session-end(); }
                     toggle-group(group) => { root.toggle-group(group); }
+                    manage-ssh(group, deleting) => { root.manage-ssh(group, deleting); }
                     new-group => {
                         root.group-dialog-orig = "";
                         root.group-dialog-parent = "";
@@ -5666,6 +5675,8 @@ export component AppWindow inherits Window {
         height: parent.height;
         is-open <=> root.dialog-open;
         is-editing <=> root.dialog-editing;
+        default-root: root.dialog-default-root;
+        lang-en: root.lang-en;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.session;
         draft-id <=> root.dialog-id;
@@ -5850,6 +5861,107 @@ export component AppWindow inherits Window {
     }
 
     // Batch-import connections from pasted text (#150).
+    callback manage-ssh(string, bool);
+    callback manager-select(int, bool, bool);
+    callback manager-apply(bool);
+    in-out property <bool> manager-open;
+    in-out property <bool> manager-confirm;
+    in property <[SessionInfo]> manager-rows;
+    in property <int> manager-count;
+    in property <int> manager-anchor;
+    in property <string> manager-group;
+    in property <string> manager-message;
+    function cancel-manager() {
+        if root.manager-confirm { root.manager-confirm = false; }
+        else { root.manager-open = false; }
+    }
+    if root.manager-open : ModalLayer {
+        width: parent.width;
+        height: parent.height;
+        is-open: true;
+        covered: root.active-modal != ModalKind.ssh-manager;
+        is-mac: root.is-mac;
+        cancel-requested => { root.cancel-manager(); }
+        Rectangle {
+            width: min(610px, parent.width - 36px);
+            height: min(480px, parent.height - 36px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.hint-bg;
+            border-radius: Theme.radius-lg;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px; spacing: 10px;
+                Text {
+                    text: (root.lang-en ? "Manage SSH" : "管理 SSH") + (root.manager-group == "" ? "" : "  /  " + root.manager-group);
+                    color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 600; overflow: elide;
+                }
+                Text {
+                    text: root.manager-message != "" ? root.manager-message : root.manager-confirm
+                        ? (root.lang-en ? "Delete " + root.manager-count + " saved SSH connections? This cannot be undone." : "确定删除这 " + root.manager-count + " 条 SSH 连接？此操作不可撤销。")
+                        : (root.lang-en ? "Use checkboxes, Ctrl / Cmd to toggle, or Shift to select a range." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。");
+                    color: root.manager-confirm ? Theme.danger : Theme.text-secondary; font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                if root.manager-rows.length == 0 : Text {
+                    text: root.lang-en ? "No saved SSH connections" : "没有已保存的 SSH 连接";
+                    color: Theme.text-secondary; horizontal-alignment: center; vertical-stretch: 1;
+                }
+                if root.manager-rows.length > 0 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: rows.preferred-height;
+                    rows := VerticalLayout {
+                        alignment: start; spacing: 2px;
+                        for item[i] in root.manager-rows : Rectangle {
+                            height: root.manager-confirm && !item.checked ? 0px : 38px;
+                            visible: !root.manager-confirm || item.checked;
+                            border-radius: Theme.radius-sm;
+                            background: item.checked ? Theme.accent.with-alpha(0.16) : row-ta.has-hover ? Theme.bg-hover : transparent;
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 10px; spacing: 10px;
+                                Text {
+                                    width: 20px; text: item.checked ? "\u{E834}" : "\u{E835}";
+                                    font-family: "Material Icons"; font-size: 18px;
+                                    color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
+                                }
+                                Text { text: root.mask-list ? "****" : item.name; color: Theme.text-primary; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; font-size: Theme.fs-md; }
+                                Text { text: root.mask-list ? "****" : (item.user == "" ? "" : item.user + "@") + item.host + ":" + item.port;
+                                    color: Theme.text-secondary; overflow: elide; horizontal-stretch: 3; vertical-alignment: center; font-size: Theme.fs-sm; }
+                                Text { text: item.group; color: Theme.text-secondary; overflow: elide; horizontal-stretch: 2; vertical-alignment: center; font-size: Theme.fs-sm; }
+                            }
+                            row-ta := TouchArea {
+                                enabled: !root.manager-confirm;
+                                mouse-cursor: pointer;
+                                pointer-event(e) => {
+                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                        root.manager-select(i, self.mouse-x < 36px || e.modifiers.control || e.modifiers.meta, e.modifiers.shift);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: (root.lang-en ? "Selected " : "已选 ") + root.manager-count + " / " + root.manager-rows.length;
+                        color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; horizontal-stretch: 1; }
+                    GhostButton { text: @tr("Cancel"); clicked => { root.cancel-manager(); } }
+                    if !root.manager-confirm && root.manager-count > 0 : GhostButton {
+                        text: @tr("Delete"); clicked => { root.manager-confirm = true; }
+                    }
+                    if !root.manager-confirm : PrimaryButton {
+                        text: root.lang-en ? "Open" : "打开"; disabled: root.manager-count == 0;
+                        clicked => { root.manager-apply(false); }
+                    }
+                    if root.manager-confirm : PrimaryButton {
+                        text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true); }
+                    }
+                }
+            }
+        }
+    }
+
     if root.batch-import-open : ModalLayer {
         is-open: true;
         is-mac: root.is-mac;

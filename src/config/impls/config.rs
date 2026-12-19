@@ -1061,6 +1061,57 @@ impl ConfigStore {
         }
     }
 
+    // A header drop moves the SSH record without touching its authentication
+    // or any neighbours. A sibling drop inserts at the sibling's old index.
+    pub fn drop_ssh(&mut self, id: &str, group: &str, target: &str) -> Result<bool> {
+        let dest = if group == "default" { "" } else { group };
+        if group.is_empty() || (!dest.is_empty() && (is_reserved_session_group(dest)
+            || !named_display_groups(self.groups(), self.sessions()).iter().any(|g| g == dest))) {
+            return Ok(false);
+        }
+        let Some(from) = self.sessions().iter().position(|s| s.id == id && s.kind == SessionKind::Ssh) else {
+            return Ok(false);
+        };
+        let old = self.cache.sessions[from].group.clone();
+        let mut to = from;
+        if old == dest {
+            let Some(index) = self.sessions().iter().position(|s| s.id == target && s.group == dest) else {
+                return Ok(false);
+            };
+            if index == from { return Ok(false); }
+            to = index;
+        }
+        let mut item = self.cache.sessions.remove(from);
+        item.group = dest.to_owned();
+        self.cache.sessions.insert(to, item);
+        let retain_folder = !old.is_empty() && !self.session_group_exists(&old);
+        if retain_folder { self.cache.groups.push(old.clone()); }
+        if let Err(err) = self.save() {
+            if retain_folder { self.cache.groups.pop(); }
+            let mut item = self.cache.sessions.remove(to);
+            item.group = old;
+            self.cache.sessions.insert(from, item);
+            return Err(err);
+        }
+        Ok(true)
+    }
+
+    pub fn remove_ssh_batch(&mut self, ids: &[String]) -> Result<()> {
+        if ids.is_empty() || !ids.iter().all(|id| self.get(id).is_some_and(|s| s.kind == SessionKind::Ssh)) {
+            anyhow::bail!("selection changed");
+        }
+        let before = self.cache.clone();
+        for id in ids {
+            self.remove(id);
+            self.remove_recent_connection(id);
+        }
+        if let Err(err) = self.save() {
+            self.cache = before;
+            return Err(err);
+        }
+        Ok(())
+    }
+
     pub fn remove(&mut self, id: &str) {
         self.cache.sessions.retain(|s| s.id != id);
         self.cache.sftp_places.remove(id);
@@ -3481,6 +3532,34 @@ mod tests {
             .iter()
             .map(|s| (s.name.clone(), s.group.clone()))
             .collect()
+    }
+
+    #[test]
+    fn ssh_drop_round_trip_and_invalid_targets() {
+        let mut store = reorder_store();
+        let id = id_of(&store, "d1");
+        let original = order_of(&store);
+        for group in ["", "system", "missing", "default"] {
+            assert!(!store.drop_ssh(&id, group, "").unwrap());
+        }
+        assert!(store.drop_ssh(&id, "alpha", "").unwrap());
+        assert_eq!(reload(&store).sessions[0].group, "alpha");
+        assert!(store.drop_ssh(&id, "default", "").unwrap());
+        assert_eq!(order_of(&store), original);
+        assert!(store.drop_ssh(&id, "default", &id_of(&store, "d2")).unwrap());
+        assert_eq!(reload(&store).sessions[1].id, id);
+    }
+
+    #[test]
+    fn ssh_batch_validates_every_id_before_removing() {
+        let mut store = reorder_store();
+        let ids = [id_of(&store, "d2"), id_of(&store, "a1")];
+        assert!(store.remove_ssh_batch(&[ids[0].clone(), "missing".into()]).is_err());
+        assert_eq!(store.sessions().len(), 5);
+        store.remove_ssh_batch(&ids).unwrap();
+        let saved = reload(&store);
+        assert_eq!(saved.sessions.len(), 3);
+        assert!(saved.sessions.iter().all(|s| !ids.contains(&s.id)));
     }
 
     #[test]

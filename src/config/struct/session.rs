@@ -194,6 +194,10 @@ pub struct Session {
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// Only manually created SSH sessions opt into the blank-user default.
+    /// Older records keep the interactive username prompt.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub default_root: bool,
     /// Absent in configs written before this field existed: those sessions had
     /// nothing but a password, which is what `Password` means.
     #[serde(default)]
@@ -579,6 +583,16 @@ mod term_type_tests {
 }
 
 impl Session {
+    pub fn login_user(&self) -> &str {
+        if self.kind == SessionKind::Ssh && self.default_root && self.credential_id.is_empty()
+            && self.user.trim().is_empty()
+        {
+            "root"
+        } else {
+            &self.user
+        }
+    }
+
     /// The terminal type to announce for this session (#498).
     pub fn effective_term_type(&self) -> &str {
         normalize_term_type(&self.term_type)
@@ -591,6 +605,7 @@ impl Session {
             host: String::new(),
             port: 22,
             user: "root".into(),
+            default_root: false,
             auth: AuthMethod::Password,
             password: Secret::default(),
             private_key_path: String::new(),

@@ -688,6 +688,8 @@ export component JumpRow inherits Rectangle {
 // The dialog is purely presentational — it stores values in mutable
 // properties and emits `submit` / `cancel` callbacks up to the main window.
 export component SessionDialog inherits ModalLayer {
+    in property <bool> default-root: true;
+    in property <bool> lang-en;
     in-out property <bool> is-editing: false;
     in-out property <string> draft-id;
     in-out property <string> draft-name;
@@ -1148,6 +1150,7 @@ export component SessionDialog inherits ModalLayer {
                 label: @tr("Username");
                 placeholder: root.draft-kind == "telnet"
                     ? @tr("Optional, typed at the login prompt")
+                    : root.default-root ? (root.lang-en ? "Leave blank to connect as root" : "留空时以 root 连接")
                     : @tr("Prompted on connect if blank");
                 value <=> root.draft-user;
             }

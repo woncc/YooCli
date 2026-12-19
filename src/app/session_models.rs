@@ -314,10 +314,11 @@ fn build_session_rows(
                 rows.push(SessionInfo {
                     id: s.id.clone().into(),
                     name: s.name.clone().into(),
+                    ssh: s.kind == SessionKind::Ssh,
                     host: s.host.clone().into(),
                     serial_detail: serial_session_detail(s).into(),
                     port: s.port as i32,
-                    user: s.user.clone().into(),
+                    user: s.login_user().into(),
                     auth: s.auth.as_str().into(),
                     last_used: s
                         .last_used
@@ -408,7 +409,7 @@ fn decorate_session_rows(
     }
 }
 
-fn styled_session_rows(store: &ConfigStore, query: &str) -> Vec<SessionInfo> {
+pub(super) fn styled_session_rows(store: &ConfigStore, query: &str) -> Vec<SessionInfo> {
     let builtin_sessions = quick_connect_builtin_sessions(store);
     let mut rows = build_session_rows(
         store.pinned_groups(),
@@ -743,6 +744,8 @@ pub(super) fn session_from_draft(
             draft.port as u16
         },
         user: draft.user.to_string(),
+        default_root: kind == SessionKind::Ssh && draft.user.trim().is_empty()
+            && draft.credential_id.is_empty() && existing.is_none_or(|s| s.default_root),
         auth: AuthMethod::from_str(&draft.auth.to_string()),
         password,
         private_key_path,

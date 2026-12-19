@@ -47,6 +47,7 @@ mod session_event;
 mod session_editor;
 mod jump_picker;
 mod session_models;
+mod ssh_manager;
 mod session_runtime;
 mod session_trigger;
 mod settings_callbacks;

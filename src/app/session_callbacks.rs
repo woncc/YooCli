@@ -108,6 +108,7 @@ pub(super) fn wire_session_callbacks(
     // session to it instead of starting a terminal.
     rdp: Arc<Mutex<RdpHost>>,
 ) {
+    super::ssh_manager::wire(window, store.clone(), registry.clone(), sessions_model.clone());
     window.global::<crate::ui::JumpSearch>().on_matches(|label, query| {
         super::jump_picker::matches(label.as_str(), query.as_str())
     });
@@ -214,8 +215,8 @@ pub(super) fn wire_session_callbacks(
             w.set_dialog_name("".into());
             w.set_dialog_host("".into());
             w.set_dialog_port("22".into());
-            // No default username (#110): leaving it blank makes the connect-time
-            // prompt ask for it, Xshell-style.
+            // Keep the field blank. Resolve the default only when connecting.
+            w.set_dialog_default_root(true);
             w.set_dialog_user("".into());
             w.set_dialog_auth("password".into());
             set_dialog_credentials(&w, &store_ng.borrow(), "");
@@ -474,6 +475,7 @@ pub(super) fn wire_session_callbacks(
                 w.set_dialog_name(session.name.clone().into());
                 w.set_dialog_host(session.host.clone().into());
                 w.set_dialog_port(session.port.to_string().into());
+                w.set_dialog_default_root(session.default_root);
                 w.set_dialog_user(session.user.clone().into());
                 w.set_dialog_auth(session.auth.as_str().into());
                 set_dialog_credentials(&w, &store, &session.credential_id);
@@ -552,6 +554,26 @@ pub(super) fn wire_session_callbacks(
                 w.set_dialog_note(session.note.clone().into());
                 w.set_dialog_editing(true);
                 w.set_dialog_open(true);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let sessions_model = sessions_model.clone();
+        let registry = registry.clone();
+        window.on_drop_ssh(move |id, group, target| {
+            let result = store.borrow_mut().drop_ssh(&id, &group, &target);
+            match result {
+                Ok(true) => {
+                    sync_sessions_for_window(&weak, &store.borrow(), &sessions_model);
+                    registry.broadcast_config_changed();
+                }
+                Ok(false) => {}
+                Err(_) => if let Some(w) = weak.upgrade() {
+                    w.set_ssh_import_hint(t("无法保存移动结果", "Could not save move").into());
+                },
             }
         });
     }
@@ -1578,6 +1600,10 @@ pub(super) fn wire_session_callbacks(
             let tab_id = format!("term-{}", uuid::Uuid::new_v4());
             let tab_title = session.name.clone();
 
+            // Resolve on the connection copy so the saved editor field remains blank.
+            if session.default_root {
+                session.user = session.login_user().to_owned();
+            }
             // Connection label shown in the sidebar / status line, per transport.
             let conn_label = match session.kind {
                 SessionKind::Ssh => format!("{}@{}", session.user, session.host),

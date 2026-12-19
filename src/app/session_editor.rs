@@ -260,6 +260,28 @@ mod tests {
     }
 
     #[test]
+    fn only_new_unlinked_ssh_defaults_to_root() {
+        let mut draft = SessionDraft::default();
+        draft.kind = "ssh".into();
+        let convert = |d: &SessionDraft, old| session_from_draft(d, old, vec![], vec![]);
+        let new = convert(&draft, None);
+        assert!(new.user.is_empty());
+        assert_eq!(new.login_user(), "root");
+        assert_eq!(convert(&draft, Some(&new)).login_user(), "root");
+        let mut old = new.clone();
+        old.default_root = false;
+        assert_eq!(convert(&draft, Some(&old)).login_user(), "");
+        draft.user = "demo".into();
+        assert_eq!(convert(&draft, None).login_user(), "demo");
+        draft.user = "".into();
+        draft.credential_id = "linked".into();
+        assert_eq!(convert(&draft, None).login_user(), "");
+        draft.credential_id = "".into();
+        draft.kind = "telnet".into();
+        assert_eq!(convert(&draft, None).login_user(), "");
+    }
+
+    #[test]
     fn session_from_draft_maps_x11_fields() {
         let mut draft = SessionDraft::default();
         draft.kind = "ssh".into();

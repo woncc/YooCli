@@ -16,6 +16,8 @@ export struct SessionInfo {
     group: string,        // folder/group name ("" = ungrouped)
     group-header: string, // set on the first row of each group → render a header
     collapsed: bool,      // group is collapsed → this session row is hidden
+    ssh: bool,
+    checked: bool,
     builtin: bool,        // built-in local shell, not a saved server session
     // Presentation (#561) — filled by Rust after the rows are grouped.
     color: color,         // this session's own label colour
@@ -132,6 +134,9 @@ component SessionRow inherits Rectangle {
     // swap rows instantly, so overlapping neighbours / group headers cannot
     // happen at all.
     callback drag-start();
+    callback drag-at(length, length);
+    callback release-at(length, length);
+    in property <bool> drop-hover;
     callback drag-end();
     // Full session list — group-header is non-empty once per group, so the
     // "move to group" submenu can iterate it to list each group exactly once.
@@ -172,6 +177,12 @@ component SessionRow inherits Rectangle {
             // Built-in PowerShell/CMD/WSL rows have no edit/move/delete actions.
             // All menu items are conditional on !system-row, so opening the
             // popup for them only produces an empty rectangle (#336).
+            if (e.kind == PointerEventKind.cancel) {
+                if (root.grab-dragging) { root.drag-end(); }
+                root.pressing = false;
+                root.grab-dragging = false;
+                return;
+            }
             if (!root.system-row && e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 ctx-x = self.mouse-x;
                 ctx-y = self.mouse-y;
@@ -196,14 +207,9 @@ component SessionRow inherits Rectangle {
                         root.connect();
                     }
                     if (root.grab-dragging) {
-                        root.drag-end();
-                    }
-                    root.pressing = false;
-                    root.grab-dragging = false;
-                } else if (e.kind == PointerEventKind.cancel) {
-                    // System-cancelled grab (e.g. compositor takeover): treat
-                    // as a release but never as a connect click.
-                    if (root.grab-dragging) {
+                        if root.session.ssh {
+                            root.release-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
                         root.drag-end();
                     }
                     root.pressing = false;
@@ -221,7 +227,7 @@ component SessionRow inherits Rectangle {
                     root.grab-y = touch.mouse-y;
                     root.drag-start();
                 }
-            } else {
+            } else if !root.session.ssh {
                 // Swap at the neighbour's midpoint, then shift the anchor by a
                 // full slot (row + 2px spacing) — NOT back to the cursor — so
                 // overshoot carries over and the drag stays glued to the
@@ -237,6 +243,9 @@ component SessionRow inherits Rectangle {
                         root.grab-y = root.grab-y - root.height - 2px;
                     }
                 }
+            }
+            if root.grab-dragging && root.session.ssh {
+                root.drag-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
     }
@@ -369,7 +378,7 @@ component SessionRow inherits Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Theme.radius-sm;
-        background: root.drag-target ? Theme.bg-elevated
+        background: root.drop-hover ? Theme.accent.with-alpha(0.28) : root.drag-target ? Theme.bg-elevated
             : (touch.has-hover ? Theme.bg-hover : transparent);
         drop-shadow-blur: root.drag-target ? 14px : 0px;
         drop-shadow-color: root.drag-target ? #00000060 : transparent;
@@ -502,6 +511,8 @@ export component Welcome inherits Rectangle {
         if (root.list-dragging) {
             root.list-dragging = false;
             root.drag-id = "";
+            root.dragging-ssh = false;
+            root.drop-id = "";
             root.reorder-end();
         }
     }
@@ -510,8 +521,28 @@ export component Welcome inherits Rectangle {
     // the lifted card must follow the dragged session's data, not the
     // component that owns the grab.
     property <string> drag-id;
+    // SSH moves are committed only on release. Never rebuild the list under
+    // the pointer grab or mutate sessions just by passing over another group.
+    callback drop-ssh(string, string, string);
+    property <bool> dragging-ssh;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <string> drop-id;
+    property <int> drop-sequence;
+    pure function over(top: length, h: length) -> bool {
+        return root.drag-y >= top && root.drag-y < top + h
+            && root.drag-x >= root.absolute-position.x && root.drag-x < root.absolute-position.x + root.width;
+    }
+    function commit-drop(group: string, target: string) {
+        if root.drop-id != "" {
+            let id = root.drop-id;
+            root.drop-id = "";
+            root.drop-ssh(id, group, target);
+        }
+    }
     property <bool> list-dragging: false;
     callback toggle-group(string /* group */);
+    callback manage-ssh(string, bool);
     callback new-group();
     callback edit-group(string /* path */, string /* own name */);
     callback new-subgroup(string /* parent path */);
@@ -792,18 +823,38 @@ export component Welcome inherits Rectangle {
                 Rectangle {
                     height: 28px;
                     border-radius: Theme.radius-sm;
-                    background: add-group-ta.has-hover ? Theme.bg-hover : Theme.bg-root;
-                    accessible-role: button;
-                    accessible-label: @tr("New group");
-                    accessible-action-default => { root.new-group(); }
-                    Text {
-                        text: "+  " + @tr("New group");
-                        color: Theme.accent;
-                        font-size: Theme.fs-md;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    property <bool> hovered: root.over(self.absolute-position.y, self.height);
+                    changed drop-tick => { if self.hovered { root.commit-drop("default", ""); } }
+                    property <int> drop-tick: root.drop-sequence;
+                    background: root.dragging-ssh && self.hovered ? Theme.accent.with-alpha(0.28) : Theme.bg-root;
+                    HorizontalLayout {
+                        Rectangle {
+                            background: add-group-ta.has-hover ? Theme.bg-hover : transparent;
+                            accessible-role: button;
+                            accessible-label: @tr("New group");
+                            accessible-action-default => { root.new-group(); }
+                            Text {
+                                text: root.dragging-ssh ? "↳ default" : "+ " + @tr("New group");
+                                color: Theme.accent;
+                                font-size: Theme.fs-md;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            add-group-ta := TouchArea { mouse-cursor: pointer; clicked => { root.new-group(); } }
+                        }
+                        if !root.dragging-ssh : Rectangle {
+                            background: manage-ta.has-hover ? Theme.bg-hover : transparent;
+                            border-radius: Theme.radius-sm;
+                            Text {
+                                text: root.lang-en ? "Manage SSH" : "管理 SSH";
+                                color: Theme.accent;
+                                font-size: Theme.fs-md;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            manage-ta := TouchArea { mouse-cursor: pointer; clicked => { root.manage-ssh("", false); } }
+                        }
                     }
-                    add-group-ta := TouchArea { mouse-cursor: pointer; clicked => { root.new-group(); } }
                 }
 
                 if sessions.length == 0 : Rectangle {
@@ -833,13 +884,21 @@ export component Welcome inherits Rectangle {
                     }
                 }
 
-                if sessions.length > 0 : ScrollView {
+                if sessions.length > 0 : session-scroll := ScrollView {
+                    property <bool> inside: root.over(self.absolute-position.y, self.height);
                     vertical-stretch: 1;
                     content-width: self.visible-width;
                     content-height: max(self.visible-height, sess-list.preferred-height);
                     sess-list := VerticalLayout {
                     spacing: 0px;
-                    for session[i] in sessions : VerticalLayout {
+                    for session[i] in sessions : entry := VerticalLayout {
+                        property <bool> over-entry: self.visible && !session.builtin && session-scroll.inside
+                            && root.over(self.absolute-position.y, self.height);
+                        property <int> drop-tick: root.drop-sequence;
+                        property <bool> on-header: session.group-header != "" && root.drag-y < self.absolute-position.y + self.padding-top + 30px;
+                        changed drop-tick => {
+                            if self.over-entry { root.commit-drop(session.group, self.on-header ? "" : session.id); }
+                        }
                         // Exclude hidden rows from layout spacing while a group
                         // is collapsed; keep its first row for the group header.
                         visible: !session.hidden
@@ -879,7 +938,7 @@ export component Welcome inherits Rectangle {
                                 y: parent.gap;
                                 height: parent.height - parent.gap;
                                 border-radius: Theme.radius-sm;
-                                background: grp-ta.has-hover ? Theme.bg-hover
+                                background: root.dragging-ssh && entry.over-entry ? Theme.accent.with-alpha(0.28) : grp-ta.has-hover ? Theme.bg-hover
                                     : session.group-has-color ? session.group-color.with-alpha(0.12)
                                     // Text-derived wash: same weight on light and dark skins.
                                     : Theme.text-primary.with-alpha(0.07);
@@ -992,6 +1051,18 @@ export component Welcome inherits Rectangle {
                                                 vertical-alignment: center;
                                             }
                                         }
+                                        if session.group-count > 0 : Rectangle {
+                                            height: 28px;
+                                            background: open-all.has-hover ? Theme.bg-hover : transparent;
+                                            open-all := TouchArea { mouse-cursor: pointer; clicked => { root.manage-ssh(session.group, false); } }
+                                            Text { x: 10px; text: root.lang-en ? "Open group SSH…" : "打开整组 SSH…"; color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; }
+                                        }
+                                        if session.group-count > 0 : Rectangle {
+                                            height: 28px;
+                                            background: delete-all.has-hover ? Theme.bg-hover : transparent;
+                                            delete-all := TouchArea { mouse-cursor: pointer; clicked => { root.manage-ssh(session.group, true); } }
+                                            Text { x: 10px; text: root.lang-en ? "Delete group SSH…" : "删除整组 SSH…"; color: Theme.danger; font-size: Theme.fs-md; vertical-alignment: center; }
+                                        }
                                         // Edit (rename) group
                                         Rectangle {
                                             height: 28px;
@@ -1097,8 +1168,22 @@ export component Welcome inherits Rectangle {
                                 move-to-group(g) => { root.move-session(session.id, g); }
                                 set-color(c) => { root.set-session-color(session.id, c); }
                                 reorder(dir) => { return root.reorder-session(root.drag-id, dir); }
-                                drag-start => { root.drag-id = session.id; root.list-dragging = true; }
+                                drop-hover: root.dragging-ssh && entry.over-entry && !entry.on-header && root.drag-id != session.id;
+                                drag-start => {
+                                    root.drag-id = session.id;
+                                    root.drop-id = "";
+                                    root.dragging-ssh = session.ssh;
+                                    root.list-dragging = true;
+                                }
+                                drag-at(x,y) => { root.drag-x = x; root.drag-y = y; }
+                                release-at(x,y) => {
+                                    root.drag-x = x;
+                                    root.drag-y = y;
+                                    root.drop-id = root.drag-id;
+                                    root.drop-sequence += 1;
+                                }
                                 drag-end => {
+                                    root.dragging-ssh = false;
                                     root.list-dragging = false;
                                     root.drag-id = "";
                                     root.reorder-end();
