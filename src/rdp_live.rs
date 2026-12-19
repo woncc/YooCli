@@ -1502,7 +1502,7 @@ const RDPSND_CHANNEL: ironrdp_pdu::gcc::ChannelName =
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const SHARE_DEVICE_ID: u32 = 1;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-const SHARE_NAME: &str = "meatshell";
+const SHARE_NAME: &str = "YooCli";
 
 /// A sound channel that plays nothing.
 ///

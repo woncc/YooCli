@@ -12,7 +12,7 @@ use crate::config::{build_backup, BackupPreview, BackupScope, LoadedBackup, DEFA
 use zeroize::Zeroizing;
 
 /// File name used next to the WebDAV connections file.
-const WEBDAV_BACKUP_NAME: &str = "meatshell-backup.json";
+const WEBDAV_BACKUP_NAME: &str = "yoocli-backup.json";
 const MAX_BACKUP_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// A backup the worker produced, and an error to show if it failed. The
@@ -309,7 +309,7 @@ pub(super) fn wire_backup(ctx: &WinCtx) {
                 Err(msg) => return w.set_backup_status(msg.into()),
             };
             let name = format!(
-                "meatshell-backup-{}.json",
+                "yoocli-backup-{}.json",
                 chrono::Local::now().format("%Y%m%d")
             );
             let Some(path) = DialogOwner::of_weak(&weak)
@@ -447,9 +447,11 @@ pub(super) fn wire_backup(ctx: &WinCtx) {
             w.set_backup_status(t("正在下载备份…", "downloading backup…").into());
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let res = webdav_get_json(
+                let res = webdav_get_json_with_fallback(
                     &dav.url,
                     &dav.remote,
+                    dav.remote.strip_suffix(WEBDAV_BACKUP_NAME)
+                        .map(|dir| format!("{dir}meatshell-backup.json")).as_deref(),
                     &dav.username,
                     &dav.password,
                     dav.accept_invalid_certs,
@@ -604,21 +606,21 @@ mod tests {
             webdav_backup_location("https://nas:5006/all/", "meatshell-connections.json"),
             (
                 "https://nas:5006/all".into(),
-                "meatshell-backup.json".into()
+                "yoocli-backup.json".into()
             )
         );
         assert_eq!(
             webdav_backup_location("https://nas:5006", "all/meatshell-connections.json"),
             (
                 "https://nas:5006".into(),
-                "all/meatshell-backup.json".into()
+                "all/yoocli-backup.json".into()
             )
         );
         assert_eq!(
             webdav_backup_location("https://dav.example.invalid/x/conn.json", ""),
             (
                 "https://dav.example.invalid/x".into(),
-                "meatshell-backup.json".into()
+                "yoocli-backup.json".into()
             )
         );
     }

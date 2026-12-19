@@ -113,8 +113,8 @@ pub(super) fn system_monospace_fonts() -> Vec<slint::SharedString> {
     // Surface the built-in glyph-complete font first so it's selectable and the
     // default selection is shown — it isn't a system face so fontdb won't list it
     // (#114).
-    names.retain(|n| n != "Meatshell Mono");
-    let mut out = vec![slint::SharedString::from("Meatshell Mono")];
+    names.retain(|n| n != crate::terminal::BUNDLED_TERM_FONT && n != "YooCli Mono");
+    let mut out = vec![slint::SharedString::from("YooCli Mono")];
     out.extend(names.into_iter().map(slint::SharedString::from));
     out
 }

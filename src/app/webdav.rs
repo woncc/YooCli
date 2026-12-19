@@ -40,8 +40,8 @@ fn webdav_url(base: &str, remote_path: &str) -> Result<String> {
         anyhow::bail!(
             "{}",
             t(
-                "飞牛 WebDAV 需要写入某个共享目录，不能直接写到根路径；请把 WebDAV 地址改成 https://IP:5006/all/，或把远端文件改成 all/meatshell-connections.json",
-                "FnOS WebDAV needs a writable shared folder, not the server root; use https://IP:5006/all/ or set the remote file to all/meatshell-connections.json"
+                "飞牛 WebDAV 需要写入某个共享目录，不能直接写到根路径；请把 WebDAV 地址改成 https://IP:5006/all/，或把远端文件改成 all/yoocli-connections.json",
+                "FnOS WebDAV needs a writable shared folder, not the server root; use https://IP:5006/all/ or set the remote file to all/yoocli-connections.json"
             )
         );
     }
@@ -121,8 +121,8 @@ fn webdav_error(e: ureq::Error) -> anyhow::Error {
             return anyhow::anyhow!(
                 "{}: status code 405",
                 t(
-                    "当前 WebDAV 路径不允许上传；飞牛请写入已开启协议访问的共享目录，例如 WebDAV 地址填 https://IP:5006/all/，或远端文件填 all/meatshell-connections.json",
-                    "The current WebDAV path does not allow upload; for FnOS, write into a shared folder such as https://IP:5006/all/ or set remote file to all/meatshell-connections.json"
+                    "当前 WebDAV 路径不允许上传；飞牛请写入已开启协议访问的共享目录，例如 WebDAV 地址填 https://IP:5006/all/，或远端文件填 all/yoocli-connections.json",
+                    "The current WebDAV path does not allow upload; for FnOS, write into a shared folder such as https://IP:5006/all/ or set remote file to all/yoocli-connections.json"
                 )
             );
         }
@@ -236,14 +236,32 @@ pub(super) fn webdav_get_json(
     password: &str,
     accept_invalid_certs: bool,
 ) -> Result<String> {
-    let url = webdav_url(base_url, remote_path)?;
+    webdav_get_json_with_fallback(base_url, remote_path, None, username, password, accept_invalid_certs)
+}
+
+// Only retry an absent backup. Never mask authentication or transport errors.
+pub(super) fn webdav_get_json_with_fallback(
+    base_url: &str,
+    remote_path: &str,
+    legacy_path: Option<&str>,
+    username: &str,
+    password: &str,
+    accept_invalid_certs: bool,
+) -> Result<String> {
     let agent = webdav_agent(accept_invalid_certs);
     let auth = webdav_auth_header(username, password);
-    let req = webdav_auth_req(agent.get(&url), auth.as_deref());
+    let get = |path: &str| {
+        let url = webdav_url(base_url, path)?;
+        Ok::<_, anyhow::Error>(webdav_auth_req(agent.get(&url), auth.as_deref()).call())
+    };
+    let response = match (get(remote_path)?, legacy_path) {
+        (Err(ureq::Error::Status(404, _)), Some(old)) => get(old)?,
+        (result, _) => result,
+    };
     use std::io::Read;
     let mut json = String::new();
     const LIMIT: u64 = 32 * 1024 * 1024;
-    req.call().map_err(webdav_error)?.into_reader().take(LIMIT + 1)
+    response.map_err(webdav_error)?.into_reader().take(LIMIT + 1)
         .read_to_string(&mut json).map_err(|_| anyhow::anyhow!("invalid WebDAV document"))?;
     if json.len() as u64 > LIMIT { anyhow::bail!("WebDAV document too large"); }
     Ok(json)
@@ -370,5 +388,48 @@ pub(super) fn wire_webdav_download(ctx: &WinCtx, sessions_model: &Rc<VecModel<Se
             };
             w.set_webdav_status(msg.into());
         });
+    }
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn webdav_legacy_backup_is_only_read_after_not_found() {
+        for status in [200, 404, 403] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let mut requests = Vec::new();
+                for code in [status, 200] {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut lines = BufReader::new(&stream).lines();
+                    requests.push(lines.next().unwrap().unwrap());
+                    for line in lines {
+                        if line.unwrap().is_empty() {
+                            break;
+                        }
+                    }
+                    write!(stream, "HTTP/1.1 {code} Test\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+                    if code != 404 {
+                        break;
+                    }
+                }
+                requests
+            });
+            let result = webdav_get_json_with_fallback(
+                &url, "dir/yoocli-backup.json", Some("dir/meatshell-backup.json"), "", "", false,
+            );
+            assert_eq!(result.is_ok(), status != 403);
+            let requests = server.join().unwrap();
+            assert_eq!(requests.len(), if status == 404 { 2 } else { 1 });
+            assert!(requests[0].starts_with("GET /dir/yoocli-backup.json "));
+            if status == 404 {
+                assert!(requests[1].starts_with("GET /dir/meatshell-backup.json "));
+            }
+        }
     }
 }

@@ -2566,10 +2566,13 @@ impl ConfigStore {
     }
 
     pub fn webdav_remote_path(&self) -> &str {
-        if self.cache.webdav_remote_path.trim().is_empty() {
+        if !self.cache.webdav_remote_path.trim().is_empty() {
+            &self.cache.webdav_remote_path
+        } else if !self.cache.webdav_url.trim().is_empty() {
+            // Existing profiles may implicitly use the original default.
             "meatshell-connections.json"
         } else {
-            &self.cache.webdav_remote_path
+            "yoocli-connections.json"
         }
     }
 
@@ -2591,7 +2594,7 @@ impl ConfigStore {
         self.cache.webdav_username = username.trim().to_string();
         self.cache.webdav_password = Secret::new(password);
         self.cache.webdav_remote_path = if remote_path.trim().is_empty() {
-            "meatshell-connections.json".to_string()
+            "yoocli-connections.json".to_string()
         } else {
             remote_path.trim().trim_start_matches('/').to_string()
         };
@@ -3077,6 +3080,19 @@ mod tests {
             cache: ConfigFile::default(),
             key: [7u8; 32],
         }
+    }
+
+    #[test]
+    fn webdav_defaults_keep_existing_profiles_on_their_configured_path() {
+        let mut store = temp_store();
+        assert_eq!(store.webdav_remote_path(), "yoocli-connections.json");
+        store.cache.webdav_url = "https://example.invalid/dav".into();
+        assert_eq!(store.webdav_remote_path(), "meatshell-connections.json");
+        store.cache.webdav_remote_path = "my/hosts.json".into();
+        assert_eq!(store.webdav_remote_path(), "my/hosts.json");
+        store.set_webdav_settings(true, "https://example.invalid/dav".into(),
+            String::new(), String::new(), String::new(), false);
+        assert_eq!(store.webdav_remote_path(), "yoocli-connections.json");
     }
 
     #[test]

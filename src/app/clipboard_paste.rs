@@ -155,7 +155,7 @@ fn upload(sftp: &UnboundedSender<SftpCommand>, name: String, bytes: Vec<u8>) -> 
 }
 
 fn save_local(name: &str, bytes: &[u8]) -> Result<String> {
-    let dir = std::env::temp_dir().join("meatshell-paste");
+    let dir = std::env::temp_dir().join("yoocli-paste");
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let path = dir.join(name);
     std::fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
@@ -214,12 +214,12 @@ mod tests {
     #[test]
     fn pasted_paths_are_quoted_only_when_needed() {
         let remote = vec![
-            "/home/jeff/.cache/meatshell/paste/paste-1.png".to_string(),
+            "/home/jeff/.cache/yoocli/paste/paste-1.png".to_string(),
             "/home/jeff/it's here.png".to_string(),
         ];
         assert_eq!(
             paths_to_paste(&remote, false),
-            r"/home/jeff/.cache/meatshell/paste/paste-1.png '/home/jeff/it'\''s here.png'"
+            r"/home/jeff/.cache/yoocli/paste/paste-1.png '/home/jeff/it'\''s here.png'"
         );
     }
 }

@@ -1532,8 +1532,8 @@ export component InterfacePanel inherits Rectangle {
                     wrap: word-wrap; color: Theme.text-secondary; font-size: Theme.fs-md;
                 }
                 SettingRow {
-                    label: root.lang-en ? "Upstream project" : "上游项目";
-                    GhostButton { text: "github.com/yituorou/meatshell"; clicked => { root.open-repo(); } }
+                    label: root.lang-en ? "Project repository" : "项目仓库";
+                    GhostButton { text: "github.com/woncc/YooCli"; clicked => { root.open-repo(); } }
                 }
                 Text { text: "MIT / Apache-2.0"; color: Theme.text-muted; font-size: Theme.fs-sm; }
             }
@@ -1553,8 +1553,8 @@ export component InterfacePanel inherits Rectangle {
                     ComboBox {
                         width: 220px;
                         model: root.term-fonts;
-                        current-value: root.term-font-family;
-                        selected(v) => { root.set-term-font(v); }
+                        current-value: root.term-font-family == Theme.font-mono ? root.term-fonts[0] : root.term-font-family;
+                        selected(v) => { root.set-term-font(v == root.term-fonts[0] ? Theme.font-mono : v); }
                     }
                 }
                 SettingRow {
@@ -3523,7 +3523,7 @@ export component InterfacePanel inherits Rectangle {
                 }
                 LabeledInput {
                     label: root.lang-en ? "Endpoint URL" : "WebDAV 地址";
-                    placeholder: "https://nas:5006/all/ or https://nas:5006/all/meatshell-connections.json";
+                    placeholder: "https://nas:5006/all/ or https://nas:5006/all/yoocli-connections.json";
                     value <=> root.webdav-url;
                 }
                 LabeledInput {
@@ -3539,7 +3539,7 @@ export component InterfacePanel inherits Rectangle {
                 }
                 LabeledInput {
                     label: root.lang-en ? "Remote file" : "远端文件";
-                    placeholder: "meatshell-connections.json";
+                    placeholder: "yoocli-connections.json";
                     value <=> root.webdav-remote-path;
                 }
                 SettingRow {
@@ -3654,8 +3654,8 @@ export component InterfacePanel inherits Rectangle {
                     spacing: 10px;
                     Text {
                         text: root.lang-en
-                            ? "Nothing changes until you have checked the preview. Existing items are kept unless you choose to overwrite them. WebDAV uses the WebDAV page's server and saves as meatshell-backup.json beside the connections file."
-                            : "确认预览前不会做任何改动。默认保留现有配置，选择覆盖时才替换。WebDAV 使用「WebDAV」页的服务器，文件名为 meatshell-backup.json，与连接文件放在同一目录。";
+                            ? "Nothing changes until you have checked the preview. Existing items are kept unless you choose to overwrite them. WebDAV uses the WebDAV page's server and saves as yoocli-backup.json beside the connections file."
+                            : "确认预览前不会做任何改动。默认保留现有配置，选择覆盖时才替换。WebDAV 使用「WebDAV」页的服务器，文件名为 yoocli-backup.json，与连接文件放在同一目录。";
                         color: Theme.text-muted; font-size: 11px * Theme.panel-font; wrap: word-wrap;
                     }
                     HorizontalLayout {

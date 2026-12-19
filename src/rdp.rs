@@ -204,7 +204,7 @@ pub(crate) fn split_user_domain(user: &str) -> (String, String) {
 #[cfg(windows)]
 fn rdp_file_path(session_id: &str) -> std::path::PathBuf {
     // Session ids are UUIDs, so they are safe as a file name.
-    std::env::temp_dir().join(format!("meatshell-rdp-{session_id}.rdp"))
+    std::env::temp_dir().join(format!("yoocli-rdp-{session_id}.rdp"))
 }
 
 /// Build the `.rdp` payload for `account`. The password is never written

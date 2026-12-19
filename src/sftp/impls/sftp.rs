@@ -352,7 +352,7 @@ async fn run_sftp(
     // can therefore open the same remote basename without sharing one temp
     // file or editor document (#318).
     let external_edit_prefix = sanitize_filename(&session.host);
-    let external_edit_dir = std::env::temp_dir().join("meatshell").join(format!(
+    let external_edit_dir = std::env::temp_dir().join("yoocli").join(format!(
         "{}-{}-{}",
         external_edit_prefix,
         session.port,
@@ -2278,7 +2278,7 @@ async fn read_text_guarded(
 /// Remote folder for pasted clipboard content (#605), under the home so it
 /// stays private: screenshots can hold anything, and /tmp is shared.
 pub(crate) fn paste_dir(home: &str) -> String {
-    format!("{}/.cache/meatshell/paste", home.trim_end_matches('/'))
+    format!("{}/.cache/yoocli/paste", home.trim_end_matches('/'))
 }
 
 /// Pastes older than this are removed when the next one arrives.
@@ -2293,7 +2293,7 @@ async fn put_paste(sftp: &SftpSession, home: &str, name: &str, bytes: &[u8]) -> 
     }
     let dir = paste_dir(home);
     let home = home.trim_end_matches('/');
-    for folder in [format!("{home}/.cache"), format!("{home}/.cache/meatshell"), dir.clone()] {
+    for folder in [format!("{home}/.cache"), format!("{home}/.cache/yoocli"), dir.clone()] {
         // Already existing is the normal case; a real failure shows up below.
         let _ = sftp.create_dir(&folder).await;
     }

@@ -1992,7 +1992,7 @@ mod paste_upload_tests {
     #[test]
     #[ignore]
     fn clipboard_file_list_round_trip() {
-        let dir = std::env::temp_dir().join(format!("meatshell-paste-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yoocli-paste-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("app.jar");
         let b = dir.join("conf");
