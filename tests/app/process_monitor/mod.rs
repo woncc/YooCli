@@ -6,7 +6,7 @@ fn sample(pid: u32, user: &str, command: &str, ports: &[u16]) -> ProcInfo {
         user: user.into(),
         cpu: 1.0,
         mem: 2.0,
-        mem_mb: 128.5,
+        rss_kib: Some(131584),
         command: command.into(),
         ports: ports.to_vec(),
     }
@@ -19,7 +19,7 @@ fn marks_owner_and_preserves_source_tab() {
     assert!(rows[0].own_process);
     assert!(!rows[1].own_process);
     assert!(rows.iter().all(|row| row.tab_id.as_str() == "term-a"));
-    assert_eq!(rows[0].mem_mb.as_str(), "128.5");
+    assert_eq!(rows[0].mem_mb.as_str(), "128.5 MiB");
 }
 
 #[test]
@@ -73,4 +73,43 @@ fn search_matches_command_name_pid_and_port() {
 
     // No match yields no rows.
     assert!(proc_rows(&input, "mysql", "tab", "postgres,oracle").is_empty());
+}
+
+#[test]
+fn sorting_uses_raw_values_and_keeps_missing_rss_last() {
+    let input = [(51, Some(750), 90.0, 2.0), (8, Some(2048), 9.0, 15.0),
+                 (10, Some(2097152), 10.0, 4.0), (2, None, 1.0, 3.0)]
+        .map(|(pid, rss_kib, cpu, mem)| ProcInfo {
+            rss_kib, cpu, mem, ..sample(pid, "user", "worker", &[])
+        });
+    let rows = |sort| sorted_proc_rows(&input, "user", "tab", "work", sort);
+    let ids = |sort| rows(sort).iter().map(|r| r.pid.parse::<u32>().unwrap()).collect::<Vec<_>>();
+    assert_eq!(ids(5), [51, 8, 10, 2]);
+    assert_eq!(ids(-5), [10, 8, 51, 2]);
+    assert_eq!(ids(3), [2, 8, 10, 51]);
+    assert_eq!(ids(-4), [8, 10, 2, 51]);
+    assert_eq!(ids(1), [2, 8, 10, 51]);
+    assert_eq!(rows(5).iter().map(|r| r.mem_mb.to_string()).collect::<Vec<_>>(),
+               ["750 KiB", "2.0 MiB", "2.00 GiB", "—"]);
+}
+
+#[test]
+fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
+    let mut tab = crate::resource::TabStatus::default();
+    let now = std::time::Instant::now();
+    tab.net_hist.push_pair(now, 1.0, 4096.0);
+    let later = now + std::time::Duration::from_secs(61);
+    tab.net_hist.push_pair(later, 512.0, 0.0);
+    let view = |width| {
+        let (rx, tx) = tab.net_hist.directions(later, chart_minutes(width) * 60);
+        chart_data(&rx, &tx, width, false)
+    };
+    let (rx, tx, axis) = view(220.0);
+    assert_eq!(axis.high, "512 B/s");
+    assert_eq!(rx.row_data(rx.row_count()-1), Some(1.0));
+    assert_eq!(tx.row_data(tx.row_count()-1), Some(0.0));
+    assert_eq!(rx.row_data(0), Some(-1.0));
+    assert_eq!(view(520.0).2.high, "4.0 KB/s");
+    assert_eq!(chart_data(&[0.0], &[0.0], 160.0, false).2.high, "2 B/s");
+    assert_eq!(chart_data(&[0.5], &[], 160.0, true).2.high, "0.50 ms");
 }

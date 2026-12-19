@@ -66,6 +66,7 @@ pub enum SessionEvent {
     /// Memory/swap are in KiB (as reported by /proc/meminfo).
     ResourceStats {
         sampled_at: std::time::Instant,
+        load_one: Option<f32>,
         cpu_percent: f32,
         mem_used_kib: u64,
         mem_total_kib: u64,

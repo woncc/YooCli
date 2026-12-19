@@ -11,22 +11,29 @@ pub(super) fn chart_minutes(width: f32) -> usize {
     }
 }
 
-fn peak_bars(buf: &[f32]) -> Vec<f32> {
-    let stride = buf.len().div_ceil(150).max(1);
-    buf.chunks(stride)
-        .map(|group| group.iter().copied().fold(-1.0, f32::max))
-        .collect()
-}
-
-/// Auto-scale a raw bytes/sec history to 0..1 against its own window peak so the
-/// sparkline always uses the full height (like FinalShell's relative graph).
-pub(super) fn normalized_model(buf: &[f32]) -> ModelRc<f32> {
-    let max = buf.iter().cloned().fold(1.0_f32, f32::max);
-    let scaled: Vec<f32> = peak_bars(buf)
-        .into_iter()
-        .map(|v| if v < 0.0 { -1.0 } else { (v / max).clamp(0.0, 1.0) })
-        .collect();
-    ModelRc::from(Rc::new(VecModel::from(scaled)))
+// Reserve the axis and panel padding. One group occupies five logical pixels.
+pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
+    -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis)
+{
+    let count = ((width as usize).saturating_sub(100) / 5).clamp(1, rx.len());
+    let peak = rx.iter().chain(tx).copied().fold(0.0_f32, f32::max);
+    let scale = peak.max(if latency { 0.1 } else { 2.0 });
+    let project = |values: &[f32]| {
+        let bars = (0..count).map(|i| {
+            let group = &values[i * values.len() / count..(i+1) * values.len() / count];
+            let v = group.iter().copied().fold(-1.0, f32::max);
+            if v < 0.0 { -1.0 } else { v / scale }
+        }).collect::<Vec<_>>();
+        ModelRc::from(Rc::new(VecModel::from(bars)))
+    };
+    let label = |v: f32| -> SharedString {
+        if latency { format!("{v:.2} ms").into() }
+        else { format_bytes_per_sec(v.round() as u64).into() }
+    };
+    (project(rx), project(tx), crate::ui::ChartAxis {
+        high: label(scale), middle: label(scale / 2.0),
+        zero: if latency { "0 ms" } else { "0 B/s" }.into(),
+    })
 }
 
 /// One collapsed sidebar row for all GPUs.
@@ -168,11 +175,26 @@ pub(super) fn process_needs_root(current_user: &str, process_user: &str) -> bool
     current_user != "root" && process_user != current_user
 }
 
-pub(super) fn proc_rows(
+#[cfg(test)]
+pub(super) fn proc_rows(procs: &[ProcInfo], user: &str, tab: &str, query: &str) -> Vec<ProcRow> {
+    sorted_proc_rows(procs, user, tab, query, 0)
+}
+
+fn resident_size(kib: Option<u64>) -> String {
+    match kib {
+        None => "—".into(),
+        Some(n @ 0..=1023) => format!("{n} KiB"),
+        Some(n @ 1024..=1048575) => format!("{:.1} MiB", n as f64 / 1024.0),
+        Some(n) => format!("{:.2} GiB", n as f64 / 1048576.0),
+    }
+}
+
+pub(super) fn sorted_proc_rows(
     procs: &[ProcInfo],
     current_user: &str,
     tab_id: &str,
     query: &str,
+    sort: i32,
 ) -> Vec<ProcRow> {
     // Multiple searches are separated by commas and ORed together, so
     // "mysql, nginx, 3306" shows processes matching any of the three.
@@ -181,16 +203,32 @@ pub(super) fn proc_rows(
         .map(|term| term.trim().to_lowercase())
         .filter(|term| !term.is_empty())
         .collect();
-    procs
-        .iter()
-        .filter(|p| proc_matches(p, &terms))
+    let mut filtered: Vec<_> = procs.iter().filter(|p| proc_matches(p, &terms)).collect();
+    // Signed column number. Keep missing RSS last in either direction.
+    if sort != 0 {
+        filtered.sort_by(|a, b| {
+            let order = match sort.abs() {
+                1 => a.pid.cmp(&b.pid),
+                2 => a.user.cmp(&b.user),
+                3 => a.cpu.total_cmp(&b.cpu),
+                4 => a.mem.total_cmp(&b.mem),
+                5 => match (a.rss_kib, b.rss_kib) {
+                    (Some(x), Some(y)) => x.cmp(&y),
+                    _ => return b.rss_kib.cmp(&a.rss_kib).then(a.pid.cmp(&b.pid)),
+                },
+                _ => a.command.cmp(&b.command),
+            };
+            (if sort < 0 { order.reverse() } else { order }).then(a.pid.cmp(&b.pid))
+        });
+    }
+    filtered.into_iter()
         .map(|p| ProcRow {
             tab_id: tab_id.into(),
             pid: p.pid.to_string().into(),
             user: p.user.clone().into(),
             cpu: format!("{:.1}", p.cpu).into(),
             mem: format!("{:.1}", p.mem).into(),
-            mem_mb: format!("{:.1}", p.mem_mb).into(),
+            mem_mb: resident_size(p.rss_kib).into(),
             command: p.command.clone().into(),
             cpu_frac: (p.cpu / 100.0).clamp(0.0, 1.0),
             own_process: !process_needs_root(current_user, &p.user),

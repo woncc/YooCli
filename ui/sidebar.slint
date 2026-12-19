@@ -59,7 +59,7 @@ component StatRow inherits HorizontalLayout {
         text: label;
         color: Theme.text-secondary;
         font-size: Theme.fs-sm;
-        min-width: 30px; preferred-width: 52px; max-width: 52px;
+        min-width: 30px; preferred-width: 36px; max-width: 36px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -98,7 +98,7 @@ component StatRow inherits HorizontalLayout {
         font-size: Theme.fs-xs;
         horizontal-stretch: 1;
         min-width: 0px;
-        preferred-width: 74px;
+        preferred-width: root.detail == "" ? 0px : 74px;
         overflow: elide;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -108,10 +108,42 @@ component StatRow inherits HorizontalLayout {
 // --- NetGraph --------------------------------------------------------------
 // One network throughput graph: a header row (↑ tx / ↓ rx, plus an optional
 // NIC selector dropdown) over an auto-scaled sparkline.
+export struct ChartAxis { high: string, middle: string, zero: string }
+
+component RatePlot inherits HorizontalLayout {
+    in property <ChartAxis> axis;
+    in property <[float]> history;
+    in property <[float]> upload;
+    height: 52px;
+    spacing: 4px;
+    VerticalLayout {
+        width: 56px;
+        for label in [root.axis.high, root.axis.middle, root.axis.zero] : Text {
+            text: label;
+            color: Theme.text-secondary;
+            font-size: 9px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        Sparkline {
+            y: 7px;
+            height: parent.height - 14px;
+            values: root.history;
+            upload: root.upload;
+            line-color: Theme.accent;
+        }
+    }
+}
+
 component NetGraph inherits VerticalLayout {
     in property <string> up-text;
     in property <string> down-text;
     in property <[float]> history;
+    in property <ChartAxis> axis;
+    in property <[float]> upload;
     in property <bool> show-selector: false;
     in property <[string]> ifaces;
     in property <string> selected;
@@ -153,7 +185,7 @@ component NetGraph inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; } // spacer pushes selector to the right
 
         if root.show-selector : Rectangle {
-            width: 64px;
+            width: 44px;
             height: 18px;
             border-radius: 3px;
             background: sel-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
@@ -218,11 +250,7 @@ component NetGraph inherits VerticalLayout {
         }
     }
 
-    Sparkline {
-        height: 48px;
-        values: root.history;
-        line-color: Theme.accent;
-    }
+    RatePlot { history: root.history; upload: root.upload; axis: root.axis; }
 }
 
 // --- Reusable sections -----------------------------------------------------
@@ -333,6 +361,7 @@ component StatsBlock inherits VerticalLayout {
     in property <bool> system-info-available;
     in property <bool> proc-available;
     in property <float> cpu-percent;
+    in property <string> load-one;
     in property <float> mem-percent;
     in property <float> swap-percent;
     in property <string> mem-detail;
@@ -347,7 +376,7 @@ component StatsBlock inherits VerticalLayout {
     in property <string> session-fps;
     callback show-system-info();
     callback show-processes();
-    spacing: 6px;
+    spacing: 3px;
     HorizontalLayout {
         spacing: 6px;
         Rectangle {
@@ -418,14 +447,14 @@ component StatsBlock inherits VerticalLayout {
             }
         }
         Text {
-            text: "CPU";
+            text: "CPU  " + root.load-one;
             color: Theme.text-muted;
             font-size: 9px * Theme.ui-scale;
             horizontal-alignment: center;
         }
     }
     if !root.remote-session && !Theme.skin-signal : StatRow {
-        label: "CPU"; percent: root.cpu-percent; detail: ""; bar-color: Theme.accent;
+        label: "CPU"; percent: root.cpu-percent; detail: root.load-one; bar-color: Theme.accent;
     }
     if !root.remote-session : StatRow {
         label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail;
@@ -449,6 +478,8 @@ component NetBlock inherits VerticalLayout {
     in property <string> net-top-up;
     in property <string> net-top-down;
     in property <[float]> net-top-history;
+    in property <[float]> net-top-upload;
+    in property <ChartAxis> net-top-axis;
     in property <bool> net-show-selector;
     in property <[string]> net-ifaces;
     in property <string> net-selected;
@@ -457,10 +488,13 @@ component NetBlock inherits VerticalLayout {
     in property <int> chart-minutes: 1;
     in property <string> ssh-rtt;
     in property <[float]> rtt-history;
+    in property <ChartAxis> rtt-axis;
     in property <string> net-top-label;
     in property <string> net-bot-up;
     in property <string> net-bot-down;
     in property <[float]> net-bot-history;
+    in property <[float]> net-bot-upload;
+    in property <ChartAxis> net-bot-axis;
     callback select-net-iface(string);
     // Two sparklines at their natural height. Without this the block spreads
     // its children across whatever slack the panel has: the rates drift away
@@ -476,25 +510,27 @@ component NetBlock inherits VerticalLayout {
         border-radius: 3px;
         background: switch-graph.has-hover ? Theme.bg-hover : transparent;
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 3px;
             Text {
                 text: root.ssh-rtt;
                 color: root.show-rtt ? Theme.accent : Theme.text-secondary;
                 font-size: Theme.fs-xs;
-                horizontal-stretch: 1;
+                horizontal-stretch: 0;
                 overflow: elide;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.chart-minutes + " min";
-                font-size: Theme.fs-xs;
-                color: Theme.text-muted;
                 vertical-alignment: center;
             }
             Text {
                 text: "\u{E8D4}";
                 font-family: "Material Icons";
                 font-size: Theme.fs-sm;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.chart-minutes + " min";
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                font-size: Theme.fs-xs;
                 color: Theme.text-muted;
                 vertical-alignment: center;
             }
@@ -504,18 +540,14 @@ component NetBlock inherits VerticalLayout {
             clicked => { root.show-rtt = !root.show-rtt; }
         }
     }
-    if root.ssh-rtt != "" && root.show-rtt : Sparkline {
-        height: 48px;
-        values: root.rtt-history;
-        line-color: Theme.accent;
-    }
+    if root.ssh-rtt != "" && root.show-rtt : RatePlot { history: root.rtt-history; axis: root.rtt-axis; }
     if root.net-top-up != "" && (root.ssh-rtt == "" || !root.show-rtt) : NetGraph {
-        up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
+        up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history; upload: root.net-top-upload; axis: root.net-top-axis;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
     }
     Text { text: @tr("Local"); color: Theme.text-muted; font-size: Theme.fs-xs; }
-    NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; }
+    NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; upload: root.net-bot-upload; axis: root.net-bot-axis; }
 }
 
 // Disk-usage list with a hover tooltip, self-contained.
@@ -588,6 +620,7 @@ export component Sidebar inherits Rectangle {
     in property <int> conn-state;                    // 0 gray / 1 green / 2 yellow
     in property <string> resource-title: @tr("Local resources");
     in property <float> cpu-percent;
+    in property <string> load-one;
     in property <float> mem-percent;
     in property <float> swap-percent;
     in property <string> mem-detail;
@@ -599,9 +632,13 @@ export component Sidebar inherits Rectangle {
     in property <string> net-top-up;
     in property <string> net-top-down;
     in property <[float]> net-top-history;
+    in property <[float]> net-top-upload;
+    in property <ChartAxis> net-top-axis;
     in property <string> net-bot-up;
     in property <string> net-bot-down;
     in property <[float]> net-bot-history;
+    in property <[float]> net-bot-upload;
+    in property <ChartAxis> net-bot-axis;
     in property <[string]> net-ifaces;
     in property <string> net-selected;
     in property <bool> net-show-selector;
@@ -615,6 +652,7 @@ export component Sidebar inherits Rectangle {
     in property <int> chart-minutes: 1;
     in property <string> ssh-rtt;
     in property <[float]> rtt-history;
+    in property <ChartAxis> rtt-axis;
     in property <string> net-top-label;
     // App version string, injected from Rust (env!("CARGO_PKG_VERSION")) so it
     // always matches Cargo.toml without hand-editing this file.
@@ -697,7 +735,7 @@ export component Sidebar inherits Rectangle {
                 resource-title: root.resource-title;
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
-                cpu-percent: root.cpu-percent; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
+                cpu-percent: root.cpu-percent; load-one: root.load-one; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
                 mem-detail: root.mem-detail; swap-detail: root.swap-detail;
                 gpu-available: root.gpu-available; gpu-percent: root.gpu-percent; gpu-detail: root.gpu-detail; gpu-percent-na: root.gpu-percent-na;
                 remote-session: root.remote-session;
@@ -707,13 +745,13 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }
             NetBlock {
-                net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
+                net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 chart-minutes: root.chart-minutes;
                 ssh-rtt: root.ssh-rtt;
-                rtt-history: root.rtt-history;
+                rtt-history: root.rtt-history; rtt-axis: root.rtt-axis;
                 net-top-label: root.net-top-label;
-                net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
+                net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history; net-bot-upload: root.net-bot-upload; net-bot-axis: root.net-bot-axis;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
@@ -763,7 +801,7 @@ export component Sidebar inherits Rectangle {
                     resource-title: root.resource-title;
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
-                    cpu-percent: root.cpu-percent; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
+                    cpu-percent: root.cpu-percent; load-one: root.load-one; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
                     mem-detail: root.mem-detail; swap-detail: root.swap-detail;
                     gpu-available: root.gpu-available; gpu-percent: root.gpu-percent; gpu-detail: root.gpu-detail; gpu-percent-na: root.gpu-percent-na;
                     remote-session: root.remote-session;
@@ -775,13 +813,13 @@ export component Sidebar inherits Rectangle {
             Rectangle { width: 1px; background: Theme.border-subtle; }
             NetBlock {
                 min-width: 220px;
-                net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
+                net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 chart-minutes: root.chart-minutes;
                 ssh-rtt: root.ssh-rtt;
-                rtt-history: root.rtt-history;
+                rtt-history: root.rtt-history; rtt-axis: root.rtt-axis;
                 net-top-label: root.net-top-label;
-                net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
+                net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history; net-bot-upload: root.net-bot-upload; net-bot-axis: root.net-bot-axis;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }

@@ -1449,6 +1449,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         };
         let sample = |rate: u64, detail: bool| SessionEvent::ResourceStats {
             sampled_at: Instant::now(),
+            load_one: Some(1.25),
             cpu_percent: 0.5,
             mem_used_kib: rate,
             mem_total_kib: 100,
@@ -1479,7 +1480,8 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         ui.set_sidebar_width(520.0);
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_chart_minutes(), 10);
-        assert_eq!(ui.get_net_top_history().row_count(), 150);
+        assert!(ui.get_load_one().ends_with("1m 1.25"));
+        assert_eq!(ui.get_net_top_history().row_count(), 84);
         assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
         send("t1", SessionEvent::Closed("end".into()));

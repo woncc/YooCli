@@ -15,7 +15,6 @@ pub struct SystemSnapshot {
     pub mem_total_mib: u64,
     pub swap_used_mib: u64,
     pub swap_total_mib: u64,
-    pub net_bytes_per_sec: u64,
     pub net_rx_per_sec: u64,
     pub net_tx_per_sec: u64,
     /// Per-filesystem (mount, available_bytes, total_bytes).
@@ -52,6 +51,7 @@ pub(crate) struct TabStatus {
     pub(crate) resolution: String,
     /// Frames delivered per second over the last sampling interval.
     pub(crate) fps: f32,
+    pub(crate) load_one: Option<f32>,
     pub(crate) cpu: f32,
     pub(crate) mem_used_kib: u64,
     pub(crate) mem_total_kib: u64,
@@ -78,7 +78,7 @@ use std::time::{Duration, Instant};
 /// Timestamps belong to acquisition, not UI delivery. Each connection has
 /// independent series; a gap is never a zero-valued observation.
 #[derive(Clone, Default)]
-pub(crate) struct SampleHistory(VecDeque<(Instant, f32)>);
+pub(crate) struct SampleHistory(VecDeque<(Instant, f32, f32)>);
 
 impl SampleHistory {
     pub(crate) const SECONDS: usize = 600;
@@ -92,11 +92,11 @@ impl SampleHistory {
     }
 
     pub(crate) fn age_ms(&self) -> u64 {
-        self.0.front().map_or(0, |(t, _)| t.elapsed().as_millis() as u64)
+        self.0.front().map_or(0, |(t, ..)| t.elapsed().as_millis() as u64)
     }
 
     pub(crate) fn expire(&mut self, now: Instant) {
-        while self.0.front().is_some_and(|(at, _)| {
+        while self.0.front().is_some_and(|(at, ..)| {
             now.saturating_duration_since(*at).as_secs() >= Self::SECONDS as u64
         }) {
             self.0.pop_front();
@@ -104,32 +104,45 @@ impl SampleHistory {
     }
 
     pub(crate) fn push(&mut self, at: Instant, value: f32) {
-        if !value.is_finite() || value < 0.0 || self.0.back().is_some_and(|(last, _)| at < *last) {
+        self.push_pair(at, value, 0.0);
+    }
+
+    pub(crate) fn push_pair(&mut self, at: Instant, value: f32, tx: f32) {
+        if !tx.is_finite() || tx < 0.0 || !value.is_finite() || value < 0.0 || self.0.back().is_some_and(|(last, ..)| at < *last) {
             return;
         }
         self.expire(at);
         if self.0.len() == Self::SECONDS {
             self.0.pop_front();
         }
-        self.0.push_back((at, value));
+        self.0.push_back((at, value, tx));
     }
 
     pub(crate) fn latest(&self, now: Instant) -> Option<f32> {
-        self.0.back().filter(|(at, _)| now.saturating_duration_since(*at) < Duration::from_secs(3))
-            .map(|(_, v)| *v)
+        self.0.back().filter(|(at, ..)| now.saturating_duration_since(*at) < Duration::from_secs(3))
+            .map(|(_, v, _)| *v)
     }
 
     /// Work backwards from one shared render instant, leaving gaps transparent.
     pub(crate) fn window(&self, now: Instant, seconds: usize) -> Vec<f32> {
+        let (mut rx, tx) = self.directions(now, seconds);
+        for (a, b) in rx.iter_mut().zip(tx) {
+            if b >= 0.0 { *a += b; }
+        }
+        rx
+    }
+
+    pub(crate) fn directions(&self, now: Instant, seconds: usize) -> (Vec<f32>, Vec<f32>) {
         let n = seconds.clamp(1, Self::SECONDS);
         let mut slots = vec![-1.0; n];
-        for &(at, value) in self.0.iter().rev() {
+        let mut uploads = slots.clone();
+        for &(at, value, tx) in self.0.iter().rev() {
             let age = now.saturating_duration_since(at).as_secs() as usize;
             if age >= n { break; }
             let slot = &mut slots[n - age - 1];
-            if *slot < 0.0 { *slot = value; }
+            if *slot < 0.0 { *slot = value; uploads[n - age - 1] = tx; }
         }
-        slots
+        (slots, uploads)
     }
 }
 

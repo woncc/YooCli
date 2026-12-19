@@ -2741,7 +2741,7 @@ async fn run_session(
     // pid/user/pcpu/pmem/args, each line clipped to 200 chars so a giant command
     // line can't bloat the stream. A host whose `ps` lacks `--sort`/`-o` simply
     // yields nothing (2>/dev/null), degrading to an empty process list.
-    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 1; done\n";
+    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"LOAD1=\" $1}' /proc/loadavg 2>/dev/null; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 1; done\n";
     // Detailed system information is intentionally one-shot and last priority.
     // It includes commands such as lspci/hostname that may be slow on some hosts
     // and must never delay either the terminal or the lightweight sidebar sample.
@@ -2766,7 +2766,7 @@ async fn run_session(
     // adds `rss` for the MB column, enough rows for name/PID/port search, and a
     // listening-socket table mapped to PIDs. `ss` is preferred, `netstat` is the
     // portable fallback on older hosts.
-    const PROC_CMD_LIGHT: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
+    const PROC_CMD_LIGHT: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
     const PROC_CMD_DETAIL: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu,-rss 2>/dev/null | head -n 161 | cut -c -200; echo __PORTS__; { ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null; } | head -n 400; echo __PSTICK__; sleep 2; done\n";
     // GPU sampling is its own channel: `nvidia-smi` can block for seconds while
     // the driver initialises, and that must never delay CPU/memory/network
@@ -3674,6 +3674,7 @@ fn parse_monitor_block(
     let mut cpu_total = 0u64;
     let mut cpu_idle = 0u64;
     let mut have_cpu = false;
+    let mut load_one = None;
     let mut mem_total = 0u64;
     let mut mem_avail = 0u64;
     let mut mem_buffers = 0u64;
@@ -3712,6 +3713,10 @@ fn parse_monitor_block(
     const MAX_MON_ENTRIES: usize = 64;
 
     for line in block.lines() {
+        if let Some(v) = line.strip_prefix("LOAD1=") {
+            load_one = v.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+            continue;
+        }
         if line == "__DF__" {
             section = Section::Df;
             continue;
@@ -3860,6 +3865,7 @@ fn parse_monitor_block(
 
     Some(SessionEvent::ResourceStats {
         sampled_at: now,
+        load_one,
         cpu_percent,
         mem_used_kib: mem_total.saturating_sub(mem_avail),
         mem_total_kib: mem_total,
@@ -4044,9 +4050,9 @@ fn parse_ps_line(line: &str) -> Option<ProcInfo> {
     let mem: f32 = it.next()?.parse().ok()?;
     let token = it.next()?;
     let (rss_kib, command) = match token.parse::<u64>() {
-        Ok(rss) => (rss, it.collect::<Vec<_>>().join(" ")),
+        Ok(rss) => (Some(rss), it.collect::<Vec<_>>().join(" ")),
         Err(_) => (
-            0,
+            None,
             std::iter::once(token)
                 .chain(it)
                 .collect::<Vec<_>>()
@@ -4061,7 +4067,7 @@ fn parse_ps_line(line: &str) -> Option<ProcInfo> {
         user,
         cpu,
         mem,
-        mem_mb: rss_kib as f32 / 1024.0,
+        rss_kib,
         command,
         ports: Vec::new(),
     })
@@ -5901,6 +5907,18 @@ mod monitor_hardening_tests {
     }
 
     #[test]
+    fn one_minute_load_is_optional_and_independent_of_cpu_usage() {
+        for (text, expected) in [("1.25", Some(1.25)), ("0", Some(0.0)), ("NaN", None), ("-", None)] {
+            let block = format!("cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\nLOAD1={text}\n__DF__\n");
+            let event = parse_monitor_block(&block, &mut None, &mut HashMap::new(), &mut Instant::now()).unwrap();
+            match event {
+                super::SessionEvent::ResourceStats { load_one, .. } => assert_eq!(load_one, expected),
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn delayed_system_sample_carries_detailed_information() {
         let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\n__DF__\n__SYS__\nOS=Debian GNU/Linux 12\nKERNEL=Linux\n";
         let mut prev = None;
@@ -5933,7 +5951,7 @@ mod monitor_hardening_tests {
         assert_eq!(procs[0].pid, 42);
         assert_eq!(procs[0].user, "root");
         assert_eq!(procs[0].command, "java -jar demo.jar");
-        assert_eq!(procs[0].mem_mb, 200.0);
+        assert_eq!(procs[0].rss_kib, Some(204800));
         assert_eq!(procs[0].ports, vec![3306]);
     }
 
@@ -5942,7 +5960,7 @@ mod monitor_hardening_tests {
         // Older samples omit the rss column; the command must still be parsed.
         let (_, procs) = parse_process_block("__PS__\n7 root 0.1 0.2 sleep 30\n");
         assert_eq!(procs[0].command, "sleep 30");
-        assert_eq!(procs[0].mem_mb, 0.0);
+        assert_eq!(procs[0].rss_kib, None);
 
         // netstat puts the PID in the trailing pid/program field.
         let (_, procs) = parse_process_block(

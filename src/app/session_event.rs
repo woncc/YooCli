@@ -176,6 +176,7 @@ pub(super) fn apply_session_event_to_window(
         }
         SessionEvent::ResourceStats {
             sampled_at,
+            load_one,
             cpu_percent,
             mem_used_kib,
             mem_total_kib,
@@ -194,6 +195,7 @@ pub(super) fn apply_session_event_to_window(
                 if let Some(sys) = sys {
                     st.sys = sys;
                 } else {
+                    st.load_one = load_one;
                     st.cpu = cpu_percent;
                     st.mem_used_kib = mem_used_kib;
                     st.mem_total_kib = mem_total_kib;
@@ -203,7 +205,7 @@ pub(super) fn apply_session_event_to_window(
                     st.disks = disks;
                     if !st.net.is_empty() {
                         let (_, rx, tx) = selected_iface(st);
-                        st.net_hist.push(sampled_at, rx.saturating_add(tx) as f32);
+                        st.net_hist.push_pair(sampled_at, rx as f32, tx as f32);
                     }
                     tracing::debug!(target: "hicli_monitor", tab_id, speed = st.net_hist.len(),
                         rtt = st.rtt_hist.len(), oldest_ms = st.net_hist.age_ms(), "sample");

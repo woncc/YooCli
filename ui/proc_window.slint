@@ -19,7 +19,7 @@ export struct ProcRow {
     user: string,
     cpu: string,       // "12.3" (percent, one decimal)
     mem: string,       // "4.5" (percent)
-    mem-mb: string,    // "128.4" (resident MiB, one decimal)
+    mem-mb: string,    // resident size including unit
     command: string,   // truncated args
     cpu-frac: float,   // 0.0..1.0, drives the row load bar
     own-process: bool, // may terminate without root authentication
@@ -70,7 +70,35 @@ component ProcDangerButton inherits Rectangle {
     }
 }
 
+component SortHeader inherits Rectangle {
+    in property <string> label;
+    in property <int> column;
+    in property <int> sort;
+    callback choose(int);
+    height: 24px;
+    border-radius: 3px;
+    background: hit.has-hover ? Theme.bg-hover : transparent;
+    Text {
+        text: root.label + (root.sort == root.column ? " ↑" : root.sort == -root.column ? " ↓" : "");
+        font-size: Theme.fs-xs;
+        color: Math.abs(root.sort) == root.column ? Theme.accent : Theme.text-secondary;
+        horizontal-alignment: root.column >= 3 && root.column <= 5 ? right : left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.choose(root.sort == root.column ? -root.column : root.column); }
+    }
+}
+
 export component ProcWindow inherits Window {
+    property <int> sort-key: -3;
+    callback sort-changed(int);
+    function sort-by(key: int) {
+        root.sort-key = key;
+        root.sort-changed(key);
+    }
     title: "meatshell — " + @tr("Processes");
     icon: @image-url("../assets/icon.png");
     // Follows the main window's pin so it is not hidden behind it (#450).
@@ -355,18 +383,13 @@ export component ProcWindow inherits Window {
                 padding-left: 6px;
                 padding-right: 6px;
                 spacing: 6px;
-                Text { text: "PID"; width: 56px; color: Theme.text-muted; font-size: Theme.fs-xs; }
-                Text { text: @tr("User"); width: 84px; color: Theme.text-muted; font-size: Theme.fs-xs; }
-                Text { text: "CPU%"; width: 52px; color: Theme.text-muted; font-size: Theme.fs-xs;
-                       horizontal-alignment: right; }
-                Text { text: "MEM%"; width: 52px; color: Theme.text-muted; font-size: Theme.fs-xs;
-                       horizontal-alignment: right; }
-                Text { text: @tr("MEM (MB)"); width: 66px; color: Theme.text-muted; font-size: Theme.fs-xs;
-                       horizontal-alignment: right; }
-                // Slightly wider gap between the numeric memory column and the
-                // free-form command column.
+                SortHeader { label: "PID"; column: 1; width: 56px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: @tr("User"); column: 2; width: 84px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "CPU%"; column: 3; width: 52px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "MEM%"; column: 4; width: 52px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: "RSS"; column: 5; width: 82px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 Rectangle { width: 6px; background: transparent; }
-                Text { text: @tr("Command"); horizontal-stretch: 1; color: Theme.text-muted; font-size: Theme.fs-xs; }
+                SortHeader { label: @tr("Command"); column: 6; horizontal-stretch: 1; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
             }
 
             if root.action-status != "" : Text {
@@ -447,7 +470,7 @@ export component ProcWindow inherits Window {
                             Text { text: p.mem; width: 52px; color: Theme.text-secondary;
                                    font-size: Theme.fs-xs; vertical-alignment: center;
                                    horizontal-alignment: right; }
-                            Text { text: p.mem-mb; width: 66px; color: Theme.text-secondary;
+                            Text { text: p.mem-mb; width: 82px; color: Theme.text-secondary;
                                    font-size: Theme.fs-xs; vertical-alignment: center;
                                    horizontal-alignment: right; }
                             Rectangle { width: 6px; background: transparent; }

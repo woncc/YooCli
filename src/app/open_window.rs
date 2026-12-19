@@ -827,7 +827,7 @@ pub(super) fn open_window(
             };
             // Append the raw local throughput to the bottom-graph ring buffer
             // (normalisation happens at display time so the graph auto-scales).
-            tick_net.lock().unwrap().push(std::time::Instant::now(), snap.net_bytes_per_sec as f32);
+            tick_net.lock().unwrap().push_pair(std::time::Instant::now(), snap.net_rx_per_sec as f32, snap.net_tx_per_sec as f32);
             tracing::debug!(target: "hicli_monitor", focused = tick_activity.get() == WinActivity::Active,
                 points = tick_net.lock().unwrap().len(), disks = snap.disks.len(), "local");
             // Stash the local sample; the sidebar shows it on the welcome tab

@@ -53,7 +53,7 @@ pub(super) fn refresh_process_model(win: &AppWindow, statuses: &TabStatuses) {
         .unwrap()
         .get(&active)
         .filter(|status| status.state == 1)
-        .map(|status| proc_rows(&status.procs, &status.user, &active, &query))
+        .map(|status| sorted_proc_rows(&status.procs, &status.user, &active, &query, win.get_proc_sort()))
         .unwrap_or_default();
     if let Some(model) = win
         .get_proc_list()
@@ -95,11 +95,12 @@ pub(super) fn refresh_sidebar(
     let minutes = chart_minutes(win.get_sidebar_width());
     win.set_chart_minutes(minutes as i32);
     let seconds = minutes * 60;
+    let width = win.get_sidebar_width();
     let local_series = local_net_hist.lock().unwrap().window(now, seconds);
-
 
     // The session panel belongs to RDP tabs only; every other branch below
     // fills the ordinary resource panel, so these start cleared.
+    win.set_load_one("".into());
     win.set_remote_session(false);
     win.set_session_resolution("".into());
     win.set_session_fps("".into());
@@ -108,12 +109,18 @@ pub(super) fn refresh_sidebar(
     // --- Bottom network graph: always the local machine --------------------
     win.set_net_bot_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
     win.set_net_bot_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
-    win.set_net_bot_history(normalized_model(&local_series));
+    let (rx, tx) = local_net_hist.lock().unwrap().directions(now, seconds);
+    let (down, up, axis) = chart_data(&rx, &tx, width, false);
+    win.set_net_bot_history(down.clone());
+    win.set_net_bot_upload(up.clone());
+    win.set_net_bot_axis(axis.clone());
 
     let set_top_local = |win: &AppWindow| {
         win.set_net_top_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
         win.set_net_top_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
-        win.set_net_top_history(normalized_model(&local_series));
+        win.set_net_top_history(down.clone());
+        win.set_net_top_upload(up.clone());
+        win.set_net_top_axis(axis.clone());
         win.set_net_top_path(super::resource_ui::trace_path(&local_series).into());
         win.set_net_show_selector(false);
         win.set_net_selected("".into());
@@ -161,7 +168,7 @@ pub(super) fn refresh_sidebar(
             .downcast_ref::<VecModel<ProcRow>>()
         {
             let query = win.get_proc_search().to_string();
-            vm.set_vec(proc_rows(procs, current_user, tab_id, &query));
+            vm.set_vec(sorted_proc_rows(procs, current_user, tab_id, &query, win.get_proc_sort()));
         }
     };
     let set_system_models = |win: &AppWindow,
@@ -365,7 +372,11 @@ pub(super) fn refresh_sidebar(
             win.set_net_top_up(format_bytes_per_sec(tx).into());
             win.set_net_top_down(format_bytes_per_sec(rx).into());
             let rates = st.net_hist.window(now, seconds);
-            win.set_net_top_history(normalized_model(&rates));
+            let (downloads, uploads) = st.net_hist.directions(now, seconds);
+            let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
+            win.set_net_top_history(down);
+            win.set_net_top_upload(up);
+            win.set_net_top_axis(axis);
             win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_top_label(t("会话带宽", "Session traffic").into());
             win.set_net_show_selector(false);
@@ -383,6 +394,9 @@ pub(super) fn refresh_sidebar(
             win.set_conn_host(conn_ip(&st.host).into());
             win.set_resource_title(t("服务器资源", "Server resources").into());
             win.set_cpu_percent(st.cpu);
+            if let Some(load) = st.load_one {
+                win.set_load_one(format!("{} {load:.2}", t("负载1m", "Load 1m")).into());
+            }
             win.set_mem_percent(pct(st.mem_used_kib, st.mem_total_kib));
             win.set_swap_percent(pct(st.swap_used_kib, st.swap_total_kib));
             win.set_mem_detail(format_mem(st.mem_used_kib / 1024, st.mem_total_kib / 1024).into());
@@ -406,13 +420,19 @@ pub(super) fn refresh_sidebar(
                     |ms| format!("SSH RTT  {ms:.1} ms"),
                 );
                 win.set_ssh_rtt(latency.into());
-                win.set_rtt_history(normalized_model(&st.rtt_hist.window(now, seconds)));
+                let (bars, _, axis) = chart_data(&st.rtt_hist.window(now, seconds), &[], width, true);
+                win.set_rtt_history(bars);
+                win.set_rtt_axis(axis);
             }
             let (name, rx, tx) = selected_iface(&st);
             win.set_net_top_up(format_bytes_per_sec(tx).into());
             win.set_net_top_down(format_bytes_per_sec(rx).into());
             let rates = st.net_hist.window(now, seconds);
-            win.set_net_top_history(normalized_model(&rates));
+            let (downloads, uploads) = st.net_hist.directions(now, seconds);
+            let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
+            win.set_net_top_history(down);
+            win.set_net_top_upload(up);
+            win.set_net_top_axis(axis);
             win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_show_selector(!st.net.is_empty());
             win.set_net_selected(name.into());
@@ -515,6 +535,17 @@ pub(super) fn wire_sidebar_refresh_and_theme(
             if let Some(w) = weak.upgrade() {
                 sync_process_detail(&w, &handles, &detailed);
                 refresh_sidebar(&w, &statuses, &local, &net);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let statuses = tab_statuses.clone();
+        proc_win.on_sort_changed(move |sort| {
+            if let Some(main) = weak.upgrade() {
+                main.set_proc_sort(sort);
+                refresh_process_model(&main, &statuses);
             }
         });
     }
