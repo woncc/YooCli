@@ -5,27 +5,18 @@ use super::*;
 /// Raw winit event hook: file drop, wheel, focus/activity, close and window-size tracking.
 pub(super) fn install_window_event_hook(
     ctx: &WinCtx,
-    dock_stacks: &Rc<RefCell<DockStacks>>,
     activity: &Rc<Cell<WinActivity>>,
-    exit_confirmed: &Rc<Cell<bool>>,
     mut placement: Option<crate::config::WindowPlacement>,
 ) {
     let WinCtx {
-        core,
         store,
-        registry,
-        handles,
         sftp_handles,
         bufs,
         window,
-        proc_win,
-        sys_win,
-        editor_win,
         pending_window_size_restore,
         window_size_tracking_ready,
         ..
     } = ctx;
-    let window_id = ctx.window_id;
     // but only when the file is dropped over the file-list area.
     {
         use i_slint_backend_winit::winit::event::{
@@ -35,20 +26,11 @@ pub(super) fn install_window_event_hook(
         let weak = window.as_weak();
         let sh = sftp_handles.clone();
         let wheel_bufs = bufs.clone();
-        let close_handles = handles.clone();
-        let close_sftp_handles = sftp_handles.clone();
-        let ev_proc_weak = proc_win.as_weak();
-        let ev_sys_weak = sys_win.as_weak();
-        let ev_editor_weak = editor_win.as_weak();
         let ev_store = store.clone();
         // Cmd+Q can terminate Cocoa before CloseRequested reaches winit.
         #[cfg(target_os = "macos")]
         let placement_timer = slint::Timer::default();
         let ev_activity = activity.clone();
-        let ev_exit_confirmed = exit_confirmed.clone();
-        let ev_registry = registry.clone();
-        let ev_core = core.clone();
-        let ev_ds = dock_stacks.clone();
         let ev_window_size_tracking_ready = window_size_tracking_ready.clone();
         let ev_pending_window_size_restore = pending_window_size_restore.clone();
         let mut last_cursor_logical: Option<(f32, f32)> = None;
@@ -274,6 +256,10 @@ pub(super) fn install_window_event_hook(
                         }
                     }
                     WEvent::Focused(f) => {
+                        #[cfg(target_os = "macos")]
+                        if *f {
+                            slint::Timer::single_shot(std::time::Duration::ZERO, tray::bind_menu);
+                        }
                         focused = *f;
                         apply_activity(focused, minimized, occluded);
                         if !*f {
@@ -447,53 +433,10 @@ pub(super) fn install_window_event_hook(
                         }
                     }
                     WEvent::CloseRequested => {
-                        // Native close requests can come from the OS shutdown
-                        // manager. On desktop platforms with our custom X,
-                        // only that explicit button hides to the tray.
-                        if cfg!(target_os = "macos") && tray::available() {
-                            if let Some(win) = weak.upgrade() {
-                                save_layout(&win, &ev_store, &ev_ds);
-                                tray::hide_window(&ev_core, window_id, &win);
-                            }
-                            return EventResult::PreventDefault;
-                        }
-                        // Confirm before closing if there are open session tabs (#88),
-                        // so a stray double-click on the title-bar icon / X / Alt+F4
-                        // doesn't silently drop live sessions. Installer/Restart
-                        // Manager may send repeated requests, so never intercept
-                        // again after the user has confirmed shutdown (#267).
-                        if should_block_close(
-                            ev_exit_confirmed.get(),
-                            !close_handles.borrow().is_empty(),
-                        ) {
-                            if let Some(win) = weak.upgrade() {
-                                win.set_confirm_close_open(true);
-                            }
-                            return EventResult::PreventDefault;
-                        }
-                        ev_exit_confirmed.set(true);
-                        // No sessions → the window is about to close; persist layout.
                         if let Some(win) = weak.upgrade() {
-                            save_layout(&win, &ev_store, &ev_ds);
-                            clear_zen_on_close(&win, &ev_store);
+                            win.invoke_win_close();
                         }
-                        // The event is not prevented, so Slint will destroy this
-                        // window. Mirror the confirmed custom-close path: tear down
-                        // this window's workers and unregister it, quitting the
-                        // shared event loop if it was the last one — otherwise a
-                        // stale registry entry blocks the quit of a later window.
-                        teardown_window(
-                            window_id,
-                            &close_handles,
-                            &close_sftp_handles,
-                            &ev_proc_weak,
-                            &ev_sys_weak,
-                            &ev_editor_weak,
-                        );
-                        if ev_registry.unregister(window_id) {
-                            let _ = slint::quit_event_loop();
-                        }
-                        forget_window_state(&ev_core, window_id);
+                        return EventResult::PreventDefault;
                     }
                     _ => {}
                 }

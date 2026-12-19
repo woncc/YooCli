@@ -51,20 +51,8 @@ fn default_mcp_preview_enabled() -> bool {
     true
 }
 
-/// Ships with the "幻想 3048" sci-fi wallpaper on by default (a dark theme). New
-/// installs and users upgrading from before the wallpaper feature get it; once
-/// the user picks anything (including "无"/none, stored as ""), their choice is
-/// saved and sticks.
-fn default_wallpaper() -> String {
-    // Serde default for the `wallpaper` field: kept at the old "幻想 3048" so an
-    // *existing* config that predates the field stays on tech — `migrate_defaults`
-    // then advances default-following users through the migration chain. Brand-new
-    // installs get the current default straight from `fresh_config`.
-    "builtin:tech".to_string()
-}
-
 /// Bump when `migrate_defaults` gains a new one-time default-layout change.
-pub const DEFAULTS_REV: u32 = 4;
+pub const DEFAULTS_REV: u32 = 5;
 
 pub(crate) const PREVIOUS_DEFAULT_WALLPAPER_TRANSPARENCY: f32 = 0.38;
 pub(crate) const PREVIOUS_DEFAULT_WALLPAPER_OVERLAY: f32 =
@@ -197,8 +185,8 @@ pub struct ConfigFile {
     pub ui_scale: u32,
     /// Immersive wallpaper id: "" = none, "builtin:light" / "builtin:dark" /
     /// "builtin:tech", or a filesystem path to a custom image. Drives the
-    /// wallpaper + tinted theme. Defaults to the "幻想 3048" built-in.
-    #[serde(default = "default_wallpaper")]
+    /// wallpaper + tinted theme. Defaults to no wallpaper.
+    #[serde(default)]
     pub wallpaper: String,
     /// Explicit session groups/folders (#41), including empty ones so a folder
     /// can exist before any session is moved into it. "default" is implicit and
@@ -437,6 +425,16 @@ pub struct ConfigFile {
     /// and divided by 1px lines. Default false keeps the card layout.
     #[serde(default)]
     pub flat_panels: bool,
+    #[serde(default)]
+    pub close_to_tray: bool,
+    #[serde(default)]
+    pub confirm_active_exit: bool,
+    /// 0 = original spacing, 1 = medium, 2 = compact.
+    #[serde(default)]
+    pub panel_density: u8,
+    /// Extra logical pixels above the original 1px stroke.
+    #[serde(default)]
+    pub panel_border_extra: u8,
     /// Colour theme preset id (Settings › Wallpaper & theme). Empty = default.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub color_theme: String,

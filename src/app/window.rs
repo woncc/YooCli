@@ -527,6 +527,10 @@ pub(super) fn wire_window_controls(
         let close_exit_confirmed = exit_confirmed.clone();
         let close_registry = registry.clone();
         let close_core = core.clone();
+        // finish_quit invokes confirm_close_yes on every window, including
+        // this one. Use a separate callback so Slint never re-enters it.
+        let quit_core = core.clone();
+        window.on_confirm_quit_all(move || tray::finish_quit(&quit_core));
         window.on_confirm_close_yes(move || {
             // Guard against a double click and against another close request
             // arriving from Windows Installer while shutdown is in progress.
@@ -603,47 +607,25 @@ pub(super) fn wire_window_controls(
     }
     {
         let weak = window.as_weak();
-        let close_handles = handles.clone();
-        let close_sftp_handles = sftp_handles.clone();
-        let wc_proc_weak = proc_win.as_weak();
-        let wc_sys_weak = sys_win.as_weak();
-        let wc_editor_weak = editor_win.as_weak();
         let wc_store = store.clone();
         let wc_ds = dock_stacks.clone();
         let wc_exit_confirmed = exit_confirmed.clone();
-        let wc_registry = registry.clone();
         let wc_core = core.clone();
         window.on_win_close(move || {
-            if let Some(w) = weak.upgrade() {
-                if tray::available() {
+            let Some(w) = weak.upgrade() else { return };
+            if wc_exit_confirmed.get() || w.get_confirm_close_open() { return; }
+            let action = {
+                let prefs = wc_store.borrow();
+                close_action(prefs.close_to_tray() && tray::available(),
+                    prefs.confirm_active_exit(), tray::active(&w), wc_exit_confirmed.get())
+            };
+            match action {
+                CloseAction::Hide => {
                     save_layout(&w, &wc_store, &wc_ds);
                     tray::hide_window(&wc_core, window_id, &w);
-                    return;
                 }
-                // Mirror the native-X behaviour: confirm if sessions are open.
-                if !should_block_close(wc_exit_confirmed.get(), !close_handles.borrow().is_empty())
-                {
-                    wc_exit_confirmed.set(true);
-                    save_layout(&w, &wc_store, &wc_ds);
-                    clear_zen_on_close(&w, &wc_store);
-                    // Tear down this window's workers and hide its monitor
-                    // windows; quit only if it was the last one.
-                    teardown_window(
-                        window_id,
-                        &close_handles,
-                        &close_sftp_handles,
-                        &wc_proc_weak,
-                        &wc_sys_weak,
-                        &wc_editor_weak,
-                    );
-                    let _ = w.hide();
-                    if wc_registry.unregister(window_id) {
-                        let _ = slint::quit_event_loop();
-                    }
-                    forget_window_state(&wc_core, window_id);
-                } else {
-                    w.set_confirm_close_open(true);
-                }
+                CloseAction::Confirm => w.set_confirm_close_open(true),
+                CloseAction::Close => w.invoke_confirm_close_yes(),
             }
         });
     }

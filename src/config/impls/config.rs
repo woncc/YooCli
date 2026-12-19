@@ -421,12 +421,11 @@ fn normalize_hex_color(value: &str) -> Option<String> {
 const AGENT_DIRECTORY_HISTORY: usize = 8;
 
 /// A brand-new config (no file yet, or the old one was corrupt). Seeds the
-/// new-user default layout (#new-user-defaults): ms wallpaper, welcome page as
+/// new-user default layout (#new-user-defaults): no wallpaper, welcome page as
 /// a left sidebar, resource panel docked right, 60% wallpaper transparency, and
 /// marks the migration done so it isn't re-applied.
 fn fresh_config() -> ConfigFile {
     ConfigFile {
-        wallpaper: "builtin:ms".to_string(),
         welcome_as_sidebar: true,
         sidebar_dock: "right".to_string(),
         wallpaper_overlay: DEFAULT_WALLPAPER_OVERLAY,
@@ -443,13 +442,7 @@ fn migrate_defaults(cfg: &mut ConfigFile) -> bool {
     if cfg.defaults_rev >= DEFAULTS_REV {
         return false;
     }
-    // rev 1: miku / welcome-as-sidebar / right-docked resources / wallpaper overlay.
     if cfg.defaults_rev < 1 {
-        // Old default wallpaper → miku. A custom path, "none" (""), or any other
-        // built-in means the user chose it, so leave it.
-        if cfg.wallpaper == "builtin:tech" {
-            cfg.wallpaper = "builtin:miku".to_string();
-        }
         // Overlay still unset -> current default.
         if cfg.wallpaper_overlay <= 0.0 {
             cfg.wallpaper_overlay = DEFAULT_WALLPAPER_OVERLAY;
@@ -487,6 +480,10 @@ fn migrate_defaults(cfg: &mut ConfigFile) -> bool {
             .map(|v| v.clamp(0.0, 1.0))
             .unwrap_or(DEFAULT_WALLPAPER_OVERLAY);
         cfg.wallpaper_gap_dim = None;
+    }
+    // Retire the two bundled illustrations without touching custom paths.
+    if matches!(cfg.wallpaper.as_str(), "builtin:ms" | "builtin:miku") {
+        cfg.wallpaper.clear();
     }
     cfg.defaults_rev = DEFAULTS_REV;
     true
@@ -2175,6 +2172,20 @@ impl ConfigStore {
     }
     /// Panel layout: false = rounded floating cards with gaps (default),
     /// true = square flush panels divided by 1px lines.
+    pub fn close_to_tray(&self) -> bool { self.cache.close_to_tray }
+    pub fn confirm_active_exit(&self) -> bool { self.cache.confirm_active_exit }
+    pub fn set_exit_options(&mut self, tray: bool, confirm: bool) {
+        self.cache.close_to_tray = tray;
+        self.cache.confirm_active_exit = confirm;
+    }
+
+    pub fn panel_density(&self) -> i32 { self.cache.panel_density.min(2).into() }
+    pub fn panel_border(&self) -> i32 { i32::from(self.cache.panel_border_extra.min(2)) + 1 }
+    pub fn set_panel_geometry(&mut self, density: i32, border: i32) {
+        self.cache.panel_density = density.clamp(0, 2) as u8;
+        self.cache.panel_border_extra = (border.clamp(1, 3) - 1) as u8;
+    }
+
     pub fn flat_panels(&self) -> bool {
         self.cache.flat_panels
     }
@@ -3887,14 +3898,29 @@ mod tests {
     }
 
     #[test]
-    fn wallpaper_defaults_to_ms_but_keeps_explicit_choice() {
+    fn exit_options_and_panel_geometry_round_trip() {
+        let mut store = temp_store();
+        assert!(!store.close_to_tray() && !store.confirm_active_exit());
+        assert_eq!((store.panel_density(), store.panel_border()), (0, 1));
+        for (tray, confirm) in [(true, false), (false, true), (true, true), (false, false)] {
+            store.set_exit_options(tray, confirm);
+            store.set_panel_geometry(2, 3);
+            store.save().unwrap();
+            store.cache = reload(&store);
+            assert_eq!((store.close_to_tray(), store.confirm_active_exit()), (tray, confirm));
+            assert_eq!((store.panel_density(), store.panel_border()), (2, 3));
+        }
+    }
+
+    #[test]
+    fn wallpaper_defaults_to_none_and_migrates_only_retired_images() {
         // Fresh install (no file).
         let fresh = fresh_config();
-        assert_eq!(fresh.wallpaper, "builtin:ms");
+        assert!(fresh.wallpaper.is_empty());
         assert!((fresh.wallpaper_overlay - DEFAULT_WALLPAPER_OVERLAY).abs() < f32::EPSILON);
         // User upgrading from before the feature: JSON without the key.
         let cfg: ConfigFile = serde_json::from_str("{}").unwrap();
-        assert_eq!(cfg.wallpaper, "builtin:tech");
+        assert!(cfg.wallpaper.is_empty());
         // An explicit "无"/none (stored as "") is preserved, not re-defaulted.
         let cfg: ConfigFile = serde_json::from_str(r#"{"wallpaper":""}"#).unwrap();
         assert_eq!(cfg.wallpaper, "");
@@ -3902,13 +3928,17 @@ mod tests {
         let cfg: ConfigFile = serde_json::from_str(r#"{"wallpaper":"builtin:light"}"#).unwrap();
         assert_eq!(cfg.wallpaper, "builtin:light");
 
-        let mut cfg = ConfigFile {
-            wallpaper: "builtin:miku".to_string(),
-            defaults_rev: DEFAULTS_REV,
-            ..ConfigFile::default()
-        };
-        assert!(!migrate_defaults(&mut cfg));
-        assert_eq!(cfg.wallpaper, "builtin:miku");
+        for id in ["builtin:miku", "builtin:ms", "builtin:tech", "/custom/ms.jpg", ""] {
+            let mut cfg = ConfigFile {
+                wallpaper: id.to_owned(),
+                defaults_rev: 4,
+                ..ConfigFile::default()
+            };
+            assert!(migrate_defaults(&mut cfg));
+            let expected = if matches!(id, "builtin:ms" | "builtin:miku") { "" } else { id };
+            assert_eq!(cfg.wallpaper, expected);
+            assert!(!migrate_defaults(&mut cfg));
+        }
     }
 
     #[test]

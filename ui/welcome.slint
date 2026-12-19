@@ -654,12 +654,12 @@ export component Welcome inherits Rectangle {
             vertical-stretch: 1;
             background: Theme.card-bg;
             border-radius: Theme.card-radius;
-            border-width: Theme.flat-panels ? 0px : 1px;
+            border-width: Theme.flat-panels ? 0px : Theme.panel-stroke;
             border-color: Theme.border-subtle;
 
             VerticalLayout {
-                padding: 16px;
-                spacing: 12px;
+                padding: Theme.panel-spacing + 6px;
+                spacing: Theme.panel-spacing + 2px;
 
                 Rectangle {
                     height: header-row.preferred-height;

@@ -1,12 +1,9 @@
 //! System tray: keeps sessions running while main windows are hidden.
 //!
-//! Disabled on macOS (#486). `tray-icon` uses muda 0.20 while Slint's winit
-//! backend uses muda 0.18 for the default app menu bar; both register an
-//! Objective-C class named `MudaMenuItem` with different layouts, and building
-//! the tray menu crashed at launch. Without a tray, `available()` stays false
-//! and closing a window behaves as before the tray existed. Re-enable once both
-//! sides share one muda version.
-
+//! On macOS use AppKit directly to avoid registering two incompatible
+//! MudaMenuItem classes in one process (#486).
+#[cfg(target_os = "macos")]
+mod mac;
 use super::*;
 #[cfg(not(target_os = "macos"))]
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
@@ -23,6 +20,8 @@ pub(super) fn available() -> bool {
 
 pub(super) fn clear() {
     AVAILABLE.with(|state| state.set(false));
+    #[cfg(target_os = "macos")]
+    mac::clear();
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -49,7 +48,7 @@ fn create() -> anyhow::Result<TrayController> {
     );
     let tray = TrayIconBuilder::new()
         .with_icon(icon)
-        .with_tooltip("MeatShell")
+        .with_tooltip("HiCli")
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;
@@ -61,7 +60,6 @@ fn create() -> anyhow::Result<TrayController> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
 fn restore_window(core: &Rc<AppCore>) {
     let windows: Vec<_> = core
         .window_states
@@ -87,8 +85,29 @@ fn restore_window(core: &Rc<AppCore>) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+pub(super) fn active(w: &AppWindow) -> bool {
+    w.get_tabs().iter().any(|tab| tab.connected && matches!(tab.kind.as_str(), "terminal" | "rdp"))
+}
+
 fn quit(core: &Rc<AppCore>) {
+    let confirm = core.store.borrow().confirm_active_exit();
+    if confirm {
+        let prompt = core.window_states.borrow().values()
+            .find(|s| close_action(false, confirm, active(&s.main_win), false) == CloseAction::Confirm)
+            .map(|s| s.main_win.clone());
+        if let Some(w) = prompt {
+            if w.show().is_ok() {
+                raise_to_front(&w);
+                w.set_quit_all(true);
+                w.set_confirm_close_open(true);
+            }
+            return;
+        }
+    }
+    finish_quit(core);
+}
+
+pub(super) fn finish_quit(core: &Rc<AppCore>) {
     let windows: Vec<_> = core
         .window_states
         .borrow()
@@ -99,6 +118,7 @@ fn quit(core: &Rc<AppCore>) {
         let _ = slint::quit_event_loop();
     }
     for window in windows {
+        window.set_quit_all(false);
         window.invoke_confirm_close_yes();
     }
 }
@@ -119,11 +139,8 @@ pub(super) fn hide_window(core: &Rc<AppCore>, window_id: u64, window: &AppWindow
     let _ = window.hide();
 }
 
-/// macOS has no tray (see the module docs); the returned timer never runs.
 #[cfg(target_os = "macos")]
-pub(super) fn install(_core: Rc<AppCore>) -> slint::Timer {
-    slint::Timer::default()
-}
+pub(super) use mac::{bind_menu, install};
 
 /// Poll on Slint's thread, where the Windows tray implementation and
 /// application windows are both owned. The first tick runs inside the event loop.

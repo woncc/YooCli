@@ -824,13 +824,13 @@ mod tests {
                 // Wallpaper as a backdrop with immersive colours off.
                 ui.set_immersive_colors(!wallpaper);
                 match wallpaper
-                    .then(|| crate::wallpaper::load("builtin:ms"))
+                    .then(|| crate::wallpaper::load("builtin:tech"))
                     .flatten()
                 {
                     Some(wp) => {
                         ui.set_wallpaper_img(wp.image);
                         ui.set_wallpaper_active(true);
-                        ui.set_current_wallpaper("builtin:ms".into());
+                        ui.set_current_wallpaper("builtin:tech".into());
                     }
                     None => {
                         ui.set_wallpaper_active(false);

@@ -1004,7 +1004,13 @@ export component InterfacePanel inherits Rectangle {
     // Panel layout style: false = rounded floating cards with gaps, true =
     // square flush panels divided by 1px lines.
     in property <bool> flat-panels;
+    in property <int> panel-density;
+    in property <int> panel-border;
+    callback set-panel-geometry(int, int);
     callback set-flat-panels(bool);
+    in property <bool> close-to-tray;
+    in property <bool> confirm-active-exit;
+    callback set-exit-options(bool, bool);
     // Active wallpaper id: "" / "builtin:light" / "builtin:dark" / a file path.
     in property <string> current-wallpaper;
     in property <string> custom-wallpaper-name;   // basename for the file row
@@ -1130,8 +1136,7 @@ export component InterfacePanel inherits Rectangle {
     property <bool> renderer-restart-required;
     property <bool> wp-is-custom:
         root.current-wallpaper != "" && root.current-wallpaper != "builtin:light"
-        && root.current-wallpaper != "builtin:dark" && root.current-wallpaper != "builtin:tech"
-        && root.current-wallpaper != "builtin:miku" && root.current-wallpaper != "builtin:ms";
+        && root.current-wallpaper != "builtin:dark" && root.current-wallpaper != "builtin:tech";
 
     callback set-term-font(string);
     callback set-term-font-size(int);
@@ -1676,6 +1681,22 @@ export component InterfacePanel inherits Rectangle {
                 alignment: start;
 
                 SectionHeader { text: root.lang-en ? "GENERAL" : "通用"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Close to tray" : "关闭到托盘";
+                    desc: root.lang-en ? "Hide the window and keep sessions running. Use the tray menu to reopen or quit." : "关闭窗口时保留连接。从托盘或菜单栏重新打开或退出。";
+                    Switch {
+                        on: root.close-to-tray;
+                        toggled(v) => { root.set-exit-options(v, root.confirm-active-exit); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Confirm before disconnecting" : "有活跃会话时退出确认";
+                    desc: root.lang-en ? "Ask before closing active sessions. Hiding a window never disconnects it." : "关闭窗口或退出会断开活跃连接时先询问。隐藏到托盘时不询问。";
+                    Switch {
+                        on: root.confirm-active-exit;
+                        toggled(v) => { root.set-exit-options(root.close-to-tray, v); }
+                    }
+                }
                 SettingRow {
                     label: root.lang-en ? "Language" : "语言";
                     desc: root.lang-en ? "Interface language" : "界面显示语言";
@@ -2257,36 +2278,6 @@ export component InterfacePanel inherits Rectangle {
                         Text { text: root.lang-en ? "Fantasy 3048" : "幻想3048"; font-size: 11px * Theme.panel-font;
                                color: Theme.text-secondary; horizontal-alignment: center; }
                     }
-                    VerticalLayout {
-                        spacing: 5px;
-                        WallpaperSwatch {
-                            width: 100px;
-                            selected: root.current-wallpaper == "builtin:ms";
-                            clicked => { root.set-wallpaper("builtin:ms"); }
-                            Image {
-                                width: 100%; height: 100%;
-                                source: @image-url("../assets/ms.jpg");
-                                image-fit: cover;
-                            }
-                        }
-                        Text { text: "MS"; font-size: 11px * Theme.panel-font;
-                               color: Theme.text-secondary; horizontal-alignment: center; }
-                    }
-                    VerticalLayout {
-                        spacing: 5px;
-                        WallpaperSwatch {
-                            width: 100px;
-                            selected: root.current-wallpaper == "builtin:miku";
-                            clicked => { root.set-wallpaper("builtin:miku"); }
-                            Image {
-                                width: 100%; height: 100%;
-                                source: @image-url("../assets/miku.jpg");
-                                image-fit: cover;
-                            }
-                        }
-                        Text { text: "Miku"; font-size: 11px * Theme.panel-font;
-                               color: Theme.text-secondary; horizontal-alignment: center; }
-                    }
                     }
                 }
 
@@ -2380,6 +2371,27 @@ export component InterfacePanel inherits Rectangle {
                 
                 Rectangle { height: 16px; }
                 SectionHeader { text: root.lang-en ? "PANELS" : "面板"; height: 22px; }
+                SettingRow {
+                    label: root.lang-en ? "Panel density" : "面板密度";
+                    desc: root.lang-en ? "Adjust card gaps and inner spacing. Flush layouts keep their edges joined." : "调整卡片间距和面板留白。扁平布局仍保持贴边。";
+                    ComboBox {
+                        width: 150px;
+                        model: root.lang-en ? ["Default · 10 px", "Medium · 7 px", "Compact · 4 px"]
+                                            : ["标准 · 10 px", "适中 · 7 px", "紧凑 · 4 px"];
+                        current-index: root.panel-density;
+                        selected(v) => { root.set-panel-geometry(self.current-index, root.panel-border); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Panel border width" : "面板边框粗细";
+                    desc: root.lang-en ? "Also applies to flat dividers. Drag targets stay the same size." : "同时调整扁平面板的分隔线，拖动区域大小不变。";
+                    ComboBox {
+                        width: 150px;
+                        model: ["1 px", "2 px", "3 px"];
+                        current-index: root.panel-border - 1;
+                        selected(v) => { root.set-panel-geometry(root.panel-density, self.current-index + 1); }
+                    }
+                }
                 SettingRow {
                     label: root.lang-en ? "Flat panels" : "扁平面板";
                     desc: root.lang-en

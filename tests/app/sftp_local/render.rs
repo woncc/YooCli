@@ -1252,7 +1252,7 @@ fn flat_panels_are_square_and_flush() {
         ui.set_dock_central_x(left_w);
         ui.set_dock_central_w(central_w);
         ui.set_dock_central_h(dock_h);
-        let [l, t, r, b] = super::super::panes::central_insets(&["left", "right"], true);
+        let [l, t, r, b] = super::super::panes::central_insets(&["left", "right"], ui.get_effective_panel_gap());
         ui.set_central_inset_left(l);
         ui.set_central_inset_top(t);
         ui.set_central_inset_right(r);
@@ -1299,7 +1299,7 @@ fn docked_panels_and_the_terminal_are_floating_cards() {
         ui.set_dock_central_x(left_w);
         ui.set_dock_central_w(central_w);
         ui.set_dock_central_h(dock_h);
-        let [l, t, r, b] = super::super::panes::central_insets(&["left", "right"], false);
+        let [l, t, r, b] = super::super::panes::central_insets(&["left", "right"], ui.get_effective_panel_gap());
         ui.set_central_inset_left(l);
         ui.set_central_inset_top(t);
         ui.set_central_inset_right(r);
@@ -1524,5 +1524,38 @@ fn local_latency_suppression_only_applies_to_windows_shells() {
                 }
             }
         }
+    }).join().unwrap();
+}
+
+#[test]
+fn panel_density_keeps_resize_hit_area_at_narrow_width() {
+    std::thread::spawn(|| {
+        let (width, height) = (840, 620);
+        let (ui, window) = build_ui(false, 300.0, 0.0, width, height, "bottom");
+        ui.set_welcome_as_sidebar(true);
+        ui.set_dock_panels(ModelRc::from(Rc::new(VecModel::from(vec![PanelGeomInfo {
+            kind: "welcome".into(), edge: "left".into(), x: 0.0, y: 0.0,
+            w: 240.0, h: 582.0,
+        }]))));
+        ui.set_dock_central_x(240.0);
+        ui.set_dock_central_w(600.0);
+        ui.set_dock_central_h(582.0);
+        let moved = Rc::new(std::cell::Cell::new(0.0));
+        let result = moved.clone();
+        ui.on_panel_extent_drag(move |_, extent| result.set(extent));
+        for (density, stroke, scale, gap) in [(0, 1, 1.0, 10.0), (1, 2, 0.9, 7.0), (2, 3, 1.2, 4.0)] {
+            ui.set_ui_scale(scale);
+            ui.set_panel_density(density);
+            ui.set_panel_border(stroke);
+            assert_eq!(ui.get_effective_panel_gap(), gap);
+            let _ = render_frame(&window, width, height);
+            moved.set(0.0);
+            press(&window, 238.0, 230.0);
+            move_to(&window, 268.0, 230.0);
+            release(&window, 268.0, 230.0);
+            assert!((moved.get() - 268.0).abs() < 1.0, "density {density}: {}", moved.get());
+        }
+        ui.set_flat_panels(true);
+        assert_eq!(ui.get_effective_panel_gap(), 0.0);
     }).join().unwrap();
 }

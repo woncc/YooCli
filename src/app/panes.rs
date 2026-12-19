@@ -538,26 +538,12 @@ pub(super) fn refresh_dock_inner(
     if let Some((edge, false)) = merge {
         edges.push(edge);
     }
-    // The three appearance skins are flush layouts (see Theme.card-gap), so the
-    // central card has to sit flush too — otherwise Rust and Slint disagree by
-    // 10px on every edge and the terminal hit-test drifts off the painted card.
-    let flat = w.get_flat_panels() || w.get_skin() != 0;
-    set_central_insets(&w, central_insets(&edges, flat));
+    // Use the same effective gap as Slint, including flat and styled skins.
+    set_central_insets(&w, central_insets(&edges, w.get_effective_panel_gap()));
 }
 
-/// Gap around every floating card: the docked panels draw their card this far
-/// inside their own rect, and the central tab/terminal card keeps the same
-/// distance from the window edges (#560).
-pub(super) const CARD_GAP: f32 = 10.0;
-
-/// Insets of the central card inside the central rect, `[left, top, right,
-/// bottom]`. Next to a docked panel the panel's own inset already makes the
-/// gap, so that side gets none; toward a window edge (or a flush collapsed
-/// tool strip) it gets `CARD_GAP`. `edges` are the docked panels' edges.
-/// `flat` (the Settings › Wallpaper & theme panel style) removes the gap
-/// entirely: the central card then sits flush and its hairline is the divider.
-pub(super) fn central_insets(edges: &[&str], flat: bool) -> [f32; 4] {
-    let gap = if flat { 0.0 } else { CARD_GAP };
+/// Only outside edges need an inset. Adjacent panels already provide the gap.
+pub(super) fn central_insets(edges: &[&str], gap: f32) -> [f32; 4] {
     let gap_for = |edge: &str| if edges.contains(&edge) { 0.0 } else { gap };
     [gap_for("left"), gap_for("top"), gap_for("right"), gap_for("bottom")]
 }
@@ -748,20 +734,21 @@ pub(super) fn wire_pane_sftp_and_font_zoom(
 
 #[cfg(test)]
 mod central_card_tests {
-    use super::{central_insets, CARD_GAP};
+    use super::central_insets;
+    const CARD_GAP: f32 = 10.0;
 
     #[test]
     fn the_central_card_is_flush_only_next_to_docked_panels() {
         // Nothing docked: 10px from every window edge.
-        assert_eq!(central_insets(&[], false), [CARD_GAP; 4]);
+        assert_eq!(central_insets(&[], CARD_GAP), [CARD_GAP; 4]);
         // Session list on the left, resources on the right (two panels on the
         // right are one edge): the panels' own insets make those gaps.
         assert_eq!(
-            central_insets(&["left", "right", "right"], false),
+            central_insets(&["left", "right", "right"], CARD_GAP),
             [0.0, CARD_GAP, 0.0, CARD_GAP]
         );
         assert_eq!(
-            central_insets(&["bottom"], false),
+            central_insets(&["bottom"], CARD_GAP),
             [CARD_GAP, CARD_GAP, CARD_GAP, 0.0]
         );
     }
@@ -770,9 +757,9 @@ mod central_card_tests {
     fn flat_panels_leave_no_gap_anywhere() {
         // Flat mode: the central card is flush with the window edges and the
         // docked panels; the 1px hairlines do the separating.
-        assert_eq!(central_insets(&[], true), [0.0; 4]);
-        assert_eq!(central_insets(&["left", "right"], true), [0.0; 4]);
-        assert_eq!(central_insets(&["top", "bottom"], true), [0.0; 4]);
+        assert_eq!(central_insets(&[], 0.0), [0.0; 4]);
+        assert_eq!(central_insets(&["left", "right"], 0.0), [0.0; 4]);
+        assert_eq!(central_insets(&["top", "bottom"], 0.0), [0.0; 4]);
     }
 }
 

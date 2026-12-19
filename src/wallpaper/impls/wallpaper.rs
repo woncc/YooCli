@@ -36,8 +36,6 @@ pub fn load(id: &str) -> Option<Wallpaper> {
         "builtin:light" => render_builtin(false),
         "builtin:dark" => render_builtin(true),
         "builtin:tech" => render_tech(),
-        "builtin:miku" => decode_miku()?,
-        "builtin:ms" => decode_ms()?,
         path => decode_custom(path)?,
     };
     let palette = derive_palette(&buf);
@@ -77,7 +75,7 @@ fn blur_small(buf: &SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba8Pix
 pub fn is_builtin(id: &str) -> bool {
     matches!(
         id,
-        "builtin:light" | "builtin:dark" | "builtin:tech" | "builtin:miku" | "builtin:ms"
+        "builtin:light" | "builtin:dark" | "builtin:tech"
     )
 }
 
@@ -233,21 +231,6 @@ fn hash2(x: u32, y: u32) -> f32 {
 
 fn decode_custom(path: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     Some(to_buffer(image::open(path).ok()?.to_rgba8()))
-}
-
-/// The bundled "Miku" wallpaper, embedded in the binary so it ships as a
-/// built-in (the procedural built-ins are drawn in code; this one is a real
-/// image). The asset is pre-compressed to 2560×1440 (#new-user-defaults).
-fn decode_miku() -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-    const BYTES: &[u8] = include_bytes!("../../../assets/miku.jpg");
-    Some(to_buffer(image::load_from_memory(BYTES).ok()?.to_rgba8()))
-}
-
-/// The bundled default wallpaper (#231), embedded so packaged builds do not
-/// depend on an external asset file at runtime.
-fn decode_ms() -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-    const BYTES: &[u8] = include_bytes!("../../../assets/ms.jpg");
-    Some(to_buffer(image::load_from_memory(BYTES).ok()?.to_rgba8()))
 }
 
 /// Downscale an oversized decoded image (preserving aspect; the UI covers it)

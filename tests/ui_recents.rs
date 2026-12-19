@@ -35,10 +35,8 @@ slint::slint! {
         changed wallpaper => { Theme.wallpaper-active = root.wallpaper; }
         background: Theme.window-base;
 
-        if root.wallpaper : Image {
-            width: parent.width; height: parent.height;
-            source: @image-url("../assets/ms.jpg");
-            image-fit: cover;
+        if root.wallpaper : Rectangle {
+            background: @linear-gradient(135deg, #97bacd, #e5bcc4);
         }
 
         // Welcome-sidebar layout: frosted session list on the left, the

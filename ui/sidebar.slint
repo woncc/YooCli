@@ -704,13 +704,13 @@ export component Sidebar inherits Rectangle {
         height: parent.height - Theme.card-gap * 2;
         background: Theme.card-bg;
         border-radius: Theme.card-radius;
-        border-width: Theme.flat-panels ? 0px : 1px;
+        border-width: Theme.flat-panels ? 0px : Theme.panel-stroke;
         border-color: Theme.border-subtle;
         clip: true;
 
         VerticalLayout {
-            padding: 10px;
-            spacing: 10px;
+            padding: Theme.panel-spacing;
+            spacing: Theme.panel-spacing;
             StatusBlock {
                 conn-state: root.conn-state;
                 connection-state: root.connection-state;
@@ -770,13 +770,13 @@ export component Sidebar inherits Rectangle {
         height: parent.height - Theme.card-gap * 2;
         background: Theme.card-bg;
         border-radius: Theme.card-radius;
-        border-width: Theme.flat-panels ? 0px : 1px;
+        border-width: Theme.flat-panels ? 0px : Theme.panel-stroke;
         border-color: Theme.border-subtle;
         clip: true;
 
         HorizontalLayout {
-            padding: 10px;
-            spacing: 10px;
+            padding: Theme.panel-spacing;
+            spacing: Theme.panel-spacing;
             // Status + server-resources share one container, stacked vertically:
             // the status sits as a compact two-row header *above* the CPU/Mem/Swap,
             // both left-aligned. `alignment: start` keeps them at the top instead of

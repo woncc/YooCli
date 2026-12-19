@@ -860,7 +860,14 @@ export component AppWindow inherits Window {
     // Panel layout style (Settings › Wallpaper & theme): rounded floating
     // cards separated by gaps, or square panels divided by 1px lines.
     in-out property <bool> flat-panels <=> Theme.flat-panels;
+    in-out property <int> panel-density <=> Theme.panel-density;
+    in-out property <int> panel-border <=> Theme.panel-border;
+    out property <length> effective-panel-gap: Theme.card-gap;
+    callback set-panel-geometry(int, int);
     callback set-flat-panels(bool);
+    in property <bool> close-to-tray;
+    in property <bool> confirm-active-exit;
+    callback set-exit-options(bool, bool);
     // Colour theme presets + the immersive-colours switch (Settings ›
     // Wallpaper & theme). Rust fills the palettes from the chosen preset.
     in-out property <ThemePalette> theme-palette-dark <=> Theme.palette-dark;
@@ -1083,7 +1090,17 @@ export component AppWindow inherits Window {
     // Confirm-before-close when there are live session tabs (#88): a stray
     // double-click on the title-bar icon / X shouldn't drop active sessions.
     in-out property <bool> confirm-close-open: false;
-    callback confirm-close-yes();                  // quit the app for real
+    in-out property <bool> quit-all;
+    function cancel-close() {
+        root.quit-all = false;
+        root.confirm-close-open = false;
+    }
+    callback confirm-close-yes();
+    callback confirm-quit-all();
+    function accept-close() {
+        if root.quit-all { root.confirm-quit-all(); }
+        else { root.confirm-close-yes(); }
+    }
     in-out property <bool> terminal-restore-cover: false;
     // Host-key confirmation (#109-5). Rust opens this when a server presents an
     // unknown / changed host key; the user's answer flows back via the callbacks
@@ -3273,7 +3290,7 @@ export component AppWindow inherits Window {
                 // keeps multi-edge corners from doubling the line.
                 if !root.hide-panels && !Theme.flat-panels : Rectangle {
                     border-radius: Theme.card-radius;
-                    border-width: 1px;
+                    border-width: Theme.panel-stroke;
                     border-color: Theme.skin-styled
                         ? Theme.skin-card-border : Theme.border-subtle;
                     // Styled skins get a 1px light along the top edge: the card
@@ -3566,16 +3583,16 @@ export component AppWindow inherits Window {
                         root.panel-dragging = false;
                     }
                 }
-                // Flat layout: one 1px line on the panel's central-facing edge.
+                // Flat layout: one line on the panel's central-facing edge.
                 // It replaces the rounded card's gap and, because panels on a
                 // later edge are drawn on top, also separates perpendicular
                 // neighbours (e.g. a top panel's full-width bottom line splits
                 // it from the left panel underneath its corner).
                 if Theme.flat-panels : Rectangle {
-                    x: gp.edge == "left" ? parent.width - 1px : 0px;
-                    y: gp.edge == "top" ? parent.height - 1px : 0px;
-                    width: gp.edge == "left" || gp.edge == "right" ? 1px : parent.width;
-                    height: gp.edge == "left" || gp.edge == "right" ? parent.height : 1px;
+                    x: gp.edge == "left" ? parent.width - Theme.panel-stroke : 0px;
+                    y: gp.edge == "top" ? parent.height - Theme.panel-stroke : 0px;
+                    width: gp.edge == "left" || gp.edge == "right" ? Theme.panel-stroke : parent.width;
+                    height: gp.edge == "left" || gp.edge == "right" ? parent.height : Theme.panel-stroke;
                     background: Theme.border-subtle;
                 }
                 // Drag the panel's in-edge (central-facing) edge to resize its
@@ -3671,10 +3688,10 @@ export component AppWindow inherits Window {
                         : (Theme.flat-panels ? Theme.card-bg : transparent));
                 animate background { duration: 100ms; }
                 if Theme.flat-panels : Rectangle {
-                    x: dd.vertical ? 0px : parent.width / 2;
+                    x: dd.vertical ? 0px : (parent.width - Theme.panel-stroke) / 2;
                     y: dd.vertical ? parent.height / 2 : 0px;
-                    width: dd.vertical ? parent.width : 1px;
-                    height: dd.vertical ? 1px : parent.height;
+                    width: dd.vertical ? parent.width : Theme.panel-stroke;
+                    height: dd.vertical ? Theme.panel-stroke : parent.height;
                     background: Theme.border-subtle;
                 }
                 dd-ta := TouchArea {
@@ -3742,7 +3759,7 @@ export component AppWindow inherits Window {
             // whatever starts the dock area (a top panel, or the tab strip).
             if Theme.flat-panels : Rectangle {
                 x: 0px; y: 0px;
-                width: parent.width; height: 1px;
+                width: parent.width; height: Theme.panel-stroke;
                 background: Theme.border-subtle;
             }
         }
@@ -5232,7 +5249,7 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.exit-confirm;
-        cancel-requested => { root.confirm-close-open = false; }
+        cancel-requested => { root.cancel-close(); }
         width: parent.width;
         height: parent.height;
         background: #00000088;
@@ -5240,7 +5257,7 @@ export component AppWindow inherits Window {
         // Keep the existing explicit Enter/Space confirmation opt-in (#140-3).
         confirm-on-enter: true;
         confirm-on-space: true;
-        confirm-requested => { root.confirm-close-yes(); }
+        confirm-requested => { root.accept-close(); }
 
         Rectangle {
             x: (parent.width - self.width) / 2;
@@ -5259,7 +5276,8 @@ export component AppWindow inherits Window {
                 padding: 18px;
                 spacing: 12px;
                 Text {
-                    text: root.lang-en ? "Close HiCli?" : "确定关闭 HiCli?";
+                    text: root.quit-all ? (root.lang-en ? "Quit HiCli and close all windows?" : "退出 HiCli 并关闭所有窗口？")
+                        : (root.lang-en ? "Close this window?" : "关闭此窗口？");
                     color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 700;
                 }
                 Text {
@@ -5274,11 +5292,11 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     GhostButton {
                         text: root.lang-en ? "Cancel" : "取消";
-                        clicked => { root.confirm-close-open = false; }
+                        clicked => { root.cancel-close(); }
                     }
                     PrimaryButton {
-                        text: root.lang-en ? "Close" : "关闭";
-                        clicked => { root.confirm-close-yes(); }
+                        text: root.quit-all ? (root.lang-en ? "Quit" : "退出") : (root.lang-en ? "Close" : "关闭");
+                        clicked => { root.accept-close(); }
                     }
                 }
             }
@@ -6541,6 +6559,12 @@ export component AppWindow inherits Window {
                     mcp-config-json: root.mcp-config-json;
                     copy-text(t) => { root.copy-text(t); }
                     wallpaper-overlay <=> root.wallpaper-overlay;
+                    close-to-tray: root.close-to-tray;
+                    confirm-active-exit: root.confirm-active-exit;
+                    set-exit-options(a,b) => { root.set-exit-options(a,b); }
+                    panel-density: root.panel-density;
+                    panel-border: root.panel-border;
+                    set-panel-geometry(d,b) => { root.set-panel-geometry(d,b); }
                     flat-panels: root.flat-panels;
                     set-flat-panels(v) => { root.set-flat-panels(v); }
                     opaque-popups <=> root.opaque-popups;

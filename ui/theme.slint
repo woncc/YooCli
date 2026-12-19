@@ -507,7 +507,11 @@ export global Theme {
     // terminal and telemetry share their edges and are divided by a 1px rule,
     // with no gap and no rounding inside the window. Only classic keeps the
     // floating-card geometry (and flat-panels still zeroes it on demand).
-    out property <length> card-gap: (root.flat-panels || root.skin-styled) ? 0px : 10px;
+    in-out property <int> panel-density: 0;
+    in-out property <int> panel-border: 1;
+    out property <length> panel-stroke: root.panel-border * 1px;
+    out property <length> panel-spacing: 10px - root.panel-density * 3px;
+    out property <length> card-gap: (root.flat-panels || root.skin-styled) ? 0px : root.panel-spacing;
     out property <length> card-radius: (root.flat-panels || root.skin-styled) ? 0px : root.radius-md;
 
     out property <length> gap-xs: 4px * root.ui-scale;

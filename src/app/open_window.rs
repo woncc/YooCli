@@ -856,7 +856,7 @@ pub(super) fn open_window(
         None
     };
     let restoring_position = placement.is_some();
-    install_window_event_hook(&ctx, &dock_stacks, &activity, &exit_confirmed, placement);
+    install_window_event_hook(&ctx, &activity, placement);
     wire_window_controls(&ctx, &dock_stacks, &exit_confirmed);
 
     // Position once shown (size is only known after the first frame). The

@@ -180,8 +180,23 @@ fn tab_title_len(title: &str) -> i32 {
         .min(i32::MAX as usize) as i32
 }
 
-fn should_block_close(exit_confirmed: bool, has_live_sessions: bool) -> bool {
-    !exit_confirmed && has_live_sessions
+#[derive(Debug, PartialEq, Eq)]
+enum CloseAction {
+    Hide,
+    Confirm,
+    Close,
+}
+
+fn close_action(hide: bool, confirm: bool, active: bool, confirmed: bool) -> CloseAction {
+    if confirmed {
+        CloseAction::Close
+    } else if hide {
+        CloseAction::Hide
+    } else if confirm && active {
+        CloseAction::Confirm
+    } else {
+        CloseAction::Close
+    }
 }
 
 /// Tear down one window's workers (SSH + SFTP) and hide its detachable
@@ -391,7 +406,8 @@ pub fn run(_intent: crate::app::launch::LaunchIntent) -> Result<()> {
 
     // Global loop: window.run() returns when *its* window closes, which is
     // wrong once several windows share the loop.
-    let loop_result = slint::run_event_loop();
+    // Closing the last visible window can leave live sessions in the tray.
+    let loop_result = slint::run_event_loop_until_quit();
     if let Err(e) = &loop_result {
         tracing::warn!("event loop exited with error ({e:#}); running bounded shutdown anyway");
     }

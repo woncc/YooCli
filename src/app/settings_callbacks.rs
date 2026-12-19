@@ -646,6 +646,10 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         window.set_welcome_collapsed(welcome_collapsed);
         window.set_sidebar_collapsed(sidebar_collapsed);
         window.set_wallpaper_overlay(s.wallpaper_overlay());
+        window.set_close_to_tray(s.close_to_tray());
+        window.set_confirm_active_exit(s.confirm_active_exit());
+        window.set_panel_density(s.panel_density());
+        window.set_panel_border(s.panel_border());
         window.set_flat_panels(s.flat_panels());
         window.set_opaque_popups(s.opaque_popups());
         window.set_update_check_enabled(s.update_check_enabled()); // #184
@@ -761,6 +765,45 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
                     super::resource_ui::sync_editor_theme(&w, &e);
                 }
             }
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_panel_geometry(move |density, border| {
+            {
+                let mut s = store.borrow_mut();
+                s.set_panel_geometry(density, border);
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist panel geometry: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_panel_density(density);
+                    w.set_panel_border(border);
+                    w.invoke_dock_layout_changed();
+                }
+            });
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_exit_options(move |tray, confirm| {
+            {
+                let mut s = store.borrow_mut();
+                s.set_exit_options(tray, confirm);
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist exit options: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_close_to_tray(tray);
+                    w.set_confirm_active_exit(confirm);
+                }
+            });
         });
     }
     {

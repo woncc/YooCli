@@ -658,3 +658,34 @@ fn saved_secret_reveal_flows_through_the_real_app_window() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn quit_confirmation_dispatches_once_and_cancel_resets_scope() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        let closes = Rc::new(Cell::new(0));
+        let count = closes.clone();
+        ui.on_confirm_close_yes(move || count.set(count.get() + 1));
+        let quits = Rc::new(Cell::new(0));
+        let count = quits.clone();
+        let weak = ui.as_weak();
+        ui.on_confirm_quit_all(move || {
+            count.set(count.get() + 1);
+            // The global handler must be able to close its own dialog's window.
+            weak.upgrade().unwrap().invoke_confirm_close_yes();
+        });
+        ui.set_quit_all(true);
+        ui.set_confirm_close_open(true);
+        settle(&window);
+        key(&window, Key::Escape);
+        settle(&window);
+        assert!(!ui.get_quit_all() && !ui.get_confirm_close_open());
+        assert_eq!((quits.get(), closes.get()), (0, 0));
+        ui.set_quit_all(true);
+        ui.set_confirm_close_open(true);
+        settle(&window);
+        key(&window, Key::Return);
+        settle(&window);
+        assert_eq!((quits.get(), closes.get()), (1, 1));
+    }).join().unwrap();
+}
