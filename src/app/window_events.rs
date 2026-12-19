@@ -193,7 +193,7 @@ pub(super) fn install_window_event_hook(
                         };
                         match hit {
                             Some(hit) => {
-                                if hit.is_alt {
+                                if hit.is_alt && !win.get_alt_history() {
                                     // PTY forwarding needs whole-notch steps:
                                     // bank fractional frames locally and send one
                                     // arrow burst per crossed notch.

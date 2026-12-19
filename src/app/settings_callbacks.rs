@@ -133,6 +133,84 @@ pub(super) fn wire_interface_toggles(
         window,
         ..
     } = ctx;
+    window.set_local_panel(store.borrow().local_panel());
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_local_panel(move |value| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.set_local_panel(value);
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_local_panel(value);
+                state.main_win.invoke_refresh_sidebar();
+            }
+        });
+    }
+    window.set_local_latency(store.borrow().local_latency());
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_local_latency(move |value| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.set_local_latency(value);
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_local_latency(value);
+                state.main_win.invoke_refresh_sidebar();
+            }
+        });
+    }
+    window.set_hide_shell_latency(store.borrow().hide_shell_latency());
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_hide_shell_latency(move |value| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.set_hide_shell_latency(value);
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_hide_shell_latency(value);
+                state.main_win.invoke_refresh_sidebar();
+            }
+        });
+    }
+    window.set_alt_history(store.borrow().alt_history());
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_alt_history(move |value| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.set_alt_history(value);
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                let buffers: Vec<_> = state.bufs.lock().unwrap().iter()
+                    .map(|(id, h)| (id.clone(), h.clone())).collect();
+                for (id, h) in buffers {
+                    let mut b = h.lock().unwrap();
+                    b.alt_history_enabled = value;
+                    if b.parser.screen().alternate_screen() {
+                        b.alt_lines.clear();
+                        b.prev.clear();
+                        b.view_offset = 0;
+                        b.scroll_accum = 0.0;
+                        drop(b);
+                        rebuild_tab_display(&state.main_win, &state.bufs, &id);
+                    }
+                }
+                state.main_win.set_alt_history(value);
+                state.main_win.invoke_refresh_sidebar();
+            }
+        });
+    }
     window.set_keep_ssh_history(store.borrow().keep_ssh_history());
     {
         let store = store.clone();

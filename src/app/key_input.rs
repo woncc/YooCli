@@ -648,7 +648,7 @@ pub(super) fn wire_key_input(
                     // user always sees what they're entering.
                     let cursor_row = b.parser.screen().cursor_position().0 as usize + b.view_offset;
                     let rows = b.parser.screen().dims().0 as usize;
-                    if cursor_row >= rows {
+                    if cursor_row >= rows || b.parser.screen().alternate_screen() {
                         b.view_offset = 0;
                     }
                     let screen = b.parser.screen();
@@ -1370,7 +1370,9 @@ pub(super) fn wire_key_input(
                 // `scroll_accum` so a decaying macOS momentum tail converges to
                 // a stop instead of repeating full-line steps. Cap each event
                 // so a stray huge pixel delta can't teleport the view.
-                let max_off = buf.history.len() as i64;
+                let max_off = if buf.parser.screen().alternate_screen() {
+                    buf.alt_lines.len()
+                } else { buf.history.len() } as i64;
                 buf.scroll_accum += delta.clamp(-24.0, 24.0);
                 let whole = buf.scroll_accum.trunc();
                 if whole != 0.0 {
@@ -1412,8 +1414,15 @@ pub(super) fn wire_key_input(
     {
         let bufs_wheel = bufs.clone();
         let handles_wheel = handles.clone();
+        let weak = window.as_weak();
         window.on_terminal_wheel(move |tab_id: SharedString, dir: i32, col: i32, row: i32| {
             let tid = tab_id.to_string();
+            if let Some(win) = weak.upgrade() {
+                if win.get_alt_history() {
+                    win.invoke_terminal_scroll(tab_id, dir as f32 * 3.0);
+                    return;
+                }
+            }
             let bytes = term_buf(&bufs_wheel, &tid).map(|h| {
                 let buf = h.lock().unwrap();
                 let screen = buf.parser.screen();
@@ -1486,7 +1495,9 @@ pub(super) fn wire_key_input(
         window.on_terminal_scroll_to(move |tab_id: SharedString, offset: i32| {
             let tid = tab_id.to_string();
             let changed = with_term_buf(&bufs_scroll, &tid, |buf| {
-                let max_off = buf.history.len() as i64;
+                let max_off = if buf.parser.screen().alternate_screen() {
+                    buf.alt_lines.len()
+                } else { buf.history.len() } as i64;
                 let new_off = (offset as i64).clamp(0, max_off);
                 let changed = new_off != buf.view_offset as i64;
                 buf.view_offset = new_off as usize;

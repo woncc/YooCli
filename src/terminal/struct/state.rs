@@ -47,6 +47,8 @@ pub(crate) struct TermBuffer {
     pub(crate) key_caps: Arc<crate::terminal::key_caps::KeyCaps>,
     /// Rows from earlier connections, outside this parser's resize replay.
     pub(crate) archived_rows: usize,
+    pub(crate) alt_history_enabled: bool,
+    pub(crate) alt_lines: VecDeque<HistLine>,
     pub(crate) history: VecDeque<HistLine>,
     pub(crate) prev: Vec<Line>,
     pub(crate) view_offset: usize,

@@ -223,6 +223,14 @@ pub struct ConfigFile {
     #[serde(default)]
     pub sftp_disabled: bool,
     #[serde(default)]
+    pub hide_local_panel: bool,
+    #[serde(default)]
+    pub prefer_local_speed: bool,
+    #[serde(default)]
+    pub hide_shell_latency: bool,
+    #[serde(default)]
+    pub alt_history: bool,
+    #[serde(default)]
     pub discard_ssh_history: bool,
     /// Always prompt for the save location on each download instead of using the
     /// preset download dir. Defaults to false (#87).

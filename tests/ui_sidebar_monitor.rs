@@ -29,7 +29,16 @@ slint::slint! {
         in property <string> fps;
         in property <[float]> hist;
 
+        in property <bool> local-shell;
+        in property <bool> suppress;
+        in property <bool> latency: true;
+        in property <bool> panel: true;
         Sidebar {
+            local-source: root.local-shell;
+            shell-no-latency: root.suppress;
+            local-latency: root.latency;
+            local-panel: root.panel;
+
             width: parent.width;
             height: parent.height;
             conn-state: 1;
@@ -47,7 +56,7 @@ slint::slint! {
             net-bot-down: "30.8 KB/s";
             net-bot-history: root.hist;
             app-version: "0.8.5";
-            disks: [];
+            disks: [{path: "/", detail: "1/2 GiB", percent: 0.5}];
         }
     }
 }
@@ -186,4 +195,25 @@ fn an_ssh_panel_still_has_its_resource_rows() {
         inked_rows(&pixels).len() > 40,
         "the resource panel painted almost nothing"
     );
+}
+
+#[test]
+fn hiding_shell_latency_moves_disk_rows_up_without_hiding_traffic() {
+    let (window, ui) = fixture(false);
+    ui.set_local_shell(true);
+    let disk_bottom = |panel, latency, suppress| {
+        ui.set_panel(panel);
+        ui.set_latency(latency);
+        ui.set_suppress(suppress);
+        let pixels = render(&window);
+        inked_rows(&pixels).into_iter().filter(|y| *y < H - 60).max().unwrap()
+    };
+    let full = disk_bottom(true, true, false);
+    let compact = disk_bottom(true, true, true);
+    let hidden = disk_bottom(false, true, true);
+    eprintln!("disk bottom: full {full}, compact {compact}, hidden {hidden}");
+    assert!(full >= compact + 72 && compact >= hidden + 52);
+    assert_eq!(disk_bottom(true, false, true), disk_bottom(true, false, false));
+    assert_eq!(disk_bottom(false, true, false), hidden);
+    assert_eq!(disk_bottom(true, true, false), full);
 }

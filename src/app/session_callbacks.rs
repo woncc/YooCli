@@ -1790,6 +1790,8 @@ pub(super) fn wire_session_callbacks(
                     modify_other_keys: 0,
                     key_caps: crate::terminal::terminal_key_caps(session.effective_term_type()),
                     archived_rows: 0,
+                    alt_history_enabled: store.borrow().alt_history(),
+                    alt_lines: VecDeque::new(),
                     history: VecDeque::new(),
                     prev: Vec::new(),
                     view_offset: 0,

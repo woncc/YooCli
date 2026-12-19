@@ -894,6 +894,14 @@ export component InterfacePanel inherits Rectangle {
     in property <[OutputRuleItem]> output-highlight-rules;
     in-out property <string> output-highlight-rule-status;
     in property <float> ui-scale;
+    in property <bool> local-panel: true;
+    callback set-local-panel(bool);
+    in property <bool> local-latency: true;
+    callback set-local-latency(bool);
+    in property <bool> hide-shell-latency: false;
+    callback set-hide-shell-latency(bool);
+    in property <bool> alt-history: false;
+    callback set-alt-history(bool);
     in property <bool> keep-ssh-history: true;
     callback set-keep-ssh-history(bool);
     in-out property <bool> sftp-enabled: true;
@@ -2524,6 +2532,39 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
 
+                SectionHeader { text: root.lang-en ? "MONITOR & TERMINAL" : "监控与终端"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Show local monitor" : "显示本机监控面板";
+                    desc: root.lang-en ? "Show local traffic or the active SSH round trip." : "显示本机网速或当前 SSH 连接的延迟。";
+                    Switch {
+                        on: root.local-panel;
+                        toggled(v) => { root.set-local-panel(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Show latency in local monitor" : "本机面板显示延迟";
+                    desc: root.lang-en ? "Use SSH RTT for the current connection. Turn off for local traffic." : "测量当前 SSH 连接的往返时间。关闭后显示本机网速。";
+                    Switch {
+                        on: root.local-latency;
+                        toggled(v) => { root.set-local-latency(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide latency in PowerShell and CMD" : "隐藏 PowerShell 和 CMD 延迟图";
+                    desc: root.lang-en ? "Keep traffic and disks visible in these shells." : "仅在这两种本地终端收起延迟区域，保留网速和磁盘。";
+                    Switch {
+                        on: root.hide-shell-latency;
+                        toggled(v) => { root.set-hide-shell-latency(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Local scrollback in alternate screen" : "备用屏幕滚轮回看";
+                    desc: root.lang-en ? "For screen and tmux. Keep wheel events local in alternate screens. Type to return live." : "用于 screen、tmux 等。滚轮浏览本地历史，键入返回实时画面。开启时滚轮不发送给远端。";
+                    Switch {
+                        on: root.alt-history;
+                        toggled(v) => { root.set-alt-history(v); }
+                    }
+                }
                 SectionHeader { text: root.lang-en ? "SSH HISTORY" : "SSH 历史"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Keep history on disconnect" : "断线后保留终端历史";

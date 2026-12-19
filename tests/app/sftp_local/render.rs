@@ -1494,3 +1494,34 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         assert_eq!(tabs["t2"].rtt_hist.len(), 1);
     }).join().unwrap();
 }
+
+#[test]
+fn local_latency_suppression_only_applies_to_windows_shells() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(true, 300.0, 0.0, 1100, 800, "bottom");
+        let tabs = crate::resource::TabStatuses::default();
+        let local = crate::resource::LocalSnap::default();
+        let hist = crate::resource::NetHist::default();
+        assert!(ui.get_local_panel() && ui.get_local_latency());
+        assert!(!ui.get_hide_shell_latency() && !ui.get_alt_history());
+        for (id, local_shell, hide) in [("system:cmd", true, true), ("system:powershell", true, true),
+                                        ("system:zsh", true, false), ("system:cmd", false, false)] {
+            tabs.lock().unwrap().insert("t1".into(), crate::resource::TabStatus {
+                session_id: id.into(), is_local: local_shell, is_ssh: !local_shell,
+                state: 1, ..Default::default()
+            });
+            for panel in [false, true] {
+                for latency in [false, true] {
+                    ui.set_local_panel(panel);
+                    ui.set_local_latency(latency);
+                    ui.set_hide_shell_latency(true);
+                    crate::app::refresh_sidebar(&ui, &tabs, &local, &hist);
+                    assert_eq!(ui.get_shell_no_latency(), hide);
+                    assert_eq!(ui.get_local_source(), local_shell);
+                    assert!(!ui.get_net_bot_up().is_empty());
+                    render_frame(&window, 1100, 800);
+                }
+            }
+        }
+    }).join().unwrap();
+}

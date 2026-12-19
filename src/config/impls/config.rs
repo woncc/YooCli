@@ -1519,6 +1519,38 @@ impl ConfigStore {
         self.cache.wallpaper = id.into();
     }
 
+    pub fn local_panel(&self) -> bool {
+        !self.cache.hide_local_panel
+    }
+
+    pub fn set_local_panel(&mut self, value: bool) {
+        self.cache.hide_local_panel = !value;
+    }
+
+    pub fn local_latency(&self) -> bool {
+        !self.cache.prefer_local_speed
+    }
+
+    pub fn set_local_latency(&mut self, value: bool) {
+        self.cache.prefer_local_speed = !value;
+    }
+
+    pub fn hide_shell_latency(&self) -> bool {
+        self.cache.hide_shell_latency
+    }
+
+    pub fn set_hide_shell_latency(&mut self, value: bool) {
+        self.cache.hide_shell_latency = value;
+    }
+
+    pub fn alt_history(&self) -> bool {
+        self.cache.alt_history
+    }
+
+    pub fn set_alt_history(&mut self, value: bool) {
+        self.cache.alt_history = value;
+    }
+
     pub fn keep_ssh_history(&self) -> bool {
         !self.cache.discard_ssh_history
     }

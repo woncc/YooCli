@@ -37,6 +37,8 @@ fn make_buf(
         modify_other_keys: 0,
         key_caps: crate::terminal::xterm_key_caps(),
         archived_rows: 0,
+        alt_history_enabled: false,
+        alt_lines: Default::default(),
         history: history.iter().map(|s| hist_line(s).into()).collect(),
         prev: Vec::new(),
         view_offset,
@@ -960,4 +962,35 @@ fn ssh_history_is_separate_from_the_new_parser_and_survives_resize() {
     buf.begin_reconnect(false, true);
     buf.reflow(5, 64);
     assert!(buf.history.is_empty() && buf.parser.screen().contents().is_empty());
+}
+
+#[test]
+fn alternate_history_is_opt_in_bounded_to_the_visit_and_survives_resize() {
+    for enabled in [false, true] {
+        let mut b = make_buf(8, 40, &["normal"], &["shell"], 0);
+        b.alt_history_enabled = enabled;
+        b.ingest(b"\x1b[?1049h\x1b[?1000h\x1b[H");
+        for i in 0..32 {
+            b.ingest(format!("log-{i:02}\r\n").as_bytes());
+        }
+        assert_eq!(b.alt_lines.len(), if enabled { 25 } else { 0 });
+        if enabled {
+            b.view_offset = 20;
+            b.render();
+            assert!(b.displayed_text[0].starts_with("log-05"));
+            b.parser.screen_mut().set_dims(10, 50);
+            b.prev.clear();
+            b.render();
+            assert!(b.displayed_text[0].starts_with("log-05"));
+            for i in 0..20 {
+                b.ingest(format!("\x1b[H\x1b[2Jframe {i}").as_bytes());
+            }
+            assert_eq!(b.alt_lines.len(), 25);
+        }
+        b.ingest(b"\x1b[?1000l\x1b[?1049l");
+        assert_eq!(b.view_offset, 0);
+        assert!(b.alt_lines.is_empty());
+        assert_eq!(b.history.len(), 1);
+        assert_eq!(b.history[0].plain(), "normal");
+    }
 }

@@ -486,6 +486,11 @@ component NetBlock inherits VerticalLayout {
     // Names the top graph when it is not the remote NIC — on an RDP tab it is
     // the session's own stream, which is a different thing entirely.
     in property <int> chart-minutes: 1;
+    in property <bool> local-panel: true;
+    in property <bool> local-latency: true;
+    in property <bool> shell-no-latency;
+    in property <bool> local-source;
+    callback set-local-latency(bool);
     in property <string> ssh-rtt;
     in property <[float]> rtt-history;
     in property <ChartAxis> rtt-axis;
@@ -504,15 +509,20 @@ component NetBlock inherits VerticalLayout {
     if root.net-top-label != "" : Text {
         text: root.net-top-label; color: Theme.text-muted; font-size: Theme.fs-xs;
     }
-    property <bool> show-rtt: false;
-    if root.ssh-rtt != "" : Rectangle {
+    if root.net-top-up != "" && (!root.local-source || (root.local-panel && root.local-latency)) : NetGraph {
+        up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history; upload: root.net-top-upload; axis: root.net-top-axis;
+        show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
+        iface-selected(i) => { root.select-net-iface(i); }
+    }
+    property <bool> show-rtt: root.local-latency;
+    if root.local-panel && !(root.shell-no-latency && root.show-rtt) : Rectangle {
         height: 20px;
         border-radius: 3px;
         background: switch-graph.has-hover ? Theme.bg-hover : transparent;
         HorizontalLayout {
             spacing: 3px;
             Text {
-                text: root.ssh-rtt;
+                text: !root.show-rtt ? @tr("Local") : (root.ssh-rtt != "" ? root.ssh-rtt : "SSH RTT  —");
                 color: root.show-rtt ? Theme.accent : Theme.text-secondary;
                 font-size: Theme.fs-xs;
                 horizontal-stretch: 0;
@@ -537,17 +547,11 @@ component NetBlock inherits VerticalLayout {
         }
         switch-graph := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.show-rtt = !root.show-rtt; }
+            clicked => { root.set-local-latency(!root.show-rtt); }
         }
     }
-    if root.ssh-rtt != "" && root.show-rtt : RatePlot { history: root.rtt-history; axis: root.rtt-axis; }
-    if root.net-top-up != "" && (root.ssh-rtt == "" || !root.show-rtt) : NetGraph {
-        up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history; upload: root.net-top-upload; axis: root.net-top-axis;
-        show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
-        iface-selected(i) => { root.select-net-iface(i); }
-    }
-    Text { text: @tr("Local"); color: Theme.text-muted; font-size: Theme.fs-xs; }
-    NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; upload: root.net-bot-upload; axis: root.net-bot-axis; }
+    if root.local-panel && root.show-rtt && !root.shell-no-latency : RatePlot { history: root.rtt-history; axis: root.rtt-axis; }
+    if root.local-panel && !root.show-rtt : NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; upload: root.net-bot-upload; axis: root.net-bot-axis; }
 }
 
 // Disk-usage list with a hover tooltip, self-contained.
@@ -650,6 +654,11 @@ export component Sidebar inherits Rectangle {
     in property <string> session-resolution;
     in property <string> session-fps;
     in property <int> chart-minutes: 1;
+    in property <bool> local-panel: true;
+    in property <bool> local-latency: true;
+    in property <bool> shell-no-latency;
+    in property <bool> local-source;
+    callback set-local-latency(bool);
     in property <string> ssh-rtt;
     in property <[float]> rtt-history;
     in property <ChartAxis> rtt-axis;
@@ -748,6 +757,11 @@ export component Sidebar inherits Rectangle {
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 chart-minutes: root.chart-minutes;
+                local-panel: root.local-panel;
+                local-latency: root.local-latency;
+                local-source: root.local-source;
+                shell-no-latency: root.shell-no-latency;
+                set-local-latency(v) => { root.set-local-latency(v); }
                 ssh-rtt: root.ssh-rtt;
                 rtt-history: root.rtt-history; rtt-axis: root.rtt-axis;
                 net-top-label: root.net-top-label;
@@ -816,6 +830,11 @@ export component Sidebar inherits Rectangle {
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 chart-minutes: root.chart-minutes;
+                local-panel: root.local-panel;
+                local-latency: root.local-latency;
+                local-source: root.local-source;
+                shell-no-latency: root.shell-no-latency;
+                set-local-latency(v) => { root.set-local-latency(v); }
                 ssh-rtt: root.ssh-rtt;
                 rtt-history: root.rtt-history; rtt-axis: root.rtt-axis;
                 net-top-label: root.net-top-label;

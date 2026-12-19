@@ -251,6 +251,7 @@ impl TermBuffer {
     fn reset_light_state(&mut self) {
         self.find_query.clear();
         self.find_cursor = None;
+        self.alt_lines.clear();
         self.archived_rows = 0;
         self.history = std::collections::VecDeque::new();
         self.prev = Vec::new();
@@ -954,6 +955,7 @@ impl TermBuffer {
                 self.sel_ranges.clear();
                 self.find_cursor = None;
             }
+            self.alt_lines.clear();
             self.archived_rows = 0;
             self.history.clear();
             self.prev.clear();
@@ -1056,6 +1058,7 @@ impl TermBuffer {
             bytes.windows(4).any(|w| w == b"\x1b[2J") || bytes.windows(3).any(|w| w == b"\x1b[J");
         let is_fullscreen_refresh = has_cursor_home && has_erase_display;
 
+        let was_alt = self.parser.screen().alternate_screen();
         self.parser.process(bytes);
         self.sync_mouse_tracked();
         let (is_alt, rows, cols) = {
@@ -1074,12 +1077,36 @@ impl TermBuffer {
             // the resize itself pushed out (#544).
             self.parser.screen_mut().clear_scrollback();
         }
-        if is_alt {
-            // Snap to live view whenever we're on the alt screen — this
-            // prevents old history (accumulated before alt-screen was entered)
-            // from mixing with the full-screen program's output after a scroll.
-            self.view_offset = 0;
+        if is_alt != was_alt {
             self.prev.clear();
+            self.alt_lines.clear();
+            self.view_offset = 0;
+            self.scroll_accum = 0.0;
+        }
+        if is_alt {
+            if !self.alt_history_enabled {
+                self.view_offset = 0;
+                self.prev.clear();
+                return;
+            }
+            let screen = self.parser.screen();
+            let current: Vec<_> = (0..rows).map(|r| build_row(screen, r, cols)).collect();
+            // Accept only a coherent upward shift of existing text. Ignore
+            // stationary status lines at the bottom and unrelated redraws.
+            if !is_fullscreen_refresh && self.prev.len() == current.len() {
+                let shift = detect_scroll(&self.prev, &current);
+                let overlap = self.prev.iter().skip(shift).zip(&current)
+                    .take_while(|(a,b)| a.0 == b.0)
+                    .filter(|(a,_)| !a.0.trim().is_empty()).take(2).count();
+                if shift > 0 && overlap >= 2 {
+                    self.alt_lines.extend(self.prev.iter().take(shift).map(HistLine::from));
+                    while self.alt_lines.len() > 10_000 { self.alt_lines.pop_front(); }
+                    if self.view_offset > 0 {
+                        self.view_offset = (self.view_offset + shift).min(self.alt_lines.len());
+                    }
+                }
+            }
+            self.prev = current;
             return;
         }
         if is_fullscreen_refresh {
@@ -1131,7 +1158,7 @@ impl TermBuffer {
         };
 
         // --- Live view (also alt-screen): render the current grid -----------
-        if is_alt || self.view_offset == 0 {
+        if (is_alt && !self.alt_history_enabled) || self.view_offset == 0 {
             let mut spans = Vec::new();
             let mut displayed = Vec::with_capacity(rows as usize);
             let mut last_content = 0i32;
@@ -1178,7 +1205,8 @@ impl TermBuffer {
             let s = self.parser.screen();
             (0..rows).map(|r| build_row(s, r, cols)).collect()
         };
-        let hist_len = self.history.len();
+        let history = if is_alt { &self.alt_lines } else { &self.history };
+        let hist_len = history.len();
         // Include the screen's trailing blank rows in the scroll range so this
         // scrolled view stays continuous with the live view (view_offset 0).
         // Trimming to only the used rows made the two views misalign after a
@@ -1194,7 +1222,7 @@ impl TermBuffer {
         let mut displayed = Vec::with_capacity(win);
         for (d, idx) in (start..end).enumerate() {
             let (plain, runs) = if idx < hist_len {
-                let line = &self.history[idx];
+                let line = &history[idx];
                 (line.plain(), line.spans())
             } else {
                 let line = &live[idx - hist_len];
@@ -1218,9 +1246,9 @@ impl TermBuffer {
                 .min(self.parser.screen().dims().0 as i32),
             cursor_col: self.parser.screen().cursor_position().1 as i32,
             rows_used: win as i32,
-            is_alt: false,
+            is_alt,
             mouse_tracked: self.mouse_tracked,
-            scroll_max: self.history.len() as i32,
+            scroll_max: hist_len as i32,
             scroll_offset: self.view_offset as i32,
         }
     }
