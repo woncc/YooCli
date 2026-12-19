@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Enumerate installed monospace font families for the Interface font picker.
-/// Terminals want fixed-width fonts, so non-monospace families are filtered out.
+use i_slint_core::textlayout::sharedparley::fontique;
+
 /// Choose a UI font family that fontdb can actually resolve, falling back to the
 /// embedded "Meatshell Mono" when the system font database is empty/unreadable.
 ///
@@ -15,7 +15,7 @@ use super::*;
 ///
 /// Emits a one-line WARN summary (faces loaded + chosen font) so the choice lands
 /// in `error.log` for diagnostics without needing RUST_LOG.
-pub(super) fn resolve_ui_font_family() -> slint::SharedString {
+pub(super) fn resolve_ui_font_family(lists: &FontLists) -> slint::SharedString {
     use fontdb::{Database, Family, Query, Stretch, Style, Weight};
 
     // Diagnostic / escape hatch (#129): force a specific UI font without a rebuild.
@@ -27,6 +27,18 @@ pub(super) fn resolve_ui_font_family() -> slint::SharedString {
             tracing::debug!(font = %f, "ui-font: overridden via MEATSHELL_UI_FONT");
             return f.into();
         }
+    }
+
+    if cfg!(windows) {
+        // The DirectWrite collection may expose different names from fontdb.
+        // Prefer a loadable face with Chinese coverage in the actual renderer.
+        for name in ["Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "SimSun"] {
+            if let Some(found) = lists.chinese.iter().find(|n| n.eq_ignore_ascii_case(name)) {
+                return found.clone();
+            }
+        }
+        return lists.chinese.first().or(lists.asian.first()).or(lists.ui.first())
+            .cloned().unwrap_or_else(|| crate::terminal::BUNDLED_TERM_FONT.into());
     }
 
     let mut db = Database::new();
@@ -52,9 +64,7 @@ pub(super) fn resolve_ui_font_family() -> slint::SharedString {
         "PingFang SC",
         "Hiragino Sans GB",
     ];
-    #[cfg(target_os = "windows")]
-    let candidates: &[&str] = &["Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "SimSun"];
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(target_os = "macos"))]
     let candidates: &[&str] = &[
         "Noto Sans CJK SC",
         "Noto Sans CJK",
@@ -100,13 +110,62 @@ pub(super) fn resolve_ui_font_family() -> slint::SharedString {
     "Meatshell Mono".into()
 }
 
+#[derive(Default)]
 pub(super) struct FontLists {
+    chinese: Vec<slint::SharedString>,
     pub mono: Vec<slint::SharedString>,
     pub asian: Vec<slint::SharedString>,
     pub ui: Vec<slint::SharedString>,
 }
 
-pub(super) fn installed_font_lists() -> FontLists {
+// Query a named family directly. Generic fallback must not turn a missing
+// family into a successful hit. Keep the face index for TTC/OTC collections.
+fn normal_face(collection: &mut fontique::Collection, name: &str) -> Option<(fontique::Blob<u8>, u32)> {
+    let family = collection.family_by_name(name)?;
+    let face = family.match_font(Default::default(), Default::default(), Default::default(), false)?;
+    Some((face.load(None)?, face.index()))
+}
+
+fn renderer_fonts(collection: &mut fontique::Collection) -> FontLists {
+    let mut names: Vec<_> = collection.family_names().map(str::to_owned).collect();
+    names.sort();
+    names.dedup();
+    let mut lists = FontLists::default();
+    lists.mono.push("YooCli Mono".into());
+    for name in names {
+        if name.starts_with(['.', '@']) || name == crate::terminal::BUNDLED_TERM_FONT || name == "YooCli Mono" {
+            continue;
+        }
+        let Some((blob, index)) = normal_face(collection, &name) else { continue };
+        let Ok(face) = ttf_parser::Face::parse(blob.data(), index) else { continue };
+        let has = |ch| face.glyph_index(ch).is_some();
+        if has('中') {
+            lists.chinese.push(name.as_str().into());
+        }
+        if has('中') || has('あ') || has('한') {
+            lists.asian.push(name.as_str().into());
+        }
+        if !['A', 'a', '0', '?'].into_iter().all(has) {
+            continue;
+        }
+        lists.ui.push(name.as_str().into());
+        // Some variable monospace fonts omit the fixed-pitch flag. Check
+        // actual advances at the default instance instead of trusting the flag.
+        let advance = |ch| face.glyph_hor_advance(face.glyph_index(ch)?);
+        if let Some(cell) = advance('M').filter(|width| *width > 0) {
+            if (' '..='~').all(|ch| advance(ch) == Some(cell)) {
+                lists.mono.push(name.into());
+            }
+        }
+    }
+    lists
+}
+
+pub(super) fn installed_font_lists(window: &slint::Window) -> FontLists {
+    if cfg!(windows) {
+        let ctx = i_slint_core::window::WindowInner::from_pub(window).context();
+        return renderer_fonts(&mut ctx.font_context().borrow_mut().inner.collection);
+    }
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     let mut names: Vec<String> = db
@@ -147,6 +206,7 @@ pub(super) fn installed_font_lists() -> FontLists {
     ui.sort();
     ui.dedup();
     FontLists {
+        chinese: Vec::new(),
         mono: out,
         asian: asian.into_iter().map(Into::into).collect(),
         ui: ui.into_iter().map(Into::into).collect(),
@@ -211,18 +271,28 @@ fn face_coverage(db: &fontdb::Database, family: &str) -> Option<crate::terminal:
 /// or no fallback family is installed; rendering then stays as before.
 fn build_glyph_fallback(term_family: &str) -> Option<crate::terminal::GlyphFallback> {
     use crate::terminal::{Coverage, GlyphFallback, BUNDLED_TERM_FONT};
-    let mut db = fontdb::Database::new();
-    db.load_system_fonts();
+    let mut coverage: Box<dyn FnMut(&str) -> Option<Coverage>> = if cfg!(windows) {
+        // This runs on the worker, not in the UI thread's FontContext.
+        let mut db = fontique::Collection::new(Default::default());
+        Box::new(move |name| {
+            let (blob, index) = normal_face(&mut db, name)?;
+            Coverage::from_font_data(blob.data(), index)
+        })
+    } else {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        Box::new(move |name| face_coverage(&db, name))
+    };
     let primary = if term_family == BUNDLED_TERM_FONT {
         Coverage::bundled()
     } else {
-        face_coverage(&db, term_family)?
+        coverage(term_family)?
     };
     let fallbacks: Vec<_> = GLYPH_FALLBACK_FAMILIES
         .iter()
         .filter(|family| !family.eq_ignore_ascii_case(term_family))
         .filter_map(|family| {
-            face_coverage(&db, family)
+            coverage(family)
                 .map(|coverage| (slint::SharedString::from(*family), coverage))
         })
         .collect();
@@ -282,6 +352,20 @@ pub(super) fn refresh_glyph_fallback(term_family: &str, window: &AppWindow, bufs
 #[cfg(test)]
 mod glyph_fallback_tests {
     use super::*;
+
+    #[test]
+    fn renderer_picker_checks_loaded_faces_without_generic_fallback() {
+        let mut db = fontique::Collection::new(fontique::CollectionOptions {
+            system_fonts: false, ..Default::default()
+        });
+        let font = include_bytes!("../../ui/fonts/MeatshellMono-Regular.ttf");
+        db.register_fonts(fontique::Blob::new(std::sync::Arc::new(font.as_slice())), None);
+        assert!(normal_face(&mut db, crate::terminal::BUNDLED_TERM_FONT).is_some());
+        assert!(normal_face(&mut db, "Missing test face").is_none());
+        let lists = renderer_fonts(&mut db);
+        assert_eq!(lists.mono, vec![slint::SharedString::from("YooCli Mono")]);
+        assert!(lists.asian.is_empty());
+    }
 
     #[test]
     fn the_bundled_font_lacks_the_kali_prompt_symbol() {

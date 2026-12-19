@@ -81,11 +81,6 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
     // the built-in default; the size always applies (defaults to 13).
     {
         let s = store.borrow();
-        let fam = s.font_family().to_string();
-        refresh_glyph_fallback(&fam, window, bufs);
-        if !fam.is_empty() {
-            window.set_term_font_family(fam.into());
-        }
         window.set_term_font_size(s.font_size() as f32);
         window.set_terminal_line_spacing(s.terminal_line_spacing());
         window.set_term_font_bold(s.terminal_bold());
@@ -152,8 +147,21 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
     // embedded font. Instead probe what fontdb actually loaded and pick the first
     // resolvable CJK family, falling back to the embedded "Meatshell Mono" so the
     // window is never fully blank even when the system font DB is unreadable.
-    window.set_system_ui_font(resolve_ui_font_family());
-    let FontLists { mono, mut asian, mut ui } = installed_font_lists();
+    let lists = installed_font_lists(window.window());
+    window.set_system_ui_font(resolve_ui_font_family(&lists));
+    let FontLists { mono, mut asian, mut ui, .. } = lists;
+    let saved = store.borrow().font_family().to_owned();
+    let active = if saved.is_empty() || saved == crate::terminal::BUNDLED_TERM_FONT {
+        crate::terminal::BUNDLED_TERM_FONT
+    } else if let Some(name) = mono.iter().skip(1).find(|n| n.eq_ignore_ascii_case(&saved)) {
+        name.as_str()
+    } else {
+        // Do not overwrite a saved choice from another computer.
+        tracing::warn!(family = %saved, "Terminal family unavailable; using YooCli Mono");
+        crate::terminal::BUNDLED_TERM_FONT
+    };
+    window.set_term_font_family(active.into());
+    refresh_glyph_fallback(active, window, bufs);
     ui.insert(0, t("系统推荐", "System default").into());
     let mut data = mono.clone();
     data.insert(0, t("跟随界面", "Match interface").into());

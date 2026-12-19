@@ -75,6 +75,7 @@ slint = { version = "=1.18.1", default-features = false, features = ["std", "bac
 icu_provider = { version = "2", features = ["logging"] }
 # Direct access to the winit window/events (OS file-drop for drag-and-drop upload).
 i-slint-backend-winit = "=1.18.1"
+i-slint-core = { version = "=1.18.1", default-features = false }
 # Raw HWND access (matches winit's rwh 0.6) for the Win11 rounded-corner + shadow
 # DWM tweaks on the frameless window (#162 / #166). Only used under cfg(windows).
 raw-window-handle = "0.6"
@@ -351,6 +352,8 @@ debug = 1
 opt-level = 1
 
 [patch.crates-io]
+# Slint 1.18.1: honor Parley synthetic bold and enable small-size Windows hinting (#32).
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 # Patched backend (see vendor/EDITOR_PATCH.md): on macOS it never drops its
 # AccessKit adapter, which avoids a Touch Bar crash when a window closes (#488),
 # and on Wayland windows the app never showed stay unmapped. The old macOS
