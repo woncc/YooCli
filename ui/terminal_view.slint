@@ -1712,6 +1712,11 @@ export component TerminalView inherits Rectangle {
                         root.copy-terminal-text();
                         accept
                     } else if (act == "paste") {
+                        // #1: consume auto-repeat without pasting again or leaking
+                        // Insert to the PTY. Other paste bindings keep their behavior.
+                        if (event.text == Key.Insert && event.modifiers.shift && event.repeat) {
+                            return accept;
+                        }
                         root.paste-from-clipboard();
                         // Clipboard access on Windows can deliver WM_KILLFOCUS.
                         // Restore focus explicitly so the cursor keeps blinking.

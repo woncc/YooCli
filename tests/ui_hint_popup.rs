@@ -35,7 +35,18 @@ slint::slint! {
             Theme.metrics.bottom = b;
             Theme.metrics.tracking = tracking;
         }
-        TerminalView {
+        forward-focus: terminal;
+        in-out property <int> pastes;
+        in-out property <int> inserts;
+        in property <bool> extra-paste: true;
+        terminal := TerminalView {
+            match-shortcut(text, ctrl, meta, alt, shift, screen) => {
+                return root.extra-paste && shift && text == Key.Insert ? "paste" : "";
+            }
+            paste-from-clipboard => { root.pastes += 1; }
+            send-key(text, ctrl, alt, shift) => {
+                if (text == Key.Insert) { root.inserts += 1; }
+            }
             is-alt-screen: root.alternate;
             mouse-tracked: root.alternate;
             terminal-line-spacing: root.spacing;
@@ -278,4 +289,34 @@ fn check_terminal_layout(ui: &HintFixture, window: &MinimalSoftwareWindow) {
     ui.invoke_layout_grid(-1, -1, -1, -1, 0);
     assert_eq!(cursor().0, x);
     assert_eq!((ui.get_cols(), ui.get_lines()), original);
+}
+
+// Exercise the real terminal input control, including OS auto-repeat.
+// The Windows keymap itself is covered in tests/app/shortcuts.
+#[test]
+fn shift_insert_pastes_once_per_press_in_the_terminal() {
+    use slint::platform::{Key, WindowEvent::*};
+    use slint::ComponentHandle;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
+    let ui = HintFixture::new().unwrap();
+    ui.set_hint_row(1);
+    ui.show().unwrap();
+    window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
+    let _ = render(&window);
+    let send = |e| ui.window().dispatch_event(e);
+    for side in [Key::Shift, Key::ShiftR] {
+        send(KeyPressed { text: side.into() });
+        send(KeyPressed { text: Key::Insert.into() });
+        send(KeyPressRepeated { text: Key::Insert.into() });
+        send(KeyReleased { text: Key::Insert.into() });
+        send(KeyReleased { text: side.into() });
+        send(KeyPressed { text: Key::Insert.into() });
+        send(KeyReleased { text: Key::Insert.into() });
+    }
+    assert_eq!((ui.get_pastes(), ui.get_inserts()), (2, 2));
+    ui.set_extra_paste(false);
+    send(KeyPressed { text: Key::ShiftR.into() });
+    send(KeyPressed { text: Key::Insert.into() });
+    assert_eq!((ui.get_pastes(), ui.get_inserts()), (2, 3));
 }
