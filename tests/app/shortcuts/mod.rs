@@ -159,3 +159,64 @@ fn dialog_rows_follow_sections_and_flag_customised_entries() {
     assert!(!zen.is_default);
     assert!(rows.iter().filter(|r| r.id != "zen").all(|r| r.is_default));
 }
+
+// Exercise Slint's actual left/right modifier state before the Windows keymap.
+// This does not simulate a hardware keyboard or an operating-system IME.
+#[test]
+fn shift_insert_tracks_both_sides_and_release() {
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter, WindowEvent};
+    use slint::{ComponentHandle, SharedString};
+    use std::rc::Rc;
+
+    struct Backend;
+    impl Platform for Backend {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+    }
+    slint::slint! {
+        export component InsertFixture inherits Window {
+            callback insert-key(bool);
+            forward-focus: target;
+            target := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Insert {
+                        root.insert-key(event.modifiers.shift);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+    slint::platform::set_platform(Box::new(Backend)).unwrap();
+    let ui = InsertFixture::new().unwrap();
+    ui.show().unwrap();
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = seen.clone();
+    let km = pc();
+    ui.on_insert_key(move |shift| {
+        let chord = ev(false, "\u{F727}", false, false, false, shift);
+        events.borrow_mut().push((km.match_event(&chord, false, true),
+                                  km.match_event(&chord, false, false)));
+    });
+    let send = |key: slint::platform::Key, pressed| {
+        let text: SharedString = key.into();
+        ui.window().dispatch_event(if pressed {
+            WindowEvent::KeyPressed { text }
+        } else {
+            WindowEvent::KeyReleased { text }
+        });
+    };
+    use slint::platform::Key;
+    for key in [Key::Shift, Key::ShiftR] {
+        send(key, true);
+        send(Key::Insert, true);
+        send(Key::Insert, false);
+        send(key, false);
+        send(Key::Insert, true);
+        send(Key::Insert, false);
+    }
+    assert_eq!(*seen.borrow(), [(Some("paste"), None), (None, None)].repeat(2));
+}

@@ -1,3 +1,4 @@
+import { HintArea, HoverHint } from "hover_hint.slint";
 import { Theme } from "theme.slint";
 import { PrimaryButton, GhostButton } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -461,7 +462,7 @@ component CollapseButton inherits Rectangle {
     height: 24px;
     border-radius: Theme.radius-sm;
     background: ta.has-hover ? Theme.bg-hover : transparent;
-    ta := TouchArea {
+    ta := HintArea { hint: HoverHint.english ? "Collapse quick connect" : "收起快速连接";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

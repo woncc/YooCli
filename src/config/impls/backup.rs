@@ -90,6 +90,7 @@ const NON_PREFERENCE_KEYS: &[&str] = &[
     "agent_directory",
     "window_width",
     "window_height",
+    "window_placement",
 ];
 
 fn is_preference_key(key: &str) -> bool {

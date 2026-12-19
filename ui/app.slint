@@ -1,3 +1,4 @@
+import { HintArea, HoverHint, HintOverlay } from "hover_hint.slint";
 // Embedded cross-platform fonts (compile-time): terminal monospace + UI icons.
 // Embedding means Windows / Linux / macOS all render the same glyphs without
 // relying on Consolas / Segoe MDL2 Assets being installed.
@@ -325,7 +326,7 @@ component IconBtn inherits Rectangle {
             ? 0.275 - 0.275 * cos(animation-tick() / 1400ms * 180deg)
             : 0;
     }
-    ta := TouchArea {
+    ta := HintArea { hint: root.tooltip;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -348,28 +349,6 @@ component IconBtn inherits Rectangle {
         border-width: 1.5px;
         border-color: Theme.bg-panel;
     }
-    if ta.has-hover && root.tooltip != "" : Rectangle {
-        y: parent.height + 5px;
-        x: parent.width - self.width;   // align right edge with the icon
-        width: tip-txt.preferred-width + 16px;
-        height: 22px;
-        background: Theme.bg-elevated;
-        border-radius: Theme.radius-sm;
-        border-width: 1px;
-        border-color: Theme.border-strong;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: #00000070;
-        tip-txt := Text {
-            text: root.tooltip;
-            color: Theme.text-primary;
-            font-size: Theme.fs-xs;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            width: parent.width;
-            height: parent.height;
-        }
-    }
-
     // (Removed) Combined background+animate declaration previously lived here:
     //   background: ta.has-hover || root.active || root.breathe
     //               ? Theme.bg-hover : transparent;
@@ -609,6 +588,7 @@ export component AppWindow inherits Window {
     callback win-resize(int);     // start an OS resize; arg = direction code
     in-out property <bool> sidebar-collapsed: false; // left panel hidden
     changed sidebar-collapsed => {
+        HoverHint.label = "";
         if (!root.sidebar-collapsed) { root.refresh-sidebar(); }
     }
     callback set-sidebar-collapsed(bool);       // apply + persist
@@ -828,7 +808,8 @@ export component AppWindow inherits Window {
     // Keep Slint's std-widgets (LineEdit / Button / ComboBox in the dialogs) in
     // step with our theme — otherwise in light mode they keep the platform/dark
     // palette and their text/borders blend into the light dialog background.
-    init => { Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    changed lang-en => { HoverHint.english = root.lang-en; }
+    init => { HoverHint.english = root.lang-en; Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
     changed dark-mode => {
         Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
         root.refresh-editor-syntax();
@@ -1078,6 +1059,8 @@ export component AppWindow inherits Window {
     callback set-welcome-collapsed(bool);          // apply + persist
     in-out property <bool> auto-collapse-home: false;
     callback set-auto-collapse-home(bool);
+    in-out property <bool> remember-window: true;
+    callback set-remember-window(bool);
     in-out property <bool> collapse-sftp-default: false;
     callback set-collapse-sftp-default(bool);      // apply + persist
     in-out property <bool> sftp-collapsed: false;       // (legacy global; per-tab now)
@@ -1528,6 +1511,7 @@ export component AppWindow inherits Window {
         root.about-open ? ModalKind.about : ModalKind.none;
     out property <bool> modal-open: root.active-modal != ModalKind.none;
     changed active-modal => {
+        HoverHint.label = "";
         root.more-open = false;
         if !root.modal-open {
             shortcut-scope.focus();
@@ -1669,6 +1653,7 @@ export component AppWindow inherits Window {
     // is now active.  Fired on every active-tab change, UI- or code-driven.
     callback refresh-sidebar();
     changed active-tab-id => {
+        HoverHint.label = "";
         root.refresh-sidebar();
         // The newly active tab may carry its own SFTP panel / collapsed state,
         // which decides whether it shares the resource strip (#616).
@@ -6368,6 +6353,8 @@ export component AppWindow inherits Window {
                     external-editor-args <=> root.external-editor-args;
                     is-mac: root.is-mac;
                     collapse-sidebar-default <=> root.collapse-sidebar-default;
+                    remember-window <=> root.remember-window;
+                    set-remember-window(v) => { root.set-remember-window(v); }
                     auto-collapse-home <=> root.auto-collapse-home;
                     set-auto-collapse-home(v) => { root.set-auto-collapse-home(v); }
                     collapse-sftp-default <=> root.collapse-sftp-default;
@@ -6740,6 +6727,8 @@ export component AppWindow inherits Window {
             }
         }
     }
+
+    if root.active-modal == ModalKind.none : HintOverlay { width: parent.width; height: parent.height; }
 
     // --- Bottom-right resize grip (frameless platforms) -------------------
     // #main-resize-grip: mirrors ProcWindow's grip so the main window has the

@@ -681,3 +681,79 @@ pub(super) fn wire_window_controls(
         });
     }
 }
+
+pub(super) fn window_placement(window: &slint::Window) -> Option<crate::config::WindowPlacement> {
+    if is_wayland_window(window) {
+        return None;
+    }
+    window.with_winit_window(|ww| {
+        if ww.is_maximized() || ww.fullscreen().is_some() || ww.is_minimized() == Some(true) {
+            return None;
+        }
+        let monitor = ww.current_monitor()?;
+        let origin = monitor.position();
+        let pos = ww.outer_position().ok()?;
+        let scale = monitor.scale_factor();
+        Some(crate::config::WindowPlacement {
+            monitor: monitor.name(),
+            origin: (origin.x, origin.y),
+            offset: ((pos.x - origin.x) as f64 / scale, (pos.y - origin.y) as f64 / scale),
+        })
+    })?
+}
+
+fn visible_offset(saved: f64, span: f64, extent: f64, inset: f64) -> f64 {
+    saved.clamp(inset, (span - extent).max(inset))
+}
+
+pub(super) fn restore_window_placement(
+    window: &slint::Window,
+    saved: &crate::config::WindowPlacement,
+) {
+    use i_slint_backend_winit::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+    if is_wayland_window(window) {
+        return;
+    }
+    window.with_winit_window(|ww| {
+        if ww.is_maximized() || ww.fullscreen().is_some() {
+            return;
+        }
+        let matched = ww.available_monitors()
+            .filter(|m| m.name() == saved.monitor)
+            .max_by_key(|m| (m.position().x, m.position().y) == saved.origin);
+        let Some(screen) = matched.or_else(|| ww.primary_monitor()).or_else(|| ww.current_monitor()) else {
+            return;
+        };
+        let scale = screen.scale_factor();
+        let origin = screen.position().to_logical::<f64>(scale);
+        let size = screen.size().to_logical::<f64>(scale);
+        let outer = ww.outer_size().to_logical::<f64>(ww.scale_factor());
+        let inner = ww.inner_size().to_logical::<f64>(ww.scale_factor());
+        let top = if cfg!(target_os = "macos") { 32.0 } else { 0.0 };
+        let width = outer.width.min(size.width);
+        let height = outer.height.min(size.height - top - 40.0);
+        let x = origin.x + visible_offset(saved.offset.0, size.width, width, 0.0);
+        let y = origin.y + visible_offset(saved.offset.1, size.height - 40.0, height, top);
+        // Cocoa converts physical positions using the window's *current* scale.
+        if cfg!(target_os = "macos") {
+            ww.set_outer_position(LogicalPosition::new(x, y));
+        } else {
+            ww.set_outer_position(PhysicalPosition::new((x * scale).round() as i32, (y * scale).round() as i32));
+        }
+        tracing::info!("[WINDOW_SIZE] position requested {x:.0},{y:.0}, actual {:?}", ww.outer_position().ok());
+        if width < outer.width || height < outer.height {
+            let _ = ww.request_inner_size(LogicalSize::new(
+                (width - (outer.width - inner.width)).max(1.0),
+                (height - (outer.height - inner.height)).max(1.0),
+            ));
+        }
+    });
+}
+
+#[test]
+fn window_offset_handles_missing_and_smaller_screens() {
+    assert_eq!(visible_offset(140.0, 1440.0, 950.0, 0.0), 140.0);
+    assert_eq!(visible_offset(-200.0, 900.0, 600.0, 32.0), 32.0);
+    assert_eq!(visible_offset(2200.0, 1280.0, 920.0, 0.0), 360.0);
+    assert_eq!(visible_offset(2200.0, 800.0, 920.0, 0.0), 0.0);
+}

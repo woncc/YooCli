@@ -8,6 +8,7 @@ pub(super) fn install_window_event_hook(
     dock_stacks: &Rc<RefCell<DockStacks>>,
     activity: &Rc<Cell<WinActivity>>,
     exit_confirmed: &Rc<Cell<bool>>,
+    mut placement: Option<crate::config::WindowPlacement>,
 ) {
     let WinCtx {
         core,
@@ -40,6 +41,9 @@ pub(super) fn install_window_event_hook(
         let ev_sys_weak = sys_win.as_weak();
         let ev_editor_weak = editor_win.as_weak();
         let ev_store = store.clone();
+        // Cmd+Q can terminate Cocoa before CloseRequested reaches winit.
+        #[cfg(target_os = "macos")]
+        let placement_timer = slint::Timer::default();
         let ev_activity = activity.clone();
         let ev_exit_confirmed = exit_confirmed.clone();
         let ev_registry = registry.clone();
@@ -106,6 +110,31 @@ pub(super) fn install_window_event_hook(
                         }
                     }
                 };
+                #[cfg(target_os = "macos")]
+                if matches!(event, WEvent::Moved(_) | WEvent::Resized(_))
+                    && ev_window_size_tracking_ready.get()
+                {
+                    let weak = weak.clone();
+                    let store = ev_store.clone();
+                    placement_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(350), move || {
+                        let Some(win) = weak.upgrade() else { return };
+                        let Some(pos) = window_placement(win.window()) else { return };
+                        let mut config = store.borrow_mut();
+                        if config.remember_window() {
+                            config.set_window_placement(pos);
+                            if let Err(err) = config.save() {
+                                tracing::warn!("failed to save window geometry: {err}");
+                            }
+                        }
+                    });
+                }
+                // The initial native size and position can still be reset before
+                // the first frame. Apply the saved offset once sizing has settled.
+                if matches!(event, WEvent::RedrawRequested) && ev_window_size_tracking_ready.get() {
+                    if let Some(saved) = placement.take() {
+                        restore_window_placement(slint_window, &saved);
+                    }
+                }
                 match event {
                     #[cfg(target_os = "windows")]
                     WEvent::KeyboardInput { event, .. } => {

@@ -1,0 +1,69 @@
+import { Theme } from "theme.slint";
+
+// One overlay per window, outside clipped panels and scrolling lists.
+export global HoverHint {
+    in-out property <bool> english;
+    in-out property <string> label;
+    in-out property <int> owner;
+    in-out property <length> center;
+    in-out property <length> top;
+    in-out property <length> bottom;
+}
+
+export component HintArea inherits TouchArea {
+    in property <string> hint;
+    private property <int> token;
+    private property <bool> dismissed;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down {
+            self.dismissed = true;
+            HoverHint.label = "";
+        }
+    }
+    changed has-hover => { if !self.has-hover { self.dismissed = false; } }
+    private property <bool> showing: self.has-hover && !self.dismissed && !self.pressed && self.enabled && self.hint != "";
+    private property <length> anchor: self.absolute-position.x + self.width / 2;
+    function update-hint() {
+        if self.showing {
+            HoverHint.owner += 1;
+            self.token = HoverHint.owner;
+            HoverHint.center = self.anchor;
+            HoverHint.top = self.absolute-position.y;
+            HoverHint.bottom = self.absolute-position.y + self.height;
+            HoverHint.label = self.hint;
+        } else if self.token == HoverHint.owner {
+            HoverHint.label = "";
+        }
+    }
+    changed showing => { self.update-hint(); }
+    changed hint => { if self.showing { self.update-hint(); } }
+}
+
+export component HintOverlay inherits Rectangle {
+    visible: HoverHint.label != "" && Theme.window-focused;
+    background: transparent;
+    bubble := Rectangle {
+        width: min(parent.width - 12px, caption.preferred-width + 16px);
+        height: max(22px, caption.preferred-height + 6px);
+        x: clamp(HoverHint.center - self.width / 2, 6px, parent.width - self.width - 6px);
+        y: HoverHint.bottom + self.height + 14px <= parent.height
+            ? HoverHint.bottom + 8px : max(6px, HoverHint.top - self.height - 8px);
+        background: Theme.hint-bg;
+        border-radius: Theme.radius-sm;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000070;
+        caption := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: HoverHint.label;
+            wrap: char-wrap;
+            color: Theme.text-primary;
+            font-size: Theme.fs-xs;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -1,3 +1,4 @@
+import { HintArea, HoverHint } from "hover_hint.slint";
 import { Theme } from "theme.slint";
 
 // --- IconButton ------------------------------------------------------------
@@ -29,7 +30,7 @@ export component IconButton inherits Rectangle {
         vertical-alignment: center;
     }
 
-    touch := TouchArea {
+    touch := HintArea { hint: root.tooltip;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -337,6 +338,12 @@ export component ToolStrip inherits Rectangle {
     callback expand-third();
     property <bool> horizontal: root.dock-edge == "top" || root.dock-edge == "bottom";
 
+    pure function panel-name(icon: string) -> string {
+        if icon == "\u{E88A}" { return HoverHint.english ? "Expand quick connect" : "展开快速连接"; }
+        if icon == "\u{E871}" { return HoverHint.english ? "Expand status" : "展开运行状态"; }
+        if icon == "\u{E2C7}" { return HoverHint.english ? "Expand SFTP" : "展开 SFTP"; }
+        return HoverHint.english ? "Expand quick commands" : "展开快捷命令";
+    }
     background: Theme.bg-panel-alt;
     // Hairline on the inner edge (facing the central content).
     Rectangle {
@@ -365,7 +372,7 @@ export component ToolStrip inherits Rectangle {
             width: parent.width;
             height: parent.height;
         }
-          ta := TouchArea {
+          ta := HintArea { hint: !root.enabled ? root.tooltip : root.panel-name(root.glyph);
               mouse-cursor: root.enabled ? pointer : default;
               clicked => {
                   if (root.enabled) {
@@ -391,7 +398,7 @@ export component ToolStrip inherits Rectangle {
             width: parent.width;
             height: parent.height;
         }
-        ta2 := TouchArea {
+        ta2 := HintArea { hint: root.panel-name(root.second-glyph);
             mouse-cursor: pointer;
             clicked => { root.expand-second(); }
         }
@@ -413,7 +420,7 @@ export component ToolStrip inherits Rectangle {
             width: parent.width;
             height: parent.height;
         }
-        ta3 := TouchArea {
+        ta3 := HintArea { hint: root.panel-name(root.third-glyph);
             mouse-cursor: pointer;
             clicked => { root.expand-third(); }
         }

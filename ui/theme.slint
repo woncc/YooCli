@@ -280,6 +280,7 @@ export global Theme {
         // washes, so the inset surface flips its veil with the mode.
         ? (root.dark ? #ffffff0e : #0000000a)
         : skin-panel-alt;
+    out property <color> hint-bg: skin-elevated;
     out property <brush> bg-elevated: root.wallpaper-active ? transparent : root.skin-classic
         ? frost(base-bg-elevated, root.panel-alpha)
         : root.skin-aurora

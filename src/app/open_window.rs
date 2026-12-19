@@ -850,16 +850,23 @@ pub(super) fn open_window(
     window_timers.borrow_mut().push(timer);
 
     // OS file drag-and-drop → upload to the active session's SFTP directory,
-    install_window_event_hook(&ctx, &dock_stacks, &activity, &exit_confirmed);
+    let placement = if at.is_none() && cascade_origin.is_none() {
+        store.borrow().window_placement().cloned()
+    } else {
+        None
+    };
+    let restoring_position = placement.is_some();
+    install_window_event_hook(&ctx, &dock_stacks, &activity, &exit_confirmed, placement);
     wire_window_controls(&ctx, &dock_stacks, &exit_confirmed);
 
     // Position once shown (size is only known after the first frame). The
-    // first window centers on the primary monitor; later windows cascade
+    // first window restores its saved location when available; later windows cascade
     // ~40 px from the newest existing window instead of stacking exactly on
     // top of it. The origin was captured above, before this window was
     // registered (registry.newest() would return this window itself).
     {
         let weak = window.as_weak();
+
         let origin = cascade_origin
             .and_then(|w| w.upgrade())
             .map(|w| w.window().position());
@@ -875,7 +882,8 @@ pub(super) fn open_window(
                     w.window()
                         .set_position(slint::PhysicalPosition::new(pos.x + 40, pos.y + 40));
                 }
-                None => center_window(&w),
+                None if !restoring_position => center_window(&w),
+                None => {}
             }
         });
     }

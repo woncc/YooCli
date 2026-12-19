@@ -657,7 +657,8 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         // drives restoration below; this is deterministic and avoids guessing
         // how long Slint/window-manager initialization takes (#278).
         let (ww, wh) = s.window_size();
-        let preferred = (ww > 0.0 && wh > 0.0).then_some((ww, wh));
+        window.set_remember_window(s.remember_window());
+        let preferred = (s.remember_window() && ww > 0.0 && wh > 0.0).then_some((ww, wh));
         pending_window_size_restore.set(preferred);
     }
     {
@@ -812,6 +813,16 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         });
     }
 
+    {
+        let store = store.clone();
+        window.on_set_remember_window(move |enabled| {
+            let mut s = store.borrow_mut();
+            s.set_remember_window(enabled);
+            if let Err(e) = s.save() {
+                tracing::warn!("failed to save window preference: {e}");
+            }
+        });
+    }
     {
         let store = store.clone();
         window.on_set_auto_collapse_home(move |v| {

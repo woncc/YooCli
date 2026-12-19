@@ -71,6 +71,9 @@ pub(super) fn save_layout(
         // valid native geometry as well, because a close can arrive before the
         // last resize callback has reached the UI store.
         s.set_window_size(w, h);
+        if let Some(pos) = window_placement(win.window()) {
+            s.set_window_placement(pos);
+        }
     }
     let _ = s.save();
 }

@@ -2431,10 +2431,31 @@ impl ConfigStore {
         self.cache.sftp_dock = v;
     }
     /// Last window size in logical px; `(0,0)` means unset (use the default).
+    pub fn remember_window(&self) -> bool {
+        !self.cache.forget_window_geometry
+    }
+
+    pub fn set_remember_window(&mut self, enabled: bool) {
+        self.cache.forget_window_geometry = !enabled;
+    }
+
+    pub fn window_placement(&self) -> Option<&WindowPlacement> {
+        self.cache.window_placement.as_ref().filter(|_| self.remember_window())
+    }
+
+    pub fn set_window_placement(&mut self, placement: WindowPlacement) {
+        if self.remember_window() {
+            self.cache.window_placement = Some(placement);
+        }
+    }
+
     pub fn window_size(&self) -> (f32, f32) {
         (self.cache.window_width, self.cache.window_height)
     }
     pub fn set_window_size(&mut self, w: f32, h: f32) {
+        if !self.remember_window() {
+            return;
+        }
         self.cache.window_width = w;
         self.cache.window_height = h;
     }

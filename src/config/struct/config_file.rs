@@ -375,6 +375,10 @@ pub struct ConfigFile {
     pub window_width: f32,
     #[serde(default)]
     pub window_height: f32,
+    #[serde(default)]
+    pub forget_window_geometry: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_placement: Option<WindowPlacement>,
     /// Collapse the bottom SFTP panel on startup (#78).
     #[serde(default)]
     pub collapse_sftp_default: bool,
@@ -531,4 +535,12 @@ pub(crate) struct ExportFile {
     /// Format marker / version so the schema can evolve later.
     pub(crate) meatshell_export: u32,
     pub(crate) sessions: Vec<Session>,
+}
+
+/// Logical offset from the monitor origin. The origin disambiguates identical displays.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WindowPlacement {
+    pub monitor: Option<String>,
+    pub origin: (i32, i32),
+    pub offset: (f64, f64),
 }

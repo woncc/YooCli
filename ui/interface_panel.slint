@@ -915,6 +915,8 @@ export component InterfacePanel inherits Rectangle {
     in-out property <bool> collapse-sidebar-default;
     in-out property <bool> auto-collapse-home: false;
     callback set-auto-collapse-home(bool);
+    in-out property <bool> remember-window: true;
+    callback set-remember-window(bool);
     in-out property <bool> collapse-sftp-default;
     in-out property <bool> sync-upload-enabled;
     in-out property <bool> webdav-enabled;
@@ -3383,6 +3385,15 @@ export component InterfacePanel inherits Rectangle {
                 padding-bottom: 24px;
                 spacing: 0;
                 alignment: start;
+                SectionHeader { text: root.lang-en ? "WINDOW" : "窗口"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Remember window position and size" : "记住窗口位置和大小";
+                    desc: root.lang-en ? "Restore the last window on startup." : "启动时恢复上次关闭的窗口位置和大小。";
+                    Switch {
+                        on: root.remember-window;
+                        toggled(v) => { root.remember-window = v; root.set-remember-window(v); }
+                    }
+                }
                 SectionHeader { text: root.lang-en ? "SIDEBARS" : "侧栏"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Collapse the resource panel by default" : "默认收起资源视图面板";

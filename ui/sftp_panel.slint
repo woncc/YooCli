@@ -1,3 +1,4 @@
+import { HintArea, HoverHint } from "hover_hint.slint";
 import { Theme } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { TabInfo } from "tabs.slint";
@@ -291,7 +292,7 @@ component SftpPlacesButton inherits Rectangle {
     width: 24px; height: 22px;
     border-radius: Theme.radius-sm;
     background: places-ta.has-hover ? Theme.bg-hover : transparent;
-    places-ta := TouchArea {
+    places-ta := HintArea { hint: HoverHint.english ? "Bookmarks and recent folders" : "书签与最近目录";
         mouse-cursor: pointer;
         clicked => {
             root.opened();
@@ -379,7 +380,7 @@ component SftpStarButton inherits Rectangle {
     width: 24px; height: 22px;
     border-radius: Theme.radius-sm;
     background: star-ta.has-hover ? Theme.bg-hover : transparent;
-    star-ta := TouchArea {
+    star-ta := HintArea { hint: root.bookmarked ? (HoverHint.english ? "Remove bookmark" : "移除书签") : (HoverHint.english ? "Bookmark folder" : "收藏目录");
         mouse-cursor: pointer;
         clicked => { root.toggled(); }
     }
@@ -410,7 +411,7 @@ component CheckAllBox inherits Rectangle {
     accessible-label: root.all ? @tr("Clear selection") : @tr("Select all");
     accessible-checked: root.all;
     accessible-action-default => { if (root.total > 0) { root.toggled(!root.all); } }
-    all-ta := TouchArea {
+    all-ta := HintArea { hint: root.all ? (HoverHint.english ? "Clear selection" : "取消全选") : (HoverHint.english ? "Select all" : "全选");
         mouse-cursor: root.total > 0 ? pointer : default;
         enabled: root.total > 0;
         clicked => { root.toggled(!root.all); }
@@ -462,7 +463,7 @@ component LocalPlacesButton inherits Rectangle {
     width: 22px; height: 22px;
     border-radius: Theme.radius-sm;
     background: places-ta.has-hover ? Theme.bg-hover : transparent;
-    places-ta := TouchArea {
+    places-ta := HintArea { hint: HoverHint.english ? "Bookmarks and recent folders" : "书签与最近目录";
         mouse-cursor: pointer;
         clicked => {
             root.opened();
@@ -805,7 +806,7 @@ component LocalPane inherits Rectangle {
                     width: 22px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: up-ta.has-hover ? Theme.bg-hover : transparent;
-                    up-ta := TouchArea {
+                    up-ta := HintArea { hint: HoverHint.english ? "Parent folder" : "返回上级目录";
                         mouse-cursor: pointer;
                         clicked => { root.up(); }
                     }
@@ -833,7 +834,7 @@ component LocalPane inherits Rectangle {
                     width: 22px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: ref-ta.has-hover ? Theme.bg-hover : transparent;
-                    ref-ta := TouchArea {
+                    ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                         mouse-cursor: pointer;
                         clicked => { root.refresh(); }
                     }
@@ -848,7 +849,7 @@ component LocalPane inherits Rectangle {
                     height: 22px;
                     border-radius: Theme.radius-sm;
                     background: ul-ta.has-hover ? Theme.accent-hover : Theme.accent;
-                    ul-ta := TouchArea {
+                    ul-ta := HintArea { hint: HoverHint.english ? "Upload" : "上传";
                         mouse-cursor: pointer;
                         clicked => {
                             if (root.selected-count > 0) {
@@ -872,7 +873,7 @@ component LocalPane inherits Rectangle {
                     width: 22px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: hid-ta.has-hover ? Theme.bg-hover : transparent;
-                    hid-ta := TouchArea {
+                    hid-ta := HintArea { hint: root.show-hidden ? (HoverHint.english ? "Hide hidden files" : "不显示隐藏文件") : (HoverHint.english ? "Show hidden files" : "显示隐藏文件");
                         mouse-cursor: pointer;
                         clicked => { root.toggle-hidden(); }
                     }
@@ -1915,7 +1916,7 @@ export component SftpPanel inherits Rectangle {
                     height: 22px;
                     border-radius: Theme.radius-sm;
                     background: res-exp-ta.has-hover ? Theme.bg-hover : transparent;
-                    res-exp-ta := TouchArea {
+                    res-exp-ta := HintArea { hint: HoverHint.english ? "Expand status" : "展开运行状态";
                         mouse-cursor: pointer;
                         clicked => { root.expand-resource(); }
                     }
@@ -1936,7 +1937,7 @@ export component SftpPanel inherits Rectangle {
                     height: 22px;
                     border-radius: Theme.radius-sm;
                     background: root.panel-mode == "files" ? Theme.accent : (files-tab-ta.has-hover ? Theme.bg-hover : transparent);
-                    files-tab-ta := TouchArea {
+                    files-tab-ta := HintArea { hint: HoverHint.english ? "Files" : "文件";
                         mouse-cursor: pointer;
                         clicked => { root.panel-mode = "files"; }
                     }
@@ -1954,7 +1955,7 @@ export component SftpPanel inherits Rectangle {
                     height: 22px;
                     border-radius: Theme.radius-sm;
                     background: root.panel-mode == "tunnels" ? Theme.accent : (tunnels-tab-ta.has-hover ? Theme.bg-hover : transparent);
-                    tunnels-tab-ta := TouchArea {
+                    tunnels-tab-ta := HintArea { hint: HoverHint.english ? "Tunnels" : "隧道";
                         mouse-cursor: pointer;
                         clicked => { root.panel-mode = "tunnels"; }
                     }
@@ -1981,7 +1982,7 @@ export component SftpPanel inherits Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: compact-up-ta.has-hover ? Theme.bg-hover : transparent;
-                    compact-up-ta := TouchArea {
+                    compact-up-ta := HintArea { hint: HoverHint.english ? "Parent folder" : "返回上级目录";
                         mouse-cursor: pointer;
                         clicked => { root.navigate(".."); }
                     }
@@ -1997,7 +1998,7 @@ export component SftpPanel inherits Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: compact-ref-ta.has-hover ? Theme.bg-hover : transparent;
-                    compact-ref-ta := TouchArea {
+                    compact-ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                         mouse-cursor: pointer;
                         clicked => { root.refresh(root.current-path); }
                     }
@@ -2109,7 +2110,7 @@ export component SftpPanel inherits Rectangle {
                         width: 24px; height: 22px;
                         border-radius: Theme.radius-sm;
                         background: copy-ta.has-hover ? Theme.bg-hover : transparent;
-                        copy-ta := TouchArea {
+                        copy-ta := HintArea { hint: HoverHint.english ? "Copy path" : "复制路径";
                             mouse-cursor: pointer;
                             clicked => {
                                 path-input.select-all();
@@ -2127,7 +2128,7 @@ export component SftpPanel inherits Rectangle {
                         width: 24px; height: 22px;
                         border-radius: Theme.radius-sm;
                         background: pj-ta.has-hover ? Theme.bg-hover : transparent;
-                        pj-ta := TouchArea {
+                        pj-ta := HintArea { hint: HoverHint.english ? "Paste path and go" : "粘贴路径并跳转";
                             mouse-cursor: pointer;
                             clicked => {
                                 path-input.select-all();
@@ -2144,7 +2145,7 @@ export component SftpPanel inherits Rectangle {
                         width: 24px; height: 22px;
                         border-radius: Theme.radius-sm;
                         background: up-ta.has-hover ? Theme.bg-hover : transparent;
-                        up-ta := TouchArea {
+                        up-ta := HintArea { hint: HoverHint.english ? "Parent folder" : "返回上级目录";
                             mouse-cursor: pointer;
                             clicked => { root.navigate(".."); }
                         }
@@ -2158,7 +2159,7 @@ export component SftpPanel inherits Rectangle {
                         width: 24px; height: 22px;
                         border-radius: Theme.radius-sm;
                         background: ref-ta.has-hover ? Theme.bg-hover : transparent;
-                        ref-ta := TouchArea {
+                        ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                             mouse-cursor: pointer;
                             clicked => { root.refresh(root.current-path); }
                         }
@@ -2179,7 +2180,7 @@ export component SftpPanel inherits Rectangle {
                     background: root.side-docked
                         ? (ul-ta.has-hover ? Theme.bg-hover : transparent)
                         : (ul-ta.has-hover ? Theme.accent-hover : Theme.accent);
-                    ul-ta := TouchArea {
+                    ul-ta := HintArea { hint: HoverHint.english ? "Upload" : "上传";
                         mouse-cursor: pointer;
                         clicked => { ul-menu.show(); }
                     }
@@ -2241,7 +2242,7 @@ export component SftpPanel inherits Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: dls-ta.has-hover ? Theme.bg-hover : transparent;
-                    dls-ta := TouchArea { mouse-cursor: pointer; clicked => { root.download-selected(); } }
+                    dls-ta := HintArea { hint: HoverHint.english ? "Download selected" : "下载选中项"; mouse-cursor: pointer; clicked => { root.download-selected(); } }
                     Text { text: "\u{E2C4}"; font-family: "Material Icons"; color: Theme.text-secondary;
                            font-size: Theme.fs-md; horizontal-alignment: center; vertical-alignment: center; }
                 }
@@ -2249,7 +2250,7 @@ export component SftpPanel inherits Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: dels-ta.has-hover ? Theme.danger.with-alpha(0.18) : transparent;
-                    dels-ta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-selected(); } }
+                    dels-ta := HintArea { hint: HoverHint.english ? "Delete selected" : "删除选中项"; mouse-cursor: pointer; clicked => { root.delete-selected(); } }
                     Text { text: "\u{E872}"; font-family: "Material Icons"; color: Theme.danger;
                            font-size: Theme.fs-md; horizontal-alignment: center; vertical-alignment: center; }
                 }
@@ -2264,7 +2265,7 @@ export component SftpPanel inherits Rectangle {
                     height: 22px;
                     border-radius: Theme.radius-sm;
                     background: root.dual ? Theme.accent : (dual-ta.has-hover ? Theme.bg-hover : transparent);
-                    dual-ta := TouchArea {
+                    dual-ta := HintArea { hint: root.dual ? (HoverHint.english ? "Single pane" : "切换为单栏") : (HoverHint.english ? "Dual pane" : "切换为双栏");
                         mouse-cursor: pointer;
                         clicked => { root.toggle-dual(); }
                     }
@@ -2283,7 +2284,7 @@ export component SftpPanel inherits Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
                     background: min-ta.has-hover ? Theme.bg-hover : transparent;
-                    min-ta := TouchArea {
+                    min-ta := HintArea { hint: root.collapsed ? (HoverHint.english ? "Expand SFTP" : "展开 SFTP") : (HoverHint.english ? "Collapse SFTP" : "收起 SFTP");
                         mouse-cursor: pointer;
                         clicked => { root.toggle-collapsed(); }
                     }
@@ -2383,7 +2384,7 @@ export component SftpPanel inherits Rectangle {
                         height: 22px;
                         border-radius: Theme.radius-sm;
                         background: compact-more-ta.has-hover ? Theme.bg-hover : transparent;
-                        compact-more-ta := TouchArea {
+                        compact-more-ta := HintArea { hint: HoverHint.english ? "More actions" : "更多操作";
                             mouse-cursor: pointer;
                             clicked => { compact-more-menu.show(); }
                         }
@@ -2737,7 +2738,7 @@ export component SftpPanel inherits Rectangle {
                             width: 24px; height: 22px;
                             border-radius: Theme.radius-sm;
                             background: pane-copy-ta.has-hover ? Theme.bg-hover : transparent;
-                            pane-copy-ta := TouchArea {
+                            pane-copy-ta := HintArea { hint: HoverHint.english ? "Copy path" : "复制路径";
                                 mouse-cursor: pointer;
                                 clicked => {
                                     pane-path-input.select-all();
@@ -2753,7 +2754,7 @@ export component SftpPanel inherits Rectangle {
                             width: 24px; height: 22px;
                             border-radius: Theme.radius-sm;
                             background: pane-paste-ta.has-hover ? Theme.bg-hover : transparent;
-                            pane-paste-ta := TouchArea {
+                            pane-paste-ta := HintArea { hint: HoverHint.english ? "Paste path and go" : "粘贴路径并跳转";
                                 mouse-cursor: pointer;
                                 clicked => {
                                     pane-path-input.select-all();
@@ -2769,7 +2770,7 @@ export component SftpPanel inherits Rectangle {
                             width: 24px; height: 22px;
                             border-radius: Theme.radius-sm;
                             background: pane-up-ta.has-hover ? Theme.bg-hover : transparent;
-                            pane-up-ta := TouchArea {
+                            pane-up-ta := HintArea { hint: HoverHint.english ? "Parent folder" : "返回上级目录";
                                 mouse-cursor: pointer;
                                 clicked => { root.navigate(".."); }
                             }
@@ -2780,7 +2781,7 @@ export component SftpPanel inherits Rectangle {
                             width: 24px; height: 22px;
                             border-radius: Theme.radius-sm;
                             background: pane-ref-ta.has-hover ? Theme.bg-hover : transparent;
-                            pane-ref-ta := TouchArea {
+                            pane-ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                                 mouse-cursor: pointer;
                                 clicked => { root.refresh(root.current-path); }
                             }
@@ -2795,7 +2796,7 @@ export component SftpPanel inherits Rectangle {
                             background: root.side-docked
                                 ? (pane-ul-ta.has-hover ? Theme.bg-hover : transparent)
                                 : (pane-ul-ta.has-hover ? Theme.accent-hover : Theme.accent);
-                            pane-ul-ta := TouchArea {
+                            pane-ul-ta := HintArea { hint: HoverHint.english ? "Upload" : "上传";
                                 mouse-cursor: pointer;
                                 clicked => { root.upload-clicked(root.current-path, false); }
                             }
