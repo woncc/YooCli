@@ -370,11 +370,14 @@ component AuthChoice inherits Rectangle {
 
 // One left-nav row (icon + label).
 component NavItem inherits Rectangle {
+    in property <bool> nested;
+    in property <bool> expandable;
+    in property <bool> expanded;
     in property <string> icon;
     in property <string> label;
     in property <bool> active;
     callback clicked();
-    height: 30px;
+    height: root.nested ? 27px : 31px;
     border-radius: 6px;
     background: root.active ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
     ta := TouchArea {
@@ -382,14 +385,22 @@ component NavItem inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: root.nested ? 23px : 10px;
+        padding-right: 6px;
         spacing: 9px;
-        Text { text: root.icon; font-family: "Material Icons";
+        if !root.nested : Text { text: root.icon; font-family: "Material Icons";
                color: root.active ? Theme.text-primary : Theme.text-secondary;
                font-size: 15px * Theme.panel-font; vertical-alignment: center; }
         Text { text: root.label;
-               color: root.active ? Theme.text-primary : Theme.text-secondary;
-               font-size: 13px * Theme.panel-font; vertical-alignment: center; horizontal-stretch: 1; }
+               color: root.active || root.expanded ? Theme.text-primary : Theme.text-secondary;
+               font-weight: root.expanded ? 600 : 400;
+               font-size: (root.nested ? 12px : 13px) * Theme.panel-font;
+               overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.expandable : Text {
+            text: root.expanded ? "\u{E5CF}" : "\u{E5CC}";
+            font-family: "Material Icons"; font-size: 14px;
+            color: Theme.text-muted; vertical-alignment: center;
+        }
     }
 }
 
@@ -1012,9 +1023,16 @@ export component InterfacePanel inherits Rectangle {
 
     // Page shown when the panel opens; "agents" when opened from the tab
     // bar's launch menu (#427).
-    in property <string> start-page: "font";
+    in property <string> app-version;
+    callback change-language();
+    callback show-shortcuts();
+    callback open-repo();
+    in property <string> start-page: "input";
     property <string> ifd-page: root.start-page;
 
+    property <bool> general-expanded: root.ifd-page == "input" || root.ifd-page == "download" || root.ifd-page == "update";
+    property <bool> appearance-expanded: root.ifd-page == "font" || root.ifd-page == "term-colors" || root.ifd-page == "renderer" || root.ifd-page == "output" || root.ifd-page == "wallpaper";
+    property <bool> sessions-expanded: root.ifd-page == "connection" || root.ifd-page == "credentials" || root.ifd-page == "sync" || root.ifd-page == "session-log";
     // --- Settings search ----------------------------------------------------
     // Rust searches an index built from this file (labels, descriptions,
     // section headers, option text — both languages).
@@ -1025,11 +1043,16 @@ export component InterfacePanel inherits Rectangle {
         root.settings-query = q;
         root.settings-hits = q == "" ? [] : root.search-settings(q, root.lang-en);
     }
-    function open-settings-hit(h: SettingsHit) {
+    function select-page(page: string) {
         search-box.text = "";
         root.run-settings-search("");
-        root.ifd-page = h.page;
+        // Section titles from search open the same first child as the nav.
+        root.ifd-page = page == "appearance" ? "font" : page == "sessions" ? "connection" : page;
         settings-scroll.content-y = 0;
+        if page == "backup" { root.backup-page-opened(); }
+    }
+    function open-settings-hit(h: SettingsHit) {
+        root.select-page(h.page);
         SettingsFocus.request += 1;
         SettingsFocus.label = h.focus;
     }
@@ -1229,7 +1252,7 @@ export component InterfacePanel inherits Rectangle {
             nav-scroll := ScrollView {
                 y: 44px;
                 width: 100%;
-                height: parent.height - 44px;
+                height: parent.height - 88px;
                 content-width: self.visible-width;
                 content-height: max(self.visible-height, nav-items.preferred-height);
                 nav-items := VerticalLayout {
@@ -1239,106 +1262,143 @@ export component InterfacePanel inherits Rectangle {
                     spacing: 2px;
                     alignment: start;
                 NavItem {
+                    icon: "\u{E8B8}"; label: root.lang-en ? "General" : "通用";
+                    active: root.ifd-page == "input";
+                    expandable: true; expanded: root.general-expanded;
+                    clicked => { root.select-page("input"); }
+                }
+                if root.general-expanded : NavItem {
+                    nested: true;
+                    icon: "\u{E2C4}"; label: root.lang-en ? "Download" : "下载";
+                    active: root.ifd-page == "download";
+                    clicked => { root.select-page("download"); }
+                }
+                if root.general-expanded : NavItem {
+                    nested: true;
+                    icon: "\u{E923}"; label: root.lang-en ? "Updates" : "软件更新";
+                    active: root.ifd-page == "update";
+                    clicked => { root.select-page("update"); }
+                }
+                NavItem {
+                    icon: "\u{E40A}"; label: root.lang-en ? "Appearance" : "外观";
+                    active: root.ifd-page == "appearance";
+                    expandable: true; expanded: root.appearance-expanded;
+                    clicked => { root.select-page("appearance"); }
+                }
+                if root.appearance-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E167}"; label: root.lang-en ? "Font" : "字体";
                     active: root.ifd-page == "font";
-                    clicked => { root.ifd-page = "font"; }
+                    clicked => { root.select-page("font"); }
                 }
-                NavItem {
+                if root.appearance-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E40A}"; label: root.lang-en ? "Terminal colors" : "终端配色";
                     active: root.ifd-page == "term-colors";
-                    clicked => { root.ifd-page = "term-colors"; }
+                    clicked => { root.select-page("term-colors"); }
                 }
-                NavItem {
-                    icon: "\u{E312}"; label: root.lang-en ? "Input" : "输入";
-                    active: root.ifd-page == "input";
-                    clicked => { root.ifd-page = "input"; }
-                }
-                NavItem {
+                if root.appearance-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E1B1}"; label: root.lang-en ? "Rendering" : "渲染";
                     active: root.ifd-page == "renderer";
-                    clicked => { root.ifd-page = "renderer"; }
+                    clicked => { root.select-page("renderer"); }
                 }
-                NavItem {
+                if root.appearance-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E8D4}"; label: root.lang-en ? "Output" : "输出高亮";
                     active: root.ifd-page == "output";
-                    clicked => { root.ifd-page = "output"; }
+                    clicked => { root.select-page("output"); }
                 }
-                NavItem {
+                if root.appearance-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E1BC}"; label: root.lang-en ? "Wallpaper & theme" : "壁纸与主题";
                     active: root.ifd-page == "wallpaper";
-                    clicked => { root.ifd-page = "wallpaper"; }
+                    clicked => { root.select-page("wallpaper"); }
                 }
                 NavItem {
+                    icon: "\u{E873}"; label: root.lang-en ? "Sessions" : "会话";
+                    active: root.ifd-page == "sessions";
+                    expandable: true; expanded: root.sessions-expanded;
+                    clicked => { root.select-page("sessions"); }
+                }
+                if root.sessions-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E8BE}"; label: root.lang-en ? "Connection" : "连接";
                     active: root.ifd-page == "connection";
-                    clicked => { root.ifd-page = "connection"; }
+                    clicked => { root.select-page("connection"); }
                 }
-                NavItem {
+                if root.sessions-expanded : NavItem {
+                    nested: true;
                     icon: "\u{E0DA}"; label: root.lang-en ? "Credentials" : "认证管理";
                     active: root.ifd-page == "credentials";
-                    clicked => { root.ifd-page = "credentials"; }
+                    clicked => { root.select-page("credentials"); }
+                }
+                if root.sessions-expanded : NavItem {
+                    nested: true;
+                    icon: "\u{E627}"; label: root.lang-en ? "Session sync" : "会话同步";
+                    active: root.ifd-page == "sync";
+                    clicked => { root.select-page("sync"); }
+                }
+                if root.sessions-expanded : NavItem {
+                    nested: true;
+                    icon: "\u{E873}"; label: root.lang-en ? "Session log" : "会话日志";
+                    active: root.ifd-page == "session-log";
+                    clicked => { root.select-page("session-log"); }
                 }
                 NavItem {
                     icon: "\u{E2C7}"; label: "SFTP";
                     active: root.ifd-page == "sftp";
-                    clicked => { root.ifd-page = "sftp"; }
-                }
-                NavItem {
-                    icon: "\u{EB8E}"; label: root.lang-en ? "Local shells" : "本地终端";
-                    active: root.ifd-page == "shells";
-                    clicked => { root.ifd-page = "shells"; }
-                }
-                if root.is-windows : NavItem {
-                    icon: "\u{E30A}"; label: "WSL";
-                    active: root.ifd-page == "wsl";
-                    clicked => { root.ifd-page = "wsl"; }
-                }
-                NavItem {
-                    icon: "\u{F06C}"; label: root.lang-en ? "AI agents" : "AI 智能体";
-                    active: root.ifd-page == "agents";
-                    clicked => { root.ifd-page = "agents"; }
+                    clicked => { root.select-page("sftp"); }
                 }
                 NavItem {
                     icon: "\u{E5CB}"; label: root.lang-en ? "Sidebars" : "侧栏";
                     active: root.ifd-page == "sidebar";
-                    clicked => { root.ifd-page = "sidebar"; }
+                    clicked => { root.select-page("sidebar"); }
                 }
                 NavItem {
-                    icon: "\u{E627}"; label: root.lang-en ? "Session sync" : "会话同步";
-                    active: root.ifd-page == "sync";
-                    clicked => { root.ifd-page = "sync"; }
+                    icon: "\u{EB8E}"; label: root.lang-en ? "Local shells" : "本地终端";
+                    active: root.ifd-page == "shells";
+                    clicked => { root.select-page("shells"); }
+                }
+                if root.is-windows : NavItem {
+                    icon: "\u{E30A}"; label: "WSL";
+                    active: root.ifd-page == "wsl";
+                    clicked => { root.select-page("wsl"); }
+                }
+                NavItem {
+                    icon: "\u{F06C}"; label: root.lang-en ? "AI agents" : "AI 智能体";
+                    active: root.ifd-page == "agents";
+                    clicked => { root.select-page("agents"); }
                 }
                 NavItem {
                     icon: "\u{E2C2}"; label: "WebDAV";
                     active: root.ifd-page == "webdav";
-                    clicked => { root.ifd-page = "webdav"; }
+                    clicked => { root.select-page("webdav"); }
                 }
                 NavItem {
                     icon: "\u{E8BA}"; label: root.lang-en ? "Backup & restore" : "备份与恢复";
                     active: root.ifd-page == "backup";
-                    clicked => { root.ifd-page = "backup"; root.backup-page-opened(); }
-                }
-                NavItem {
-                    icon: "\u{E2C4}"; label: root.lang-en ? "Download" : "下载";
-                    active: root.ifd-page == "download";
-                    clicked => { root.ifd-page = "download"; }
-                }
-                NavItem {
-                    icon: "\u{E873}"; label: root.lang-en ? "Session log" : "会话日志";
-                    active: root.ifd-page == "session-log";
-                    clicked => { root.ifd-page = "session-log"; }
+                    clicked => { root.select-page("backup"); }
                 }
                 NavItem {
                     icon: "\u{E335}"; label: "MCP";
                     active: root.ifd-page == "mcp";
-                    clicked => { root.ifd-page = "mcp"; }
-                }
-                NavItem {
-                    icon: "\u{E923}"; label: root.lang-en ? "Updates" : "软件更新";
-                    active: root.ifd-page == "update";
-                    clicked => { root.ifd-page = "update"; }
+                    clicked => { root.select-page("mcp"); }
                 }
                 }
+            }
+            // Keep About reachable even when the current category scrolls.
+            Rectangle {
+                x: 10px; y: parent.height - 44px;
+                width: parent.width - 20px; height: 1px;
+                background: Theme.border-subtle;
+            }
+            NavItem {
+                x: 10px; y: parent.height - 38px;
+                width: parent.width - 20px;
+                icon: "\u{E88E}"; label: root.lang-en ? "About" : "关于";
+                active: root.ifd-page == "about";
+                clicked => { root.select-page("about"); }
             }
         }
         // --- Right content -------------------------------------------------
@@ -1436,6 +1496,29 @@ export component InterfacePanel inherits Rectangle {
                     height: self.preferred-height;
                     alignment: start;
                     spacing: 0px;
+
+            if root.ifd-page == "about" : VerticalLayout {
+                padding: 24px; spacing: 12px; alignment: start;
+                SectionHeader { text: root.lang-en ? "ABOUT" : "关于"; height: 24px; }
+                HorizontalLayout {
+                    spacing: 16px; alignment: start;
+                    Image { source: @image-url("../assets/icon.png"); width: 64px; height: 64px; }
+                    VerticalLayout {
+                        alignment: center; spacing: 4px;
+                        Text { text: "HiCli"; font-size: 24px; font-weight: 700; color: Theme.text-primary; }
+                        Text { text: "v" + root.app-version; font-size: Theme.fs-sm; color: Theme.text-secondary; }
+                    }
+                }
+                Text {
+                    text: @tr("meatshell — a lightweight Rust + Slint SSH client by 'lil meatball'");
+                    wrap: word-wrap; color: Theme.text-secondary; font-size: Theme.fs-md;
+                }
+                SettingRow {
+                    label: root.lang-en ? "Upstream project" : "上游项目";
+                    GhostButton { text: "github.com/yituorou/meatshell"; clicked => { root.open-repo(); } }
+                }
+                Text { text: "MIT / Apache-2.0"; color: Theme.text-muted; font-size: Theme.fs-sm; }
+            }
 
             // --- Font page ---------------------------------------------
             if root.ifd-page == "font" : VerticalLayout {
@@ -1576,6 +1659,24 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
 
+                SectionHeader { text: root.lang-en ? "GENERAL" : "通用"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Language" : "语言";
+                    desc: root.lang-en ? "Interface language" : "界面显示语言";
+                    GhostButton {
+                        text: root.lang-en ? "切换到简体中文" : "Switch to English";
+                        clicked => { root.change-language(); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Keyboard shortcuts" : "快捷键";
+                    desc: root.lang-en ? "View, edit or reset key bindings" : "查看、编辑或重置快捷键";
+                    GhostButton {
+                        text: root.lang-en ? "Edit shortcuts" : "编辑快捷键";
+                        clicked => { root.show-shortcuts(); }
+                    }
+                }
+                Rectangle { height: 12px; }
                 SectionHeader { text: root.lang-en ? "INPUT" : "输入"; height: 24px; }
                 SettingRow {
                     label: @tr("Right-click copy or paste");

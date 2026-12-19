@@ -139,6 +139,10 @@ pub(super) fn refresh_panes(
     // With the custom title bar the toolbar icons sit in the title bar, so the
     // tab row no longer needs to keep room for them.
     let toolbar_in_tab_row = !window.get_custom_titlebar();
+    let compact_toolbar = toolbar_in_tab_row
+        && panes.iter().any(|p| p.x + p.w >= cw - 0.5 && p.y <= 0.5 && p.w < 500.0);
+    window.set_compact_toolbar(compact_toolbar);
+    let toolbar_width = if compact_toolbar { 112.0 } else { 320.0 };
 
     let pane_infos: Vec<PaneInfo> = panes
         .iter()
@@ -166,9 +170,8 @@ pub(super) fn refresh_panes(
                 h: p.h,
                 active_id: p.active.clone().into(),
                 focused: p.focused,
-                // Room for the seven top-right toolbar icons (30px each, incl. the
-                // pin #450 and Updates) — only when they float over the tab row (macOS).
-                reserve_right: if top_right && toolbar_in_tab_row { 240.0 } else { 0.0 },
+                // Reserve the actual strip used by the top-right pane only.
+                reserve_right: if top_right && toolbar_in_tab_row { toolbar_width } else { 0.0 },
                 tabs: ModelRc::from(Rc::new(VecModel::from(tabs))),
             }
         })

@@ -517,7 +517,7 @@ component EditableShortcutRow inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "meatshell";
+    title: "HiCli";
     icon: @image-url("../assets/icon.png");
     // Frameless when we draw our own title bar (#119); Rust sets custom-titlebar
     // true on Windows/Linux. Slint maps no-frame → winit set_decorations(false).
@@ -575,7 +575,7 @@ export component AppWindow inherits Window {
 
     // --- Top-right popups --------------------------------------------------
     in-out property <bool> download-open: false;  // download manager popup
-    in-out property <bool> settings-open: false;  // settings menu popup
+    in-out property <bool> settings-open: false;  // connection tools popup
 
     // Immersive custom title bar (#119). Rust sets `custom-titlebar` true on
     // Windows/Linux (frameless); macOS keeps native decorations. The callbacks
@@ -905,7 +905,7 @@ export component AppWindow inherits Window {
     // Centred, snapped to whole logical pixels: a half-pixel origin makes the
     // card's text render on subpixel offsets and look blurry (#v0.5).
     property <length> ifd-w: min(root.width - 32px, max(560px, 720px * Theme.panel-font));
-    property <length> ifd-h: min(root.height - 32px, max(320px, 480px * Theme.panel-font));
+    property <length> ifd-h: min(root.height - 32px, max(320px, 570px * Theme.panel-font));
     property <length> ifd-x: round((root.width - root.ifd-w) / 2 / 1px) * 1px;
     property <length> ifd-y: round((root.height - root.ifd-h) / 2 / 1px) * 1px;
     property <bool> ifd-dragging;
@@ -923,7 +923,7 @@ export component AppWindow inherits Window {
     changed interface-open => {
         // A later open from the toolbar starts on the first page again.
         if (!root.interface-open) {
-            root.interface-start-page = "font";
+            root.interface-start-page = "input";
         }
         if (root.interface-open) {
             root.ifd-dragging = false;
@@ -1015,6 +1015,7 @@ export component AppWindow inherits Window {
     changed term-fullscreen => {
         if (root.term-fullscreen) {
             root.settings-open = false;
+            root.more-open = false;
             root.download-open = false;
         }
         root.dock-layout-changed();
@@ -1317,7 +1318,7 @@ export component AppWindow inherits Window {
     // Rebuild the launch menu, the "agents" group and the settings list.
     callback refresh-agent-launchers();
     // Settings page to show when the panel opens (see InterfacePanel).
-    in-out property <string> interface-start-page: "font";
+    in-out property <string> interface-start-page: "input";
     // Bumped by Rust whenever the sessions model is rebuilt wholesale
     // (set_vec). A rebuild destroys the dragging row's pointer grab, so
     // Welcome watches this to clear its shared drag state instead of
@@ -1496,11 +1497,12 @@ export component AppWindow inherits Window {
         root.agent-dir-open ? ModalKind.agent-dir :
         root.dialog-open ? ModalKind.session :
         root.quick-cmd-manage-open ? ModalKind.quick-commands :
+        root.shortcuts-open ? ModalKind.shortcuts :
         root.interface-open ? ModalKind.settings :
-        root.about-open ? ModalKind.about :
-        root.shortcuts-open ? ModalKind.shortcuts : ModalKind.none;
+        root.about-open ? ModalKind.about : ModalKind.none;
     out property <bool> modal-open: root.active-modal != ModalKind.none;
     changed active-modal => {
+        root.more-open = false;
         if !root.modal-open {
             shortcut-scope.focus();
             root.terminal-focus-sequence += 1;
@@ -2064,7 +2066,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Text {
-                            text: "meatshell";
+                            text: "HiCli";
                             color: Theme.text-secondary;
                             font-size: Theme.fs-sm;
                         }
@@ -2297,6 +2299,7 @@ export component AppWindow inherits Window {
                 background: Theme.bg-panel;
                 clip: true;
                 Welcome {
+                    mask-list: root.mask-list;
                     width: parent.width;
                     height: parent.height;
                     compact: true;
@@ -2737,6 +2740,7 @@ export component AppWindow inherits Window {
                     // Welcome tab — fill the content area explicitly (some renderers
                     // don't auto-fill, which spread the header/card apart) (#dock).
                     if pane.active-id == "welcome" : Welcome {
+                        mask-list: root.mask-list;
                         width: parent.width;
                         height: parent.height;
                         sessions: root.sessions;
@@ -3412,6 +3416,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 if gp.kind == "welcome" : Welcome {
+                    mask-list: root.mask-list;
                     width: parent.width;
                     height: parent.height;
                     compact: true;
@@ -3696,7 +3701,32 @@ export component AppWindow inherits Window {
         }
     }
 
-    // App toolbar icons (settings/download/theme/sync). They sit at the top-right
+    // On narrow tab strips keep tools and settings visible. The remaining
+    // controls share the same bindings in the overflow strip.
+    in property <bool> compact-toolbar;
+    property <bool> more-open;
+    property <bool> mask-list;
+    changed compact-toolbar => { root.more-open = false; }
+    changed more-open => {
+        if root.more-open { root.settings-open = false; root.download-open = false; }
+    }
+    if root.more-open : TouchArea {
+        width: 100%; height: 100%;
+        clicked => { root.more-open = false; }
+    }
+    if root.more-open : Rectangle {
+        x: root.width - root.toolbar-x-off - 250px;
+        y: root.toolbar-popup-y;
+        width: 246px; height: 34px;
+        background: Theme.popup-bg;
+        border-radius: Theme.radius-md;
+        border-color: Theme.border-strong; border-width: 1px;
+        TouchArea {}
+    }
+    property <bool> show-actions: !root.term-fullscreen && (!root.compact-toolbar || root.more-open);
+    property <length> action-y: root.compact-toolbar ? root.toolbar-popup-y + 4px : root.toolbar-y;
+    property <length> action-right: root.width - root.toolbar-x-off - (root.compact-toolbar ? 10px : 94px);
+    // App toolbar icons sit at the top-right
     // of the tab row — below the custom title bar when frameless (y offset), or
     // at the very top on macOS where the native title bar is separate (#119).
     IconBtn {
@@ -3704,12 +3734,34 @@ export component AppWindow inherits Window {
         visible: !root.term-fullscreen;
         icon: "\u{E8B8}";
         tooltip: root.lang-en ? "Settings" : "设置";
-        active: root.settings-open;
-        clicked => { root.settings-open = !root.settings-open; root.download-open = false; root.ssh-import-hint = ""; }
+        active: root.interface-open;
+        clicked => { root.interface-open = true; }
     }
     IconBtn {
         x: root.width - 64px - root.toolbar-x-off; y: root.toolbar-y;
         visible: !root.term-fullscreen;
+        icon: "\u{E869}";
+        tooltip: root.lang-en ? "Tools" : "工具";
+        active: root.settings-open;
+        clicked => {
+            root.more-open = false;
+            root.download-open = false;
+            root.ssh-import-hint = "";
+            root.settings-open = !root.settings-open;
+        }
+    }
+    if root.compact-toolbar && !root.term-fullscreen : IconBtn {
+        x: root.width - 94px - root.toolbar-x-off; y: root.toolbar-y;
+        icon: "\u{E5D3}";
+        tooltip: root.lang-en ? "More actions" : "更多操作";
+        active: root.more-open;
+        badge: root.update-available;
+        breathe: root.has-active-transfers;
+        clicked => { root.more-open = !root.more-open; }
+    }
+    IconBtn {
+        x: root.action-right; y: root.action-y;
+        visible: root.show-actions;
         icon: "\u{E8D5}";   // Material "swap_vert" — symmetrical up+down arrows, clearer "transfer" semantic
         tooltip: @tr("Transfers manager");
         active: root.download-open;
@@ -3717,15 +3769,15 @@ export component AppWindow inherits Window {
         // corner; the dot was visually loud and broke the icon's silhouette
         // (#breathing-light).
         breathe: root.has-active-transfers;
-        clicked => { root.download-open = !root.download-open; root.settings-open = false; }
+        clicked => { root.more-open = false; root.download-open = !root.download-open; root.settings-open = false; }
     }
     // (Removed) External breathing-dot Rectangle that previously sat on the
     // top-left of the Transfers button. The pulse now lives on the IconBtn's
     // own background via `breathe: root.has-active-transfers` above, so the
     // icon stays clean and no stray dot shows over the toolbar (#breathing-light).
     IconBtn {
-        x: root.width - 94px - root.toolbar-x-off; y: root.toolbar-y;
-        visible: !root.term-fullscreen;
+        x: root.action-right - 30px; y: root.action-y;
+        visible: root.show-actions;
         icon: Theme.dark ? "\u{E518}" : "\u{E51C}";
         // Neutral like its neighbours (#579): the amber sun / indigo moon were
         // the only decorative colours in the row, so the cluster read as a mix
@@ -3734,8 +3786,8 @@ export component AppWindow inherits Window {
         clicked => { root.toggle-theme(); }
     }
     IconBtn {
-        x: root.width - 124px - root.toolbar-x-off; y: root.toolbar-y;
-        visible: !root.term-fullscreen;
+        x: root.action-right - 60px; y: root.action-y;
+        visible: root.show-actions;
         icon: "\u{E627}";
         active: root.sync-input;
         tooltip: root.lang-en
@@ -3744,8 +3796,8 @@ export component AppWindow inherits Window {
         clicked => { root.sync-input = !root.sync-input; root.set-sync-input(root.sync-input); }
     }
     IconBtn {
-        x: root.width - 154px - root.toolbar-x-off; y: root.toolbar-y;
-        visible: !root.term-fullscreen;
+        x: root.action-right - 90px; y: root.action-y;
+        visible: root.show-actions;
         icon: "\u{E86F}";   // Material "code" — command bar
         // No permanent `active`: the command bar is shown by default, so an
         // always-on highlight looked like a stuck pressed state in the idle
@@ -3757,8 +3809,8 @@ export component AppWindow inherits Window {
         clicked => { root.cmd-bar-hidden = !root.cmd-bar-hidden; root.set-cmd-bar-hidden(root.cmd-bar-hidden); }
     }
     IconBtn {
-        x: root.width - 184px - root.toolbar-x-off; y: root.toolbar-y;
-        visible: !root.term-fullscreen;
+        x: root.action-right - 150px; y: root.action-y;
+        visible: root.show-actions;
         icon: "\u{F10D}";   // Material "push_pin" — always on top (#450)
         active: root.pinned;
         tooltip: root.lang-en
@@ -3766,11 +3818,31 @@ export component AppWindow inherits Window {
             : (root.pinned ? "取消置顶" : "窗口置顶");
         clicked => { root.pinned = !root.pinned; root.pinned-changed(root.pinned); }
     }
+    IconBtn {
+        x: root.action-right - 120px; y: root.action-y;
+        visible: root.show-actions;
+        icon: root.mask-list ? "\u{E8F5}" : "\u{E8F4}";
+        active: root.mask-list;
+        tooltip: root.lang-en
+            ? (root.mask-list ? "Show session list details" : "Hide session list details")
+            : (root.mask-list ? "显示会话列表详情" : "隐藏会话列表详情");
+        clicked => { root.mask-list = !root.mask-list; }
+    }
+    IconBtn {
+        x: root.action-right - 180px; y: root.action-y;
+        visible: root.show-actions;
+        icon: root.zen-mode ? "\u{E5D1}" : "\u{E5D0}";
+        active: root.zen-mode;
+        tooltip: root.lang-en
+            ? (root.zen-mode ? "Exit focus mode" : "Focus mode")
+            : (root.zen-mode ? "退出专注" : "专注");
+        clicked => { root.more-open = false; root.toggle-zen-key(); }
+    }
     // Updates: a quiet red dot instead of a popup banner when a newer release
     // is found; clicking opens Settings → Updates, which holds every action.
     IconBtn {
-        x: root.width - 214px - root.toolbar-x-off; y: root.toolbar-y;
-        visible: !root.term-fullscreen;
+        x: root.action-right - 210px; y: root.action-y;
+        visible: root.show-actions;
         icon: "\u{E2C0}";   // Material "cloud_download"
         badge: root.update-available;
         tooltip: root.update-available
@@ -4149,7 +4221,7 @@ export component AppWindow inherits Window {
     // Process monitor is now ProcWindow (a detachable top-level window); the
     // former in-app overlay was removed in favour of a real OS window (#23).
 
-    // --- Settings menu popup (top-right) ----------------------------------
+    // --- Connection tools popup (top-right) ----------------------------------
     // Click-outside-to-close backdrop (same pattern as the download popup).
     if root.settings-open : TouchArea {
         width: parent.width;
@@ -4157,10 +4229,10 @@ export component AppWindow inherits Window {
         clicked => { root.settings-open = false; }
     }
     Rectangle {
-        // Follow the gear button: it shifts by toolbar-x/y-off when the resource
+        // Follow the tools button: it shifts by toolbar-x/y-off when the resource
         // panel docks right/top, so the menu must shift the same amount or it ends
         // up floating over the resource panel (#dock).
-        x: parent.width - 196px - root.toolbar-x-off;
+        x: parent.width - 236px - root.toolbar-x-off;
         y: root.toolbar-popup-y;
         width: 198px;
         // Size to the menu's content so adding/removing items (or the
@@ -4179,28 +4251,6 @@ export component AppWindow inherits Window {
         menu-vl := VerticalLayout {
             padding: 4px;
             spacing: 1px;
-            // Interface (font) settings.
-            Rectangle {
-                height: 28px;
-                border-radius: Theme.radius-sm;
-                background: iface-ta.has-hover ? Theme.bg-hover : transparent;
-                iface-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.settings-open = false;
-                        root.interface-open = true;
-                    }
-                }
-                HorizontalLayout {
-                    padding-left: 8px; spacing: 8px;
-                    Text { text: "\u{E429}"; font-family: "Material Icons"; // tune
-                           color: Theme.text-secondary; font-size: Theme.fs-sm;
-                           vertical-alignment: center; }
-                    Text { text: root.lang-en ? "Interface" : "界面";
-                           color: Theme.text-primary; font-size: Theme.fs-md;
-                           vertical-alignment: center; horizontal-stretch: 1; }
-                }
-            }
             // Export all connections to a portable file (#46).
             Rectangle {
                 height: 28px;
@@ -4296,70 +4346,6 @@ export component AppWindow inherits Window {
                             overflow: elide;
                         }
                     }
-                }
-            }
-            // Language toggle: shows the language you'll switch TO.
-            Rectangle {
-                height: 28px;
-                border-radius: Theme.radius-sm;
-                background: lang-ta.has-hover ? Theme.bg-hover : transparent;
-                lang-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.settings-open = false;
-                        root.set-language(root.lang-en ? "zh" : "en");
-                    }
-                }
-                HorizontalLayout {
-                    padding-left: 8px; spacing: 8px;
-                    Text { text: "\u{E894}"; font-family: "Material Icons"; // language/translate
-                           color: Theme.text-secondary; font-size: Theme.fs-sm;
-                           vertical-alignment: center; }
-                    Text { text: root.lang-en ? "切换到中文" : "Switch to English";
-                           color: Theme.text-primary; font-size: Theme.fs-md;
-                           vertical-alignment: center; horizontal-stretch: 1; }
-                }
-            }
-            // Keyboard shortcuts reference (#103).
-            Rectangle {
-                height: 28px;
-                border-radius: Theme.radius-sm;
-                background: keys-ta.has-hover ? Theme.bg-hover : transparent;
-                keys-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.settings-open = false;
-                        root.shortcuts-open = true;
-                    }
-                }
-                HorizontalLayout {
-                    padding-left: 8px; spacing: 8px;
-                    Text { text: "\u{E312}"; font-family: "Material Icons"; // keyboard
-                           color: Theme.text-secondary; font-size: Theme.fs-sm;
-                           vertical-alignment: center; }
-                    Text { text: root.lang-en ? "Shortcuts" : "快捷键";
-                           color: Theme.text-primary; font-size: Theme.fs-md;
-                           vertical-alignment: center; horizontal-stretch: 1; }
-                }
-            }
-            Rectangle {
-                height: 28px;
-                border-radius: Theme.radius-sm;
-                background: about-ta.has-hover ? Theme.bg-hover : transparent;
-                about-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.settings-open = false;
-                        root.about-open = true;
-                    }
-                }
-                HorizontalLayout {
-                    padding-left: 8px; spacing: 8px;
-                    Text { text: "\u{E88E}"; font-family: "Material Icons"; // Info
-                           color: Theme.text-secondary; font-size: Theme.fs-sm;
-                           vertical-alignment: center; }
-                    Text { text: @tr("About"); color: Theme.text-primary; font-size: Theme.fs-md;
-                           vertical-alignment: center; horizontal-stretch: 1; }
                 }
             }
         }
@@ -5219,7 +5205,7 @@ export component AppWindow inherits Window {
                 padding: 18px;
                 spacing: 12px;
                 Text {
-                    text: root.lang-en ? "Close meatshell?" : "确定关闭 meatshell?";
+                    text: root.lang-en ? "Close HiCli?" : "确定关闭 HiCli?";
                     color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 700;
                 }
                 Text {
@@ -5569,7 +5555,7 @@ export component AppWindow inherits Window {
                         alignment: start;
                         spacing: 8px;
                         Text {
-                            text: "meatshell";
+                            text: "HiCli";
                             color: Theme.text-primary;
                             font-size: 22px;
                             font-weight: 700;
@@ -6370,6 +6356,10 @@ export component AppWindow inherits Window {
                     wsl-profiles: root.wsl-profiles;
                     wsl-new-directory <=> root.wsl-new-directory;
                     start-page: root.interface-start-page;
+                    app-version: root.app-version;
+                    open-repo => { root.open-repo(); }
+                    change-language => { root.set-language(root.lang-en ? "zh" : "en"); }
+                    show-shortcuts => { root.shortcuts-open = true; }
                     custom-agents: root.custom-agents;
                     agent-directory: root.agent-directory;
                     agent-folder-records: root.agent-folder-records;

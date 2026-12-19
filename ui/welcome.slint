@@ -113,6 +113,8 @@ component LabelColorPicker inherits HorizontalLayout {
 
 // --- SessionRow ------------------------------------------------------------
 component SessionRow inherits Rectangle {
+    in property <bool> mask-list;
+    property <bool> masked: root.mask-list && !root.session.builtin && root.session.serial-detail == "";
     in property <SessionInfo> session;
     in property <bool> compact;
     callback connect();
@@ -408,13 +410,13 @@ component SessionRow inherits Rectangle {
             alignment: center;
             spacing: 1px;
             Text {
-                text: session.name;
+                text: root.masked ? "****" : session.name;
                 color: Theme.text-primary;
                 font-size: Theme.fs-sm;
                 overflow: elide;
             }
             Text {
-                text: session.serial-detail != "" ? session.serial-detail
+                text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
                     : session.builtin ? session.host
                     : (session.user != "" ? session.user + "@" : "")
                         + (session.port > 0 ? session.host + ":" + session.port : session.host);
@@ -424,7 +426,7 @@ component SessionRow inherits Rectangle {
             }
         }
         if !root.compact : Text {
-            text: session.name;
+            text: root.masked ? "****" : session.name;
             color: Theme.text-primary;
             font-size: Theme.fs-md;
             vertical-alignment: center;
@@ -432,7 +434,7 @@ component SessionRow inherits Rectangle {
             overflow: elide;
         }
         if !root.compact : Text {
-            text: session.serial-detail != "" ? session.serial-detail
+            text: root.masked ? "****" : session.serial-detail != "" ? session.serial-detail
                 : session.port > 0 ? session.host + ":" + session.port : session.host;
             color: Theme.text-secondary;
             font-size: Theme.fs-sm;
@@ -441,7 +443,7 @@ component SessionRow inherits Rectangle {
             overflow: elide;
         }
         if !root.compact : Text {
-            text: session.serial-detail != "" ? "" : session.user;
+            text: root.masked ? "****" : session.serial-detail != "" ? "" : session.user;
             color: Theme.text-secondary;
             font-size: Theme.fs-sm;
             vertical-alignment: center;
@@ -474,6 +476,7 @@ component CollapseButton inherits Rectangle {
 
 // --- Welcome ---------------------------------------------------------------
 export component Welcome inherits Rectangle {
+    in property <bool> mask-list;
     in property <[SessionInfo]> sessions;
     in property <string> import-hint;        // result text after an import
     in-out property <string> search-query;
@@ -1042,6 +1045,7 @@ export component Welcome inherits Rectangle {
                                 }
                             }
                             SessionRow {
+                                mask-list: root.mask-list;
                                 horizontal-stretch: 1;
                                 session: session;
                                 compact: root.compact;
