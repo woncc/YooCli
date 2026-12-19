@@ -219,4 +219,18 @@ fn shift_insert_tracks_both_sides_and_release() {
         send(Key::Insert, false);
     }
     assert_eq!(*seen.borrow(), [(Some("paste"), None), (None, None)].repeat(2));
+
+    // Releasing one side must not cancel the other held Shift.
+    seen.borrow_mut().clear();
+    for (first, second) in [(Key::Shift, Key::ShiftR), (Key::ShiftR, Key::Shift)] {
+        send(first, true);
+        send(second, true);
+        send(first, false);
+        send(Key::Insert, true);
+        send(Key::Insert, false);
+        send(second, false);
+        send(Key::Insert, true);
+        send(Key::Insert, false);
+    }
+    assert_eq!(*seen.borrow(), [(Some("paste"), None), (None, None)].repeat(2));
 }
