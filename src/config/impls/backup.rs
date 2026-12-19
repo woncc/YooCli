@@ -429,17 +429,17 @@ impl LoadedBackup {
             if value.get("meatshell_export").is_some() || value.get("sessions").is_some() {
                 bail!("this is a connection export, not a full backup; use Import connections instead");
             }
-            bail!("not a MeatShell backup file");
+            bail!("not a YooCli backup file");
         };
         match version.as_u64() {
             Some(v) if v == u64::from(BACKUP_FORMAT_VERSION) => {}
             Some(v) if v > u64::from(BACKUP_FORMAT_VERSION) => {
-                bail!("this backup was made by a newer MeatShell; update MeatShell to restore it")
+                bail!("this backup was made by a newer YooCli; update YooCli to restore it")
             }
-            _ => bail!("unsupported MeatShell backup version"),
+            _ => bail!("unsupported YooCli backup version"),
         }
         let mut file: BackupFile = serde_json::from_value(value)
-            .map_err(|_| anyhow::anyhow!("invalid MeatShell backup fields"))?;
+            .map_err(|_| anyhow::anyhow!("invalid YooCli backup fields"))?;
         let mut ids = HashSet::new();
         for (index, session) in file.sessions.iter().enumerate() {
             if session.id.trim().is_empty() || !ids.insert(session.id.as_str()) {

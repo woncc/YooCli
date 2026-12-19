@@ -7,7 +7,7 @@ real profiles or keys. They do not prove compatibility with every remote server.
 
 ```sh
 cargo test --locked --features headless
-cargo check --locked --bin meatshell
+cargo check --locked --bin yoocli
 ```
 
 The first command includes the production SSH/config unit tests, the editor-test
@@ -27,10 +27,10 @@ Install the test dependency `paramiko` (and its `cryptography` dependency), then
 
 ```sh
 cargo build --locked --features headless
-python tests/ssh_jump_chain_e2e.py --exe target/debug/meatshell
-python tests/ssh_jump_chain_e2e.py --exe target/debug/meatshell --stage-timeouts
-python tests/config_import_e2e.py --exe target/debug/meatshell
-python tests/sftp_folder_e2e.py --exe target/debug/meatshell
+python tests/ssh_jump_chain_e2e.py --exe target/debug/yoocli
+python tests/ssh_jump_chain_e2e.py --exe target/debug/yoocli --stage-timeouts
+python tests/config_import_e2e.py --exe target/debug/yoocli
+python tests/sftp_folder_e2e.py --exe target/debug/yoocli
 ```
 
 The authentication matrix includes unencrypted RSA PEM and OpenSSH keys, inline
@@ -61,7 +61,7 @@ covered by Rust unit tests in `src/sftp/impls/sftp.rs` (`transfer_batch_tests`).
 ## Directory following after sudo
 
 ```sh
-cargo test --locked --features headless --bin meatshell ssh::cwd::tests
+cargo test --locked --features headless --bin yoocli ssh::cwd::tests
 ```
 
 OSC 7 remains authoritative. If `sudo` discards the login shell's hook, the SSH

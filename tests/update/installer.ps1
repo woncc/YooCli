@@ -50,7 +50,7 @@ try {
         $script:installCalls = 0
         $script:restartCalls = 0
         $script:reportedMessage = $null
-        Invoke-MeatShellUpdate $script:attemptDir
+        Invoke-YooCliUpdate $script:attemptDir
         $parent.WaitForExit()
         $parent.Dispose()
         if ($outcome -eq 'bad-checksum') {

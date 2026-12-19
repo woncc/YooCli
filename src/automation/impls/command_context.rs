@@ -22,7 +22,7 @@ pub(crate) const EXIT_SUDO_MISSING: u32 = 127;
 /// Stderr line for a host without sudo. Kept apart from the auth failure so a
 /// caller never concludes the saved password is wrong (#617).
 pub(crate) const SUDO_MISSING_MESSAGE: &str =
-    "meatshell: sudo executable not found on remote host";
+    "YooCli: sudo executable not found on remote host";
 
 /// Largest `stdin` payload accepted from a caller.
 pub(crate) const MAX_STDIN_BYTES: usize = 64 * 1024;
@@ -112,7 +112,7 @@ pub(crate) fn script(command: &str, context: &CommandContext<'_>) -> String {
         return body;
     };
     let sudo = format!(
-        "sudo -n -u {} -- /bin/sh -c {} meatshell \"${{SHELL:-/bin/sh}}\"",
+        "sudo -n -u {} -- /bin/sh -c {} yoocli \"${{SHELL:-/bin/sh}}\"",
         sh_quote(elevation.user),
         sh_quote(&body)
     );
@@ -145,7 +145,7 @@ pub(crate) fn script(command: &str, context: &CommandContext<'_>) -> String {
          __ms_rc=$?\n\
          unset __ms_pw\n\
          if [ \"$__ms_rc\" -ne 0 ]; then\n\
-         echo 'meatshell: sudo authentication failed' >&2\n\
+         echo 'YooCli: sudo authentication failed' >&2\n\
          [ -n \"$__ms_err\" ] && printf '%s\\n' \"$__ms_err\" >&2\n\
          exit {code}\n\
          fi\n\
@@ -259,7 +259,7 @@ mod tests {
         // The caller's shell runs the command, not the account's (often
         // nologin): it is passed in as $1.
         assert!(script.contains("exec \"$1\" -c "));
-        assert!(script.ends_with(" meatshell \"${SHELL:-/bin/sh}\"\n"));
+        assert!(script.ends_with(" yoocli \"${SHELL:-/bin/sh}\"\n"));
     }
 
     #[test]
@@ -278,7 +278,7 @@ mod tests {
             assert_eq!(
                 first,
                 "command -v sudo >/dev/null 2>&1 || { echo \
-                 'meatshell: sudo executable not found on remote host' >&2; exit 127; }"
+                 'YooCli: sudo executable not found on remote host' >&2; exit 127; }"
             );
         }
         // Commands without elevation never probe for sudo.

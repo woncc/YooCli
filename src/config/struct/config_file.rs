@@ -485,7 +485,7 @@ pub struct ConfigFile {
     /// `None` = automatic: use the fastest source at download time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_mirror_choice: Option<String>,
-    /// Enable the local stdio MCP server (`meatshell mcp serve`).
+    /// Enable the local stdio MCP server (`yoocli mcp serve`).
     #[serde(default = "default_mcp_preview_enabled")]
     pub mcp_enabled: bool,
     /// Allow MCP tools to use credentials already stored by MeatShell. Secrets

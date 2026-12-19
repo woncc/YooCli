@@ -25,7 +25,7 @@ use std::process::{Command, Stdio};
 /// Passed to the relaunched build: wait for this PID to exit before starting.
 pub const WAIT_PID_ARG: &str = "--update-wait-pid";
 /// Hidden staging folder created next to the installation.
-const STAGING: &str = ".meatshell-update";
+const STAGING: &str = ".yoocli-update";
 /// Marks a staging folder whose swap completed; its leftovers are safe to delete.
 const DONE: &str = "done";
 /// Top-level names in an installation folder an update must never replace.
@@ -34,19 +34,19 @@ const PROTECTED: &[&str] = &["config", "log", STAGING];
 /// What an in-place update replaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// Unzipped Windows portable build: `<dir>/meatshell.exe`.
+    /// Unzipped Windows portable build: `<dir>/yoocli.exe`.
     WindowsPortable { exe: PathBuf },
     /// A Linux AppImage file (`$APPIMAGE`).
     AppImage { file: PathBuf },
-    /// An unpacked Linux .tar.gz: `<dir>/meatshell`.
+    /// An unpacked Linux .tar.gz: `<dir>/yoocli`.
     LinuxTarball { exe: PathBuf },
     /// A macOS application bundle.
     MacApp { bundle: PathBuf },
-    /// `/usr/bin/meatshell` from the release .deb: apt installs the new one.
+    /// `/usr/bin/yoocli` from the release .deb: apt installs the new one.
     Deb { exe: PathBuf },
-    /// `/usr/bin/meatshell` from the release .rpm: dnf installs the new one.
+    /// `/usr/bin/yoocli` from the release .rpm: dnf installs the new one.
     Rpm { exe: PathBuf },
-    /// install-linux.sh's root-owned `/usr/local/bin/meatshell`.
+    /// install-linux.sh's root-owned `/usr/local/bin/yoocli`.
     SystemBinary { exe: PathBuf },
     /// The release Flatpak bundle, installed per user or system-wide.
     Flatpak { system: bool, instance: String },
@@ -69,7 +69,7 @@ pub enum Method {
     Msi(PathBuf),
     /// Replace the build's own files.
     InPlace(Target),
-    /// The AUR `meatshell-bin`: a terminal tab runs the user's AUR helper.
+    /// The AUR `yoocli-bin`: a terminal tab runs the user's AUR helper.
     Aur,
     /// A distribution package or Flathub: the package manager owns the files.
     PackageManager,
@@ -83,7 +83,7 @@ pub fn detect() -> Method {
     if let Some(exe) = super::windows::installed_executable() {
         return Method::Msi(exe);
     }
-    // A development build would overwrite `target/debug/meatshell`.
+    // A development build would overwrite `target/debug/yoocli`.
     if cfg!(debug_assertions) && std::env::var_os("MEATSHELL_ALLOW_DEV_UPDATE").is_none() {
         return Method::Manual;
     }
@@ -190,7 +190,7 @@ fn classify(
 /// True only if a file can really be created in `dir` (Program Files, /opt and
 /// /Applications can refuse writes even when the folder exists).
 fn dir_is_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".meatshell-write-probe-{}", std::process::id()));
+    let probe = dir.join(format!(".yoocli-write-probe-{}", std::process::id()));
     match File::create(&probe) {
         Ok(_) => {
             let _ = fs::remove_file(&probe);
@@ -209,18 +209,18 @@ fn dir_is_writable(dir: &Path) -> bool {
 /// up to the first build with this fallback) are still around.
 fn asset_names(target: &Target, tag: &str, arch: &str, variant: Option<&str>) -> Vec<String> {
     match target {
-        Target::WindowsPortable { .. } => vec![format!("meatshell-{tag}-windows-x86_64.zip")],
-        Target::AppImage { .. } => vec![format!("meatshell-{tag}-linux-x86_64.AppImage")],
-        Target::Deb { .. } => vec![format!("meatshell-{tag}-linux-{arch}.deb")],
-        Target::Rpm { .. } => vec![format!("meatshell-{tag}-linux-{arch}.rpm")],
-        Target::Flatpak { .. } => vec![format!("meatshell-{tag}-linux-x86_64.flatpak")],
+        Target::WindowsPortable { .. } => vec![format!("yoocli-{tag}-windows-x86_64.zip")],
+        Target::AppImage { .. } => vec![format!("yoocli-{tag}-linux-x86_64.AppImage")],
+        Target::Deb { .. } => vec![format!("yoocli-{tag}-linux-{arch}.deb")],
+        Target::Rpm { .. } => vec![format!("yoocli-{tag}-linux-{arch}.rpm")],
+        Target::Flatpak { .. } => vec![format!("yoocli-{tag}-linux-x86_64.flatpak")],
         Target::LinuxTarball { .. } | Target::SystemBinary { .. } => vec![match variant {
-            Some(variant) => format!("meatshell-{tag}-linux-{arch}-{variant}.tar.gz"),
-            None => format!("meatshell-{tag}-linux-{arch}.tar.gz"),
+            Some(variant) => format!("yoocli-{tag}-linux-{arch}-{variant}.tar.gz"),
+            None => format!("yoocli-{tag}-linux-{arch}.tar.gz"),
         }],
         Target::MacApp { .. } => vec![
-            format!("meatshell-{tag}-macos-{arch}.dmg"),
-            format!("meatshell-{tag}-macos-{arch}.zip"),
+            format!("yoocli-{tag}-macos-{arch}.dmg"),
+            format!("yoocli-{tag}-macos-{arch}.zip"),
         ],
     }
 }
@@ -362,11 +362,11 @@ impl Prepared {
             }
             Target::WindowsPortable { .. } => {
                 unzip(package, &extract)?;
-                single_dir_containing(&extract, "meatshell.exe")?
+                single_dir_containing(&extract, "yoocli.exe")?
             }
             Target::LinuxTarball { .. } | Target::SystemBinary { .. } => {
                 untar_gz(package, &extract)?;
-                single_dir_containing(&extract, "meatshell")?
+                single_dir_containing(&extract, "yoocli")?
             }
             Target::MacApp { .. } => {
                 unzip(package, &extract)?;
@@ -382,9 +382,9 @@ impl Prepared {
                 // Installed as downloaded; apt and dnf recognise a local
                 // package by its extension.
                 let name = match self.target {
-                    Target::Deb { .. } => "meatshell.deb",
-                    Target::Rpm { .. } => "meatshell.rpm",
-                    _ => "meatshell.flatpak",
+                    Target::Deb { .. } => "yoocli.deb",
+                    Target::Rpm { .. } => "yoocli.rpm",
+                    _ => "yoocli.flatpak",
                 };
                 let named = self.work.join(name);
                 fs::rename(package, &named)?;
@@ -414,7 +414,7 @@ impl Prepared {
                 exe.clone()
             }
             Target::SystemBinary { exe } => {
-                linux::install_binary(&self.payload.join("meatshell"), exe)?;
+                linux::install_binary(&self.payload.join("yoocli"), exe)?;
                 exe.clone()
             }
             Target::Flatpak { system, instance } => {
@@ -428,21 +428,21 @@ impl Prepared {
                 // it, so move it aside first and restore it if the swap fails.
                 let old = old_exe_path(exe);
                 remove_if_exists(&old)
-                    .context("An older update is still in use; restart MeatShell and retry")?;
-                fs::rename(exe, &old).context("Could not move the running MeatShell aside")?;
-                if let Err(error) = fs::rename(self.payload.join("meatshell.exe"), exe) {
+                    .context("An older update is still in use; restart YooCli and retry")?;
+                fs::rename(exe, &old).context("Could not move the running YooCli aside")?;
+                if let Err(error) = fs::rename(self.payload.join("yoocli.exe"), exe) {
                     let _ = fs::rename(&old, exe);
-                    return Err(error).context("Could not install the new MeatShell");
+                    return Err(error).context("Could not install the new YooCli");
                 }
-                move_tree(&self.payload, parent(exe)?, &["meatshell.exe"]);
+                move_tree(&self.payload, parent(exe)?, &["yoocli.exe"]);
                 exe.clone()
             }
             Target::LinuxTarball { exe } => {
                 // Renaming over a running binary is atomic on Unix; the old
                 // process keeps its open inode.
-                fs::rename(self.payload.join("meatshell"), exe)
-                    .context("Could not install the new MeatShell")?;
-                move_tree(&self.payload, parent(exe)?, &["meatshell"]);
+                fs::rename(self.payload.join("yoocli"), exe)
+                    .context("Could not install the new YooCli")?;
+                move_tree(&self.payload, parent(exe)?, &["yoocli"]);
                 exe.clone()
             }
             Target::AppImage { file } => {
@@ -734,7 +734,7 @@ pub fn relaunch(what: &Relaunch) -> Result<()> {
             };
         }
     }
-    command.spawn().context("Could not start the new MeatShell")?;
+    command.spawn().context("Could not start the new YooCli")?;
     Ok(())
 }
 
@@ -780,7 +780,7 @@ fn wait_for_exit(pid: u32, timeout: Duration) {
             Some(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }
-    tracing::warn!("update: previous MeatShell (pid {pid}) is still running; starting anyway");
+    tracing::warn!("update: previous YooCli (pid {pid}) is still running; starting anyway");
 }
 
 /// Remove what a finished update left behind: the renamed Windows executable

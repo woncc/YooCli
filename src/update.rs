@@ -13,10 +13,10 @@ pub mod mirror;
 #[cfg(windows)]
 pub mod windows;
 
-pub const RELEASE_PAGE: &str = "https://github.com/yituorou/meatshell/releases/latest";
-const RELEASE_API: &str = "https://api.github.com/repos/yituorou/meatshell/releases/latest";
+pub const RELEASE_PAGE: &str = "https://github.com/woncc/YooCli/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/woncc/YooCli/releases/latest";
 const RELEASE_MANIFEST: &str =
-    "https://github.com/yituorou/meatshell/releases/latest/download/latest.json";
+    "https://github.com/woncc/YooCli/releases/latest/download/latest.json";
 static API_RETRY_AT: Mutex<Option<SystemTime>> = Mutex::new(None);
 
 #[derive(Debug)]
@@ -93,7 +93,7 @@ pub fn check() -> Result<Option<Release>> {
 
 fn request(url: &str) -> std::result::Result<ureq::Response, ureq::Error> {
     ureq::get(url)
-        .set("User-Agent", "meatshell-update-check")
+        .set("User-Agent", "yoocli-update-check")
         .timeout(Duration::from_secs(15))
         .call()
 }
@@ -163,7 +163,7 @@ fn rate_limit(response: &ureq::Response, now: SystemTime) -> Option<RateLimited>
 
 impl Release {
     pub fn windows_installer(&self) -> Result<&Asset> {
-        self.asset(&format!("meatshell-{}-windows-x86_64.msi", self.tag_name))
+        self.asset(&format!("yoocli-{}-windows-x86_64.msi", self.tag_name))
     }
 
     /// The release file named `name`, accepted only from this repository's
@@ -186,7 +186,7 @@ impl Release {
                 && url.fragment().is_none()
                 && url.path()
                     == format!(
-                        "/yituorou/meatshell/releases/download/{}/{name}",
+                        "/woncc/YooCli/releases/download/{}/{name}",
                         self.tag_name
                     ),
             "Unexpected installer download URL"
@@ -234,7 +234,7 @@ impl Asset {
                 .timeout_read(Duration::from_secs(60))
                 .build()
                 .get(&url)
-                .set("User-Agent", "meatshell-updater")
+                .set("User-Agent", "yoocli-updater")
                 .call()
                 .with_context(|| format!("Could not download the installer from {label}"))
                 .and_then(|response| {

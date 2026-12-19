@@ -231,7 +231,7 @@ fn growing_inside_alt_screen_does_not_duplicate_history_rows() {
 }
 
 /// Log-flood throughput probe (not a correctness test). Run with:
-/// `cargo test --release --bin meatshell log_flood_bench -- --ignored --nocapture`
+/// `cargo test --release --bin yoocli log_flood_bench -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn log_flood_bench() {
@@ -435,7 +435,7 @@ fn tab_menu_session_log_starts_and_stops_independently_of_the_setting() {
 /// `script` from the log-flood heavy profile) through ingest + render + the
 /// span-model sync the way the session pump and UI flush do, and prints how
 /// the cost develops as history fills. `FLOOD_MB` limits the replay. Run with
-/// `cargo test --bin meatshell flood_replay_profile -- --ignored --nocapture`.
+/// `cargo test --bin yoocli flood_replay_profile -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn flood_replay_profile() {
@@ -515,7 +515,7 @@ fn flood_replay_profile() {
 /// backlog), the UI thread does what one scrollbar-drag step does every 8 ms:
 /// lock the buffer, move `view_offset`, render. Prints how long each step
 /// waited for the lock. Run with
-/// `cargo test --release --bin meatshell flood_scrollbar_lock_wait -- --ignored --nocapture`.
+/// `cargo test --release --bin yoocli flood_scrollbar_lock_wait -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn flood_scrollbar_lock_wait() {
@@ -869,7 +869,7 @@ fn local_terminal_notices_stay_out_of_session_log_and_preserve_open_prompt() {
     ingest_local_terminal_output(
         &bufs,
         "tab",
-        b"\r\n[meatshell] Cannot open foo.bin: binary file\r\n",
+        b"\r\n[YooCli] Cannot open foo.bin: binary file\r\n",
     );
 
     // Even if the stream disconnected mid-OSC, a local disconnect hint must

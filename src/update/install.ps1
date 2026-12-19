@@ -4,10 +4,10 @@
 
 function Show-UpdateMessage([string]$Message) {
     Add-Type -AssemblyName System.Windows.Forms
-    [Windows.Forms.MessageBox]::Show($Message, 'MeatShell Update') | Out-Null
+    [Windows.Forms.MessageBox]::Show($Message, 'YooCli Update') | Out-Null
 }
 
-function Invoke-MeatShellUpdate([string]$UpdateDirectory) {
+function Invoke-YooCliUpdate([string]$UpdateDirectory) {
     # Runs outside the GUI so Windows Installer can replace the application.
     $ErrorActionPreference = 'Stop'
     $updateDir = [IO.Path]::GetFullPath($UpdateDirectory)
@@ -39,7 +39,7 @@ function Invoke-MeatShellUpdate([string]$UpdateDirectory) {
             Start-Sleep -Milliseconds 100
         }
         $installRequested = $true
-        if (-not $parent.WaitForExit(60000)) { throw 'MeatShell did not exit. Please close it and retry.' }
+        if (-not $parent.WaitForExit(60000)) { throw 'YooCli did not exit. Please close it and retry.' }
         $parentExited = $true
         $installer = Join-Path $env:SystemRoot 'System32\msiexec.exe'
         $arguments = '/i ' + (Quote-NativeArgument $package) + ' /passive /norestart'
@@ -89,9 +89,9 @@ function Invoke-MeatShellUpdate([string]$UpdateDirectory) {
         } catch {
             $detail = $_.Exception.Message
             $message = if ($plan.english) {
-                "Could not reopen MeatShell. Please start it from its shortcut.`n`n$detail"
+                "Could not reopen YooCli. Please start it from its shortcut.`n`n$detail"
             } else {
-                "无法重新打开 MeatShell，请从快捷方式启动。`n`n$detail"
+                "无法重新打开 YooCli，请从快捷方式启动。`n`n$detail"
             }
             Show-UpdateMessage $message
         }
@@ -100,5 +100,5 @@ function Invoke-MeatShellUpdate([string]$UpdateDirectory) {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-MeatShellUpdate $PSScriptRoot
+    Invoke-YooCliUpdate $PSScriptRoot
 }

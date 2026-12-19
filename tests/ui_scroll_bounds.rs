@@ -135,7 +135,7 @@ fn settings_update_page_scrolls_to_bottom_buttons_without_occlusion() {
             .collect::<Vec<_>>();
         ui.set_mirrors(slint::ModelRc::new(slint::VecModel::from(mirrors)));
         ui.set_long_status(
-            "检查更新失败：无法连接 https://github.com/yituorou/meatshell/releases/latest，请检查网络代理设置或切换下方的国内镜像源后重试。这是第一行第二行第三行测试文本。再加第四行确保彻底暴露高度低估。"
+            "检查更新失败：无法连接 https://github.com/woncc/YooCli/releases/latest，请检查网络代理设置或切换下方的国内镜像源后重试。这是第一行第二行第三行测试文本。再加第四行确保彻底暴露高度低估。"
                 .into(),
         );
         ui.show().unwrap();

@@ -189,7 +189,7 @@ define_class!(
             match result {
                 Ok(()) => completion.call((std::ptr::null_mut(),)),
                 Err(_) => {
-                    let domain = NSString::from_str("io.github.yituorou.meatshell");
+                    let domain = NSString::from_str("com.woncc.yoocli");
                     let error = NSError::new(-1, &domain);
                     completion.call((Retained::as_ptr(&error) as *mut NSError,));
                 }

@@ -531,7 +531,7 @@ pub(super) fn resolve_builtin_session(store: &ConfigStore, id: &str) -> Option<S
     }
     if id == crate::update::linux::AUR_SESSION_ID {
         // The update tab for AUR installs: runs the user's AUR helper.
-        let mut session = builtin_local_session(id, t("更新 MeatShell", "Update MeatShell"), "shell");
+        let mut session = builtin_local_session(id, t("更新 YooCli", "Update YooCli"), "shell");
         session.local_command = crate::update::linux::aur_update_command();
         return Some(session);
     }

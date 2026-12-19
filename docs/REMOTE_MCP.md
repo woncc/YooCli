@@ -1,6 +1,6 @@
 # Authenticated remote MCP (Linux or Windows)
 
-`meatshell mcp serve` remains the existing local stdio transport. To run a
+`yoocli mcp serve` remains the existing local stdio transport. To run a
 remote service, use the **new, opt-in** `--http-config` mode. It serves the
 standard MCP Streamable HTTP protocol at `/mcp`, using the official Rust MCP
 SDK. Both desktop and `--features headless` builds include this mode. Running
@@ -13,16 +13,10 @@ ChatGPT/dot. No account, token, signing key, tunnel, public listener or producti
 profile is created by installing the release. Local synthetic integration tests
 do not constitute an end-to-end ChatGPT login test.
 
-## Fork update warning
+## Updates
 
-Fork prereleases must be updated manually from the fork's Releases page. The
-inherited desktop startup update check and Download banner still point to
-`yituorou/meatshell` upstream. The banner opens a web page and does not install
-anything automatically, but installing its download can replace fork-only
-features. Do not use that upstream banner to update a fork build. You can turn off
-“Check for updates on startup” in Settings → Interface. The headless service does
-not run the desktop updater. No build-time fork update channel currently exists;
-this feature does not silently change upstream defaults or existing user settings.
+Desktop updates use [YooCli releases](https://github.com/woncc/YooCli/releases).
+The headless service does not run the desktop updater.
 
 ## 1. Prepare one deliberately selected profile
 
@@ -61,7 +55,7 @@ The trust file is `known_hosts` directly inside the explicitly selected private
 `--data-dir` (alongside `sessions.json`). It does not read `~/.ssh/known_hosts`.
 Use either of these supported approaches:
 
-1. Copy MeatShell's own `known_hosts` from a trusted profile whose server keys you
+1. Copy YooCli's own `known_hosts` from a trusted profile whose server keys you
    previously verified, using a secure local/admin transfer. Select only the
    verified hosts needed by this service. Session host strings and ports must
    still match exactly. A desktop-capable build can establish this trust first:
@@ -79,7 +73,7 @@ Use either of these supported approaches:
    key are **never** entries in this file. Unverified `ssh-keyscan` output is not a
    trust source; do not pipe it into the store or blindly accept its fingerprint.
 
-**MeatShell uses its own exact-string format**, not the OpenSSH `known_hosts`
+**YooCli uses its own exact-string format**, not the OpenSSH `known_hosts`
 format. Each entry is exactly:
 
 ```text
@@ -192,7 +186,7 @@ proxy must preserve the public Host header. Forwarded headers never grant trust.
 Start (example paths are operator-selected, not shipped profiles):
 
 ```sh
-meatshell --data-dir /var/lib/meatshell/profile mcp serve --http-config /etc/meatshell/http.json
+yoocli --data-dir /var/lib/meatshell/profile mcp serve --http-config /etc/meatshell/http.json
 ```
 
 No access tokens/passwords belong in command-line arguments or logs. Clients
@@ -228,7 +222,7 @@ shell.example.com {
 The `servers` options are global; use a dedicated proxy instance or review their
 effect on other sites. Caddy labels `enable_full_duplex` experimental, and older
 HTTP/1 clients may not support it. Without it, Caddy's Go HTTP server can wait to
-drain an incomplete request body before forwarding MeatShell's early error.
+drain an incomplete request body before forwarding YooCli's early error.
 In the loopback test, the application returned a 408 after five seconds, but the
 unconfigured proxy did not deliver it within the client's ten-second timeout.
 Full duplex preserves that early response; the proxy's own read-header/read-body
@@ -259,12 +253,12 @@ Optional systemd unit (adjust all paths/user names; this does not install itself
 
 ```ini
 [Unit]
-Description=MeatShell authenticated MCP
+Description=YooCli authenticated MCP
 After=network-online.target
 [Service]
 User=meatshell
 Group=meatshell
-ExecStart=/opt/meatshell/meatshell --data-dir /var/lib/meatshell/profile mcp serve --http-config /etc/meatshell/http.json
+ExecStart=/opt/meatshell/yoocli --data-dir /var/lib/meatshell/profile mcp serve --http-config /etc/meatshell/http.json
 WorkingDirectory=/var/lib/meatshell
 UMask=0077
 NoNewPrivileges=true
@@ -303,9 +297,9 @@ distribution. Point `--exe` at a built binary or an independently downloaded,
 checksum-verified release executable:
 
 ```sh
-python tests/remote_mcp_e2e.py --exe /path/to/meatshell
-python tests/remote_mcp_e2e.py --exe /path/to/meatshell --caddy /path/to/caddy
-python tests/remote_mcp_e2e.py --exe /path/to/meatshell --caddy /path/to/caddy --protocol-version 2025-11-25
+python tests/remote_mcp_e2e.py --exe /path/to/yoocli
+python tests/remote_mcp_e2e.py --exe /path/to/yoocli --caddy /path/to/caddy
+python tests/remote_mcp_e2e.py --exe /path/to/yoocli --caddy /path/to/caddy --protocol-version 2025-11-25
 ```
 
 The default protocol revision is `2025-06-18`; the optional revision is asserted
@@ -357,13 +351,13 @@ separately in the intended deployment before calling the service connected.
 ## Reproducible checks
 
 ```sh
-cargo test --features headless --bin meatshell
+cargo test --features headless --bin yoocli
 cargo build --features headless
-python3 tests/remote_mcp_e2e.py --exe target/debug/meatshell
-python3 tests/config_import_e2e.py --exe target/debug/meatshell
+python3 tests/remote_mcp_e2e.py --exe target/debug/yoocli
+python3 tests/config_import_e2e.py --exe target/debug/yoocli
 # Synthetic HTTP and SSH/SFTP tests require Python cryptography + paramiko:
-python3 tests/ssh_jump_chain_e2e.py --exe target/debug/meatshell
-python3 tests/ssh_jump_chain_e2e.py --exe target/debug/meatshell --stage-timeouts
+python3 tests/ssh_jump_chain_e2e.py --exe target/debug/yoocli
+python3 tests/ssh_jump_chain_e2e.py --exe target/debug/yoocli --stage-timeouts
 cargo check                         # default desktop source compatibility
 ```
 

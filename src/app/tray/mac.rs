@@ -1,9 +1,9 @@
 use super::*;
-use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2::{AnyThread, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
-use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
-use objc2_foundation::NSString;
+use objc2_app_kit::{NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
+use objc2_foundation::{NSData, NSSize, NSString};
 
 thread_local! {
     // Menu items hold weak targets. Retain the receiver until the loop stops.
@@ -13,11 +13,11 @@ thread_local! {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HiCliStatusActions"]
+    #[name = "YooCliStatusActions"]
     struct Actions;
 
     impl Actions {
-        #[unsafe(method(hiCliAction:))]
+        #[unsafe(method(yooCliAction:))]
         fn dispatch(&self, sender: &NSMenuItem) {
             let tag = sender.tag();
             // Leave AppKit menu tracking before touching Slint windows.
@@ -50,10 +50,10 @@ pub(in crate::app) fn install(_: Rc<AppCore>) -> slint::Timer {
         // SAFETY: Actions inherits NSObject's init with no additional state.
         let target: Retained<Actions> = unsafe { msg_send![Actions::alloc(mtm), init] };
         let menu = NSMenu::new(mtm);
-        let action = sel!(hiCliAction:);
+        let action = sel!(yooCliAction:);
         let titles = [t("打开主窗口", "Open Window"), t("新建窗口", "New Window"), t("退出", "Quit")];
         for (i, title) in titles.iter().enumerate() {
-            // SAFETY: hiCliAction: accepts the sending menu item and returns void.
+            // SAFETY: yooCliAction: accepts the sending menu item and returns void.
             unsafe {
                 let entry = menu.addItemWithTitle_action_keyEquivalent(
                     &NSString::from_str(title), Some(action), &NSString::from_str(""));
@@ -62,8 +62,16 @@ pub(in crate::app) fn install(_: Rc<AppCore>) -> slint::Timer {
             }
         }
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+        let data = NSData::with_bytes(include_bytes!("../../../assets/tray.png"));
         #[allow(deprecated)]
-        item.setTitle(Some(&NSString::from_str("HiCli")));
+        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+            image.setTemplate(true);
+            image.setSize(NSSize::new(16.0, 15.0));
+            item.setImage(Some(&image));
+            item.setToolTip(Some(&NSString::from_str("YooCli")));
+        } else {
+            item.setTitle(Some(&NSString::from_str("YooCli")));
+        }
         item.setMenu(Some(&menu));
         ITEM.set(Some((item, target)));
         AVAILABLE.set(true);
@@ -85,7 +93,7 @@ pub(in crate::app) fn bind_menu() {
                 // SAFETY: the retained target accepts NSMenuItem senders.
                 unsafe {
                     entry.setTarget(Some(target));
-                    entry.setAction(Some(sel!(hiCliAction:)));
+                    entry.setAction(Some(sel!(yooCliAction:)));
                     entry.setTag(3);
                 }
             }
@@ -95,7 +103,7 @@ pub(in crate::app) fn bind_menu() {
             unsafe {
                 let entry = menu.insertItemWithTitle_action_keyEquivalent_atIndex(
                     &NSString::from_str(t("打开主窗口", "Open Window")),
-                    Some(sel!(hiCliAction:)), &NSString::from_str(""), 0);
+                    Some(sel!(yooCliAction:)), &NSString::from_str(""), 0);
                 entry.setTarget(Some(target));
                 entry.setTag(26271);
             }

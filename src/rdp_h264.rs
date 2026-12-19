@@ -118,8 +118,8 @@ fn system_dirs(macos: bool) -> &'static [&'static str] {
         &[
             // Where the .deb, the .rpm-style AUR package and the Flatpak put
             // the copy that came with the build.
-            "/usr/lib/meatshell",
-            "/usr/lib64/meatshell",
+            "/usr/lib/yoocli",
+            "/usr/lib64/yoocli",
             "/app/lib", // Flatpak
             // Then wherever a distribution packages OpenH264 itself.
             "/usr/lib/x86_64-linux-gnu",
@@ -145,7 +145,7 @@ mod tests {
     /// would otherwise shadow the build the installer was tested with.
     #[test]
     fn the_bundle_comes_before_anything_installed() {
-        let dir = Path::new("/opt/meatshell");
+        let dir = Path::new("/opt/yoocli");
         let found = order(None, Some(dir), false);
 
         assert_eq!(found.first(), Some(&dir.join(LIBRARY_NAME)));
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn the_variable_overrides_everything() {
         let chosen = PathBuf::from("/tmp/custom/libopenh264.so.8");
-        let found = order(Some(chosen.clone()), Some(Path::new("/opt/meatshell")), false);
+        let found = order(Some(chosen.clone()), Some(Path::new("/opt/yoocli")), false);
 
         assert_eq!(found.first(), Some(&chosen));
     }
@@ -164,7 +164,7 @@ mod tests {
     /// Inside a `.app` the resources sit next to the binary's folder, not in it.
     #[test]
     fn a_bundle_is_searched_through_its_resources() {
-        let dir = Path::new("/Applications/meatshell.app/Contents/MacOS");
+        let dir = Path::new("/Applications/yoocli.app/Contents/MacOS");
         let found = order(None, Some(dir), true);
 
         let resources = dir.join("..").join("Resources").join(LIBRARY_NAME);
@@ -178,7 +178,7 @@ mod tests {
     /// own copy — and each may only be tried once.
     #[test]
     fn installed_copies_are_tried_last_and_only_once() {
-        let dir = Path::new("/opt/meatshell");
+        let dir = Path::new("/opt/yoocli");
         let found = order(None, Some(dir), false);
 
         let first_installed = found

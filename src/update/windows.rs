@@ -32,7 +32,7 @@ pub fn installed_executable() -> Option<PathBuf> {
     unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            w!("Software\\meatshell"),
+            w!("Software\\yoocli"),
             w!("InstallDir"),
             RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
             None,
@@ -43,7 +43,7 @@ pub fn installed_executable() -> Option<PathBuf> {
         .ok()?;
     }
     let end = buffer.iter().position(|c| *c == 0)?;
-    let installed = PathBuf::from(String::from_utf16(&buffer[..end]).ok()?).join("meatshell.exe");
+    let installed = PathBuf::from(String::from_utf16(&buffer[..end]).ok()?).join("yoocli.exe");
     let actual = std::env::current_exe().ok()?.canonicalize().ok()?;
     let expected = installed.canonicalize().ok()?;
     actual
@@ -53,7 +53,7 @@ pub fn installed_executable() -> Option<PathBuf> {
 }
 
 fn cache_dir() -> Result<PathBuf> {
-    let dirs = directories::ProjectDirs::from("dev", "meatshell", "meatshell")
+    let dirs = directories::ProjectDirs::from("dev", "yoocli", "yoocli")
         .context("Could not locate the update cache")?;
     Ok(dirs.cache_dir().join("updates"))
 }

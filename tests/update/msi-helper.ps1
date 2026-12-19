@@ -23,4 +23,4 @@ function Start-Process {
     Microsoft.PowerShell.Management\Start-Process @parameters
 }
 
-Invoke-MeatShellUpdate $UpdateDirectory
+Invoke-YooCliUpdate $UpdateDirectory

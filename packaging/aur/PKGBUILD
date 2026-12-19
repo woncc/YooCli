@@ -1,42 +1,42 @@
-# Maintainer: yituorou <REPLACE_WITH_YOUR_EMAIL>
+# Maintainer: woncc <REPLACE_WITH_YOUR_EMAIL>
 #
 # Binary package: installs the pre-built release tarball from GitHub, so Arch
 # users don't have to compile Rust + Slint themselves. The CI in
 # .github/workflows/aur-publish.yml keeps pkgver + checksums in sync on each
 # release; you can also `makepkg -si` this file directly.
-pkgname=meatshell-bin
+pkgname=yoocli-bin
 pkgver=0.6.6
 pkgrel=1
 pkgdesc="Lightweight FinalShell-style SSH/SFTP/terminal client (Rust + Slint)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/yituorou/meatshell"
+url="https://github.com/woncc/YooCli"
 license=('MIT' 'Apache-2.0')
-provides=('meatshell')
-conflicts=('meatshell')
+provides=('yoocli')
+conflicts=('yoocli')
 depends=('fontconfig' 'freetype2' 'libxkbcommon' 'gtk3' 'hicolor-icon-theme')
 # RDP sessions hand the account to FreeRDP's `xfreerdp3`, which is not linked
 # into the binary and therefore cannot be a hard dependency.
 optdepends=('freerdp: RDP remote desktop sessions')
 # The released binary is already stripped (Cargo.toml: strip = "symbols").
 options=('!strip')
-source_x86_64=("meatshell-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/meatshell-v${pkgver}-linux-x86_64.tar.gz")
-source_aarch64=("meatshell-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/meatshell-v${pkgver}-linux-aarch64.tar.gz")
+source_x86_64=("yoocli-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/yoocli-v${pkgver}-linux-x86_64.tar.gz")
+source_aarch64=("yoocli-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/yoocli-v${pkgver}-linux-aarch64.tar.gz")
 # `updpkgsums` (run by CI, or by you locally) fills these in. SKIP just disables
 # the integrity check for a manual build.
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')
 
 package() {
-    # The tarball extracts to meatshell-v<ver>-linux-<arch>/ ; $CARCH is
+    # The tarball extracts to yoocli-v<ver>-linux-<arch>/ ; $CARCH is
     # x86_64 / aarch64, matching the archive's name suffix.
-    local _dir="${srcdir}/meatshell-v${pkgver}-linux-${CARCH}"
-    install -Dm755 "${_dir}/meatshell"          "${pkgdir}/usr/bin/meatshell"
+    local _dir="${srcdir}/yoocli-v${pkgver}-linux-${CARCH}"
+    install -Dm755 "${_dir}/yoocli"          "${pkgdir}/usr/bin/yoocli"
     # H.264 for the remote desktop's graphics pipeline, loaded at runtime from
-    # /usr/lib/meatshell (src/rdp_h264.rs searches it). Cisco's build, fetched
+    # /usr/lib/yoocli (src/rdp_h264.rs searches it). Cisco's build, fetched
     # by scripts/fetch_openh264.sh when the release archive was made.
-    install -Dm644 "${_dir}/libopenh264.so.8"   "${pkgdir}/usr/lib/meatshell/libopenh264.so.8"
-    install -Dm644 "${_dir}/meatshell.desktop"  "${pkgdir}/usr/share/applications/meatshell.desktop"
-    install -Dm644 "${_dir}/icon@512.png"       "${pkgdir}/usr/share/icons/hicolor/512x512/apps/meatshell.png"
+    install -Dm644 "${_dir}/libopenh264.so.8"   "${pkgdir}/usr/lib/yoocli/libopenh264.so.8"
+    install -Dm644 "${_dir}/yoocli.desktop"  "${pkgdir}/usr/share/applications/yoocli.desktop"
+    install -Dm644 "${_dir}/icon@512.png"       "${pkgdir}/usr/share/icons/hicolor/512x512/apps/yoocli.png"
     install -Dm644 "${_dir}/README.md"          "${pkgdir}/usr/share/doc/${pkgname}/README.md"
     install -Dm644 "${_dir}/THIRD_PARTY_NOTICES.md" "${pkgdir}/usr/share/doc/${pkgname}/THIRD_PARTY_NOTICES.md"
 }

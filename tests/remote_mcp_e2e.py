@@ -1,6 +1,6 @@
 """Authenticated MCP regression tests. Only ephemeral keys and loopback fixtures.
 
-Requires Python cryptography and paramiko; run with --exe <headless-or-desktop-meatshell>.
+Requires Python cryptography and paramiko; run with --exe <headless-or-desktop-yoocli>.
 Add --caddy <caddy-executable> to repeat the suite through verified loopback HTTPS.
 No production OAuth server, SSH server, profile or credential is contacted.
 """
@@ -165,7 +165,7 @@ def main():
 
             def initialize(auth):
                 status, hdr, value = request(init, auth)
-                assert status == 200 and value['result']['serverInfo']['name'] == 'meatshell', (status, value)
+                assert status == 200 and value['result']['serverInfo']['name'] == 'YooCli', (status, value)
                 assert value['result']['protocolVersion'] == args.protocol_version
                 session = hdr['mcp-session-id']
                 assert request(dict(jsonrpc='2.0', method='notifications/initialized'), auth, session)[0] == 202

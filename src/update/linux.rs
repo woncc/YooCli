@@ -1,12 +1,12 @@
 //! One-click updates for Linux installations the system owns: the release
-//! .deb and .rpm, install-linux.sh's `/usr/local/bin/meatshell`, the Flatpak
-//! bundle and the AUR `meatshell-bin` package.
+//! .deb and .rpm, install-linux.sh's `/usr/local/bin/yoocli`, the Flatpak
+//! bundle and the AUR `yoocli-bin` package.
 //!
 //! All but the AUR package download and verify the release file like every other
 //! one-click update, then hand the privileged step to the system: `pkexec`
 //! (one administrator prompt) runs apt / dnf or swaps the binary, and the host's
 //! `flatpak` installs the bundle (it asks polkit itself for a system-wide
-//! install). AUR packages are built from the AUR, so MeatShell opens a
+//! install). AUR packages are built from the AUR, so YooCli opens a
 //! terminal tab running the user's AUR helper instead.
 //!
 //! [`probe`] runs the few commands detection needs; everything that decides
@@ -22,19 +22,19 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 /// The Flatpak application id (`packaging/flatpak`).
-pub const FLATPAK_APP_ID: &str = "io.github.yituorou.meatshell";
+pub const FLATPAK_APP_ID: &str = "io.github.woncc.yoocli";
 /// The package name of the release .deb (`[package.metadata.deb]`).
-pub const DEB_PACKAGE: &str = "meatshell";
+pub const DEB_PACKAGE: &str = "yoocli";
 /// The package name of the release .rpm (`[package.metadata.generate-rpm]`).
-pub const RPM_PACKAGE: &str = "meatshell";
+pub const RPM_PACKAGE: &str = "yoocli";
 /// The AUR package (`packaging/aur/PKGBUILD`).
-pub const AUR_PACKAGE: &str = "meatshell-bin";
+pub const AUR_PACKAGE: &str = "yoocli-bin";
 /// Built-in session id of the terminal tab that runs the AUR update.
 pub const AUR_SESSION_ID: &str = "system:update-aur";
 /// install-linux.sh's install location.
-pub const SYSTEM_BINARY: &str = "/usr/local/bin/meatshell";
+pub const SYSTEM_BINARY: &str = "/usr/local/bin/yoocli";
 
-const AUR_INFO: &str = "https://aur.archlinux.org/rpc/v5/info?arg[]=meatshell-bin";
+const AUR_INFO: &str = "https://aur.archlinux.org/rpc/v5/info?arg[]=yoocli-bin";
 
 /// What detection learned about a Linux installation from the system.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -107,7 +107,7 @@ fn find_in_path(program: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The release .deb's file list (`meatshell.list`, or `meatshell:<arch>.list`
+/// The release .deb's file list (`yoocli.list`, or `yoocli:<arch>.list`
 /// on multi-arch systems) names `exe`.
 pub fn dpkg_owns(info: &Path, exe: &Path) -> bool {
     ["", ":amd64", ":arm64"].iter().any(|arch| {
@@ -152,7 +152,7 @@ pub fn pacman_owns(local: &Path, package: &str, exe: &Path) -> bool {
     entries.flatten().any(|entry| {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // "meatshell-bin-0.7.9-1": the name, then exactly pkgver and pkgrel.
+        // "yoocli-bin-0.7.9-1": the name, then exactly pkgver and pkgrel.
         let ours = name
             .strip_prefix(package)
             .and_then(|rest| rest.strip_prefix('-'))
@@ -206,7 +206,7 @@ pub fn staging_root() -> Result<PathBuf> {
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
         .context("No cache folder for the update")?;
-    Ok(cache.join("meatshell").join("update"))
+    Ok(cache.join("yoocli").join("update"))
 }
 
 /// Install a downloaded release .deb with apt (dpkg if apt is missing).
@@ -358,7 +358,7 @@ pub fn relaunch_flatpak(instance: &str, args: &[OsString]) -> Result<()> {
 /// The version the AUR currently offers, e.g. `0.7.9` for `0.7.9-1`.
 pub fn aur_version() -> Result<String> {
     let body = ureq::get(AUR_INFO)
-        .set("User-Agent", "meatshell-update-check")
+        .set("User-Agent", "yoocli-update-check")
         .timeout(Duration::from_secs(15))
         .call()
         .context("Could not check the AUR")?
@@ -389,7 +389,7 @@ pub fn aur_update_command() -> String {
          elif command -v yay >/dev/null 2>&1; then yay -S {pkg}; \
          else d=$(mktemp -d) && git clone https://aur.archlinux.org/{pkg}.git \"$d/{pkg}\" \
          && cd \"$d/{pkg}\" && makepkg -si; fi; \
-         echo; echo \"When this finishes, click Restart in MeatShell. / 完成后请在 MeatShell 中点击“重启”。\"",
+         echo; echo \"When this finishes, click Restart in YooCli. / 完成后请在 YooCli 中点击“重启”。\"",
         pkg = AUR_PACKAGE,
     );
     format!("/bin/sh -c {}", quote(&script))

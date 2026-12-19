@@ -31,16 +31,16 @@ if (-not $RunDirectory) {
     $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
     $run = Join-Path ([IO.Path]::GetFullPath($ScratchDirectory)) ([Guid]::NewGuid().ToString())
     [IO.Directory]::CreateDirectory($run) | Out-Null
-    $productName = 'MeatShell Update Test ' + [IO.Path]::GetFileName($run).Substring(0, 8)
+    $productName = 'YooCli Update Test ' + [IO.Path]::GetFileName($run).Substring(0, 8)
     $registryKey = 'Software\' + $productName
     $template = [IO.File]::ReadAllText((Join-Path $repo 'wix/main.wxs'))
     $template = $template.Replace('encoding="windows-1252"', 'encoding="utf-8"')
-    $template = $template.Replace('Name="meatshell"', ('Name="' + $productName + '"'))
-    $template = $template.Replace('Software\meatshell', $registryKey).Replace('meatshell.exe', 'update-fixture.exe')
-    foreach ($guid in @('6E8F2A1B-3C4D-4E5F-9A0B-1C2D3E4F5A6B', 'ECB1F8D7-7CC7-5A8A-A7CC-56A267A502DC', 'E6877B59-AD5C-4CA3-A1F5-8F8E0CC6CC53', 'A034B952-E060-47C3-8D04-FCA147FBE3E5')) {
+    $template = $template.Replace('Name="YooCli"', ('Name="' + $productName + '"'))
+    $template = $template.Replace('Software\yoocli', $registryKey).Replace('yoocli.exe', 'update-fixture.exe')
+    foreach ($guid in @('72AC2201-C9B3-46EF-8235-CD5CA897247E', '4DE72802-E197-4879-8201-C8B0F0BD4B9E', '080C7E1A-7905-42E3-A12E-6B46AFB97EA4', 'BF869FD9-92B3-41E5-9CD3-5337DE13B7FE')) {
         $template = $template.Replace($guid, [Guid]::NewGuid().ToString().ToUpperInvariant())
     }
-    $template = $template.Replace('SourceFile="assets\meatshell.ico"', ('SourceFile="' + [Security.SecurityElement]::Escape((Join-Path $repo 'assets/meatshell.ico')) + '"'))
+    $template = $template.Replace('SourceFile="assets\yoocli.ico"', ('SourceFile="' + [Security.SecurityElement]::Escape((Join-Path $repo 'assets/yoocli.ico')) + '"'))
     $template = $template.Replace('Source="THIRD_PARTY_NOTICES.md"', ('Source="' + [Security.SecurityElement]::Escape((Join-Path $repo 'THIRD_PARTY_NOTICES.md')) + '"'))
     $actions = Join-Path $run 'installer-actions.dll'
     & rustc --edition=2021 --crate-type cdylib -C opt-level=1 (Join-Path $PSScriptRoot 'installer_actions.rs') -o $actions

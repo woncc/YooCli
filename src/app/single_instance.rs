@@ -1,5 +1,5 @@
 // Single-instance coordination. All OS entry points (Windows jump list,
-// macOS dock menu, Linux desktop action) launch `meatshell --new-window`.
+// macOS dock menu, Linux desktop action) launch `yoocli --new-window`.
 // The first running instance owns a local endpoint under the data dir; later
 // `--new-window` launches connect, send "new-window\n" and exit, and the
 // primary opens the new window in-process (Chrome-style). Plain relaunches

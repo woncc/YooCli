@@ -5,20 +5,20 @@
 <dict>
     <!-- The executable inside Contents/MacOS/ -->
     <key>CFBundleExecutable</key>
-    <string>meatshell</string>
+    <string>yoocli</string>
 
-    <!-- Points to Contents/Resources/meatshell.icns (no extension) -->
+    <!-- Points to Contents/Resources/yoocli.icns (no extension) -->
     <key>CFBundleIconFile</key>
-    <string>meatshell</string>
+    <string>yoocli</string>
 
     <key>CFBundleIdentifier</key>
-    <string>dev.meatshell.meatshell</string>
+    <string>com.woncc.yoocli</string>
 
     <key>CFBundleName</key>
-    <string>meatshell</string>
+    <string>YooCli</string>
 
     <key>CFBundleDisplayName</key>
-    <string>meatshell</string>
+    <string>YooCli</string>
 
     <key>CFBundlePackageType</key>
     <string>APPL</string>

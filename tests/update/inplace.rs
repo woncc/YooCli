@@ -5,7 +5,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("meatshell-inplace-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("yoocli-inplace-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -51,8 +51,8 @@ fn owned_by(owner: linux::Owner, pkexec: bool) -> linux::Probe {
 
 #[test]
 fn release_deb_installs_update_through_apt_when_pkexec_exists() {
-    let exe = Path::new("/usr/bin/meatshell");
-    let deb = || linux::Owner::Dpkg("meatshell".into());
+    let exe = Path::new("/usr/bin/yoocli");
+    let deb = || linux::Owner::Dpkg("yoocli".into());
     assert_eq!(
         classify("linux", "x86_64", exe, None, &owned_by(deb(), true)),
         Method::InPlace(Target::Deb { exe: exe.into() })
@@ -77,8 +77,8 @@ fn release_deb_installs_update_through_apt_when_pkexec_exists() {
 #[test]
 fn release_rpm_installs_update_through_dnf_when_pkexec_exists() {
     // #626
-    let exe = Path::new("/usr/bin/meatshell");
-    let rpm = || linux::Owner::Rpm("meatshell".into());
+    let exe = Path::new("/usr/bin/yoocli");
+    let rpm = || linux::Owner::Rpm("yoocli".into());
     for arch in ["x86_64", "aarch64"] {
         assert_eq!(
             classify("linux", arch, exe, None, &owned_by(rpm(), true)),
@@ -96,14 +96,14 @@ fn release_rpm_installs_update_through_dnf_when_pkexec_exists() {
 
 #[test]
 fn aur_installs_update_through_the_aur_helper() {
-    let exe = Path::new("/usr/bin/meatshell");
+    let exe = Path::new("/usr/bin/yoocli");
     assert_eq!(
-        classify("linux", "x86_64", exe, None, &owned_by(linux::Owner::Pacman("meatshell-bin".into()), false)),
+        classify("linux", "x86_64", exe, None, &owned_by(linux::Owner::Pacman("yoocli-bin".into()), false)),
         Method::Aur
     );
-    // e.g. a self-built `meatshell-git`: pacman updates it, not us.
+    // e.g. a self-built `yoocli-git`: pacman updates it, not us.
     assert_eq!(
-        classify("linux", "x86_64", exe, None, &owned_by(linux::Owner::Pacman("meatshell-git".into()), false)),
+        classify("linux", "x86_64", exe, None, &owned_by(linux::Owner::Pacman("yoocli-git".into()), false)),
         Method::PackageManager
     );
 }
@@ -119,14 +119,14 @@ fn install_script_copy_in_usr_local_updates_with_one_password_prompt() {
     assert_eq!(classify("linux", "x86_64", exe, None, &none()), Method::Manual);
     // Some other root-owned folder is not ours to replace.
     assert_eq!(
-        classify("linux", "x86_64", Path::new("/opt/meatshell/meatshell"), None, &pkexec),
+        classify("linux", "x86_64", Path::new("/opt/yoocli/yoocli"), None, &pkexec),
         Method::Manual
     );
 }
 
 #[test]
 fn only_the_release_flatpak_bundle_with_host_access_updates_itself() {
-    let exe = Path::new("/app/bin/meatshell");
+    let exe = Path::new("/app/bin/yoocli");
     assert_eq!(
         classify("linux", "x86_64", exe, None, &flatpak(Some(bundle_info(false, true)))),
         Method::InPlace(Target::Flatpak { system: false, instance: "123456".into() })
@@ -151,46 +151,46 @@ fn only_the_release_flatpak_bundle_with_host_access_updates_itself() {
 
 #[test]
 fn system_install_asset_names_match_the_release_workflow() {
-    let exe = PathBuf::from("/usr/bin/meatshell");
+    let exe = PathBuf::from("/usr/bin/yoocli");
     assert_eq!(
         asset_names(&Target::Deb { exe: exe.clone() }, "v0.8.0", "aarch64", Some("glibc228")),
-        ["meatshell-v0.8.0-linux-aarch64.deb"]
+        ["yoocli-v0.8.0-linux-aarch64.deb"]
     );
     assert_eq!(
         asset_names(&Target::SystemBinary { exe }, "v0.8.0", "x86_64", Some("glibc228")),
-        ["meatshell-v0.8.0-linux-x86_64-glibc228.tar.gz"]
+        ["yoocli-v0.8.0-linux-x86_64-glibc228.tar.gz"]
     );
     assert_eq!(
         asset_names(&Target::Flatpak { system: false, instance: "1".into() }, "v0.8.0", "x86_64", None),
-        ["meatshell-v0.8.0-linux-x86_64.flatpak"]
+        ["yoocli-v0.8.0-linux-x86_64.flatpak"]
     );
     let workflow = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/release.yml"));
-    assert!(workflow.contains("meatshell-${{ github.ref_name }}-linux-x86_64.flatpak"));
-    assert!(workflow.contains(r#"DEB="target/debian/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb""#));
+    assert!(workflow.contains("yoocli-${{ github.ref_name }}-linux-x86_64.flatpak"));
+    assert!(workflow.contains(r#"DEB="target/debian/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb""#));
     assert_eq!(
-        asset_names(&Target::Rpm { exe: "/usr/bin/meatshell".into() }, "v0.8.0", "x86_64", None),
-        ["meatshell-v0.8.0-linux-x86_64.rpm"]
+        asset_names(&Target::Rpm { exe: "/usr/bin/yoocli".into() }, "v0.8.0", "x86_64", None),
+        ["yoocli-v0.8.0-linux-x86_64.rpm"]
     );
-    assert!(workflow.contains(r#"RPM="target/generate-rpm/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.rpm""#));
+    assert!(workflow.contains(r#"RPM="target/generate-rpm/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.rpm""#));
 }
 
 #[test]
 fn only_system_wide_installs_ask_for_a_password() {
-    assert!(Target::Deb { exe: "/usr/bin/meatshell".into() }.needs_admin());
-    assert!(Target::Rpm { exe: "/usr/bin/meatshell".into() }.needs_admin());
+    assert!(Target::Deb { exe: "/usr/bin/yoocli".into() }.needs_admin());
+    assert!(Target::Rpm { exe: "/usr/bin/yoocli".into() }.needs_admin());
     assert!(Target::SystemBinary { exe: linux::SYSTEM_BINARY.into() }.needs_admin());
     assert!(Target::Flatpak { system: true, instance: "1".into() }.needs_admin());
     assert!(!Target::Flatpak { system: false, instance: "1".into() }.needs_admin());
-    assert!(!Target::LinuxTarball { exe: "meatshell".into() }.needs_admin());
+    assert!(!Target::LinuxTarball { exe: "yoocli".into() }.needs_admin());
 }
 
 #[test]
 fn deb_and_flatpak_packages_are_installed_as_downloaded() {
     let dir = TempDir::new();
     for (target, name) in [
-        (Target::Deb { exe: "/usr/bin/meatshell".into() }, "meatshell.deb"),
-        (Target::Rpm { exe: "/usr/bin/meatshell".into() }, "meatshell.rpm"),
-        (Target::Flatpak { system: false, instance: "1".into() }, "meatshell.flatpak"),
+        (Target::Deb { exe: "/usr/bin/yoocli".into() }, "yoocli.deb"),
+        (Target::Rpm { exe: "/usr/bin/yoocli".into() }, "yoocli.rpm"),
+        (Target::Flatpak { system: false, instance: "1".into() }, "yoocli.flatpak"),
     ] {
         let work = dir.0.join(name);
         fs::create_dir_all(&work).unwrap();
@@ -206,7 +206,7 @@ fn deb_and_flatpak_packages_are_installed_as_downloaded() {
 #[test]
 fn flatpak_manifest_allows_the_host_flatpak_for_updates() {
     let manifest = read(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/flatpak/io.github.yituorou.meatshell.yml"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/flatpak/io.github.woncc.yoocli.yml"),
     );
     assert!(manifest.contains("- --talk-name=org.freedesktop.Flatpak"));
     assert!(manifest.contains(&format!("id: {}", linux::FLATPAK_APP_ID)));
@@ -215,13 +215,13 @@ fn flatpak_manifest_allows_the_host_flatpak_for_updates() {
 #[test]
 fn classifies_portable_and_tarball_builds_in_writable_folders() {
     let dir = TempDir::new();
-    let exe = dir.0.join("meatshell.exe");
+    let exe = dir.0.join("yoocli.exe");
     assert_eq!(
         classify("windows", "x86_64", &exe, None, &none()),
         Method::InPlace(Target::WindowsPortable { exe: exe.clone() })
     );
     assert_eq!(classify("windows", "aarch64", &exe, None, &none()), Method::Manual);
-    let exe = dir.0.join("meatshell");
+    let exe = dir.0.join("yoocli");
     assert_eq!(
         classify("linux", "aarch64", &exe, None, &none()),
         Method::InPlace(Target::LinuxTarball { exe: exe.clone() })
@@ -231,85 +231,85 @@ fn classifies_portable_and_tarball_builds_in_writable_folders() {
 #[test]
 fn classifies_appimage_and_package_manager_installs() {
     let dir = TempDir::new();
-    let file = dir.0.join("meatshell.AppImage");
+    let file = dir.0.join("yoocli.AppImage");
     write(&file, "appimage");
-    let mounted = Path::new("/tmp/.mount_meatsh/usr/bin/meatshell");
+    let mounted = Path::new("/tmp/.mount_meatsh/usr/bin/yoocli");
     assert_eq!(
         classify("linux", "x86_64", mounted, Some(file.clone()), &none()),
         Method::InPlace(Target::AppImage { file: file.clone() })
     );
     assert_eq!(
-        classify("linux", "x86_64", Path::new("/usr/bin/meatshell"), None, &none()),
+        classify("linux", "x86_64", Path::new("/usr/bin/yoocli"), None, &none()),
         Method::PackageManager
     );
     assert_eq!(
-        classify("linux", "x86_64", Path::new("/app/bin/meatshell"), None, &none()),
+        classify("linux", "x86_64", Path::new("/app/bin/yoocli"), None, &none()),
         Method::PackageManager
     );
     // install-linux.sh's root-owned copy is not a package; without pkexec it
     // needs the release page.
     assert_eq!(
-        classify("linux", "x86_64", Path::new("/usr/local/bin/meatshell"), None, &none()),
+        classify("linux", "x86_64", Path::new("/usr/local/bin/yoocli"), None, &none()),
         Method::Manual
     );
     assert_eq!(
-        classify("linux", "x86_64", &dir.0.join("meatshell"), None, &flatpak(None)),
+        classify("linux", "x86_64", &dir.0.join("yoocli"), None, &flatpak(None)),
         Method::PackageManager
     );
     // A stale $APPIMAGE that no longer exists falls back to the executable.
     assert_eq!(
-        classify("linux", "x86_64", &dir.0.join("meatshell"), Some(dir.0.join("gone")), &none()),
-        Method::InPlace(Target::LinuxTarball { exe: dir.0.join("meatshell") })
+        classify("linux", "x86_64", &dir.0.join("yoocli"), Some(dir.0.join("gone")), &none()),
+        Method::InPlace(Target::LinuxTarball { exe: dir.0.join("yoocli") })
     );
 }
 
 #[test]
 fn classifies_mac_bundles_only_with_the_bundle_layout() {
     let dir = TempDir::new();
-    let bundle = dir.0.join("MeatShell.app");
-    let exe = bundle.join("Contents/MacOS/meatshell");
+    let bundle = dir.0.join("YooCli.app");
+    let exe = bundle.join("Contents/MacOS/yoocli");
     write(&exe, "binary");
     assert_eq!(
         classify("macos", "aarch64", &exe, None, &none()),
         Method::InPlace(Target::MacApp { bundle })
     );
     assert_eq!(
-        classify("macos", "aarch64", &dir.0.join("meatshell"), None, &none()),
+        classify("macos", "aarch64", &dir.0.join("yoocli"), None, &none()),
         Method::Manual
     );
 }
 
 #[test]
 fn unwritable_or_unknown_locations_need_the_release_page() {
-    let missing = Path::new("/definitely/not/here/meatshell");
+    let missing = Path::new("/definitely/not/here/yoocli");
     assert_eq!(classify("linux", "x86_64", missing, None, &none()), Method::Manual);
     assert_eq!(classify("freebsd", "x86_64", missing, None, &none()), Method::Manual);
 }
 
 #[test]
 fn asset_names_match_the_release_workflow() {
-    let exe = PathBuf::from("meatshell");
+    let exe = PathBuf::from("yoocli");
     let tarball = Target::LinuxTarball { exe: exe.clone() };
     assert_eq!(
         asset_names(&Target::WindowsPortable { exe: exe.clone() }, "v0.7.8", "x86_64", None),
-        ["meatshell-v0.7.8-windows-x86_64.zip"]
+        ["yoocli-v0.7.8-windows-x86_64.zip"]
     );
     assert_eq!(
         asset_names(&Target::AppImage { file: exe.clone() }, "v0.7.8", "x86_64", None),
-        ["meatshell-v0.7.8-linux-x86_64.AppImage"]
+        ["yoocli-v0.7.8-linux-x86_64.AppImage"]
     );
     assert_eq!(
         asset_names(&tarball, "v0.7.8", "aarch64", None),
-        ["meatshell-v0.7.8-linux-aarch64.tar.gz"]
+        ["yoocli-v0.7.8-linux-aarch64.tar.gz"]
     );
     assert_eq!(
         asset_names(&tarball, "v0.7.8", "x86_64", Some("glibc228")),
-        ["meatshell-v0.7.8-linux-x86_64-glibc228.tar.gz"]
+        ["yoocli-v0.7.8-linux-x86_64-glibc228.tar.gz"]
     );
     // macOS: the .dmg first (#503), the .zip as the fallback.
     assert_eq!(
         asset_names(&Target::MacApp { bundle: exe }, "v0.7.8", "aarch64", None),
-        ["meatshell-v0.7.8-macos-aarch64.dmg", "meatshell-v0.7.8-macos-aarch64.zip"]
+        ["yoocli-v0.7.8-macos-aarch64.dmg", "yoocli-v0.7.8-macos-aarch64.zip"]
     );
 }
 
@@ -321,7 +321,7 @@ fn release_with(files: &[(&str, bool)]) -> Release {
             serde_json::json!({
                 "name": name,
                 "browser_download_url":
-                    format!("https://github.com/yituorou/meatshell/releases/download/v0.8.0/{name}"),
+                    format!("https://github.com/woncc/YooCli/releases/download/v0.8.0/{name}"),
                 "size": 1234,
                 "digest": digest.then(|| format!("sha256:{}", "a".repeat(64))),
             })
@@ -332,10 +332,10 @@ fn release_with(files: &[(&str, bool)]) -> Release {
 
 #[test]
 fn mac_updates_prefer_the_dmg_and_fall_back_to_the_zip() {
-    let mac = Target::MacApp { bundle: PathBuf::from("meatshell.app") };
+    let mac = Target::MacApp { bundle: PathBuf::from("yoocli.app") };
     let names = asset_names(&mac, "v0.8.0", "aarch64", None);
-    let dmg = "meatshell-v0.8.0-macos-aarch64.dmg";
-    let zip = "meatshell-v0.8.0-macos-aarch64.zip";
+    let dmg = "yoocli-v0.8.0-macos-aarch64.dmg";
+    let zip = "yoocli-v0.8.0-macos-aarch64.zip";
     let picked = |release: &Release| -> Vec<String> {
         usable_assets(release, &names)
             .unwrap()
@@ -370,16 +370,16 @@ fn disk_images_are_refused_off_macos() {
 }
 
 /// Installed macOS builds from v0.7.8 until the .dmg-aware updater only know
-/// `meatshell-<tag>-macos-<arch>.zip`. The release workflow must keep
+/// `yoocli-<tag>-macos-<arch>.zip`. The release workflow must keep
 /// producing and attaching that zip next to the .dmg (#503) until those
 /// builds are gone — dropping it would break their one-click updates.
 #[test]
 fn release_workflow_keeps_the_macos_update_zip() {
     let workflow = include_str!("../../.github/workflows/release.yml");
-    // Matrix names produce meatshell-<tag>-macos-<arch>.
+    // Matrix names produce yoocli-<tag>-macos-<arch>.
     assert!(workflow.contains("name: macos-aarch64"));
     assert!(workflow.contains("name: macos-x86_64"));
-    assert!(workflow.contains(r#"STAGE="meatshell-${VERSION}-${{ matrix.name }}""#));
+    assert!(workflow.contains(r#"STAGE="yoocli-${VERSION}-${{ matrix.name }}""#));
     // The macOS branch packs the bundle into that zip and hands it to the
     // mandatory attach step.
     let mac = &workflow[workflow.find(r#"if [ "${{ runner.os }}" = "macOS" ]; then"#).unwrap()..];
@@ -397,15 +397,15 @@ fn release_workflow_keeps_the_macos_update_zip() {
     assert!(workflow.contains("files: ${{ env.DMG }}"));
 }
 
-/// Build `<root>/meatshell-v9.9.9-linux-x86_64/{meatshell,README.md,docs/REMOTE_MCP.md}` as a .tar.gz.
+/// Build `<root>/yoocli-v9.9.9-linux-x86_64/{yoocli,README.md,docs/REMOTE_MCP.md}` as a .tar.gz.
 fn tarball(path: &Path) {
     let file = File::create(path).unwrap();
     let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
     let mut builder = tar::Builder::new(encoder);
     for (name, text, mode) in [
-        ("meatshell-v9.9.9-linux-x86_64/meatshell", "new binary", 0o755),
-        ("meatshell-v9.9.9-linux-x86_64/README.md", "new readme", 0o644),
-        ("meatshell-v9.9.9-linux-x86_64/docs/REMOTE_MCP.md", "new docs", 0o644),
+        ("yoocli-v9.9.9-linux-x86_64/yoocli", "new binary", 0o755),
+        ("yoocli-v9.9.9-linux-x86_64/README.md", "new readme", 0o644),
+        ("yoocli-v9.9.9-linux-x86_64/docs/REMOTE_MCP.md", "new docs", 0o644),
     ] {
         let mut header = tar::Header::new_gnu();
         header.set_size(text.len() as u64);
@@ -422,14 +422,14 @@ fn installed_tree(dir: &Path, exe_name: &str) -> PathBuf {
     write(&dir.join("README.md"), "old readme");
     write(&dir.join(RELEASE_MARKER), "notices");
     write(&dir.join("config/config.json"), "user settings");
-    write(&dir.join("log/meatshell.log"), "user log");
+    write(&dir.join("log/yoocli.log"), "user log");
     exe
 }
 
 #[test]
 fn tarball_update_replaces_program_files_and_keeps_user_data() {
     let dir = TempDir::new();
-    let exe = installed_tree(&dir.0, "meatshell");
+    let exe = installed_tree(&dir.0, "yoocli");
     let target = Target::LinuxTarball { exe: exe.clone() };
     let mut prepared = Prepared::stage(&target).unwrap();
     let package = prepared.work.join("package");
@@ -444,7 +444,7 @@ fn tarball_update_replaces_program_files_and_keeps_user_data() {
     assert_eq!(read(&dir.0.join("README.md")), "new readme");
     assert_eq!(read(&dir.0.join("docs/REMOTE_MCP.md")), "new docs");
     assert_eq!(read(&dir.0.join("config/config.json")), "user settings");
-    assert_eq!(read(&dir.0.join("log/meatshell.log")), "user log");
+    assert_eq!(read(&dir.0.join("log/yoocli.log")), "user log");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -459,7 +459,7 @@ fn tarball_update_replaces_program_files_and_keeps_user_data() {
 #[test]
 fn a_binary_outside_a_release_folder_gets_only_the_binary_replaced() {
     let dir = TempDir::new();
-    let exe = dir.0.join("meatshell");
+    let exe = dir.0.join("yoocli");
     write(&exe, "old binary");
     write(&dir.0.join("README.md"), "someone else's readme");
     let target = Target::LinuxTarball { exe: exe.clone() };
@@ -477,12 +477,12 @@ fn a_binary_outside_a_release_folder_gets_only_the_binary_replaced() {
 #[test]
 fn archives_with_unexpected_layouts_are_rejected() {
     let dir = TempDir::new();
-    write(&dir.0.join("a/meatshell"), "x");
-    write(&dir.0.join("b/meatshell"), "x");
-    assert!(single_dir_containing(&dir.0, "meatshell").is_err());
+    write(&dir.0.join("a/yoocli"), "x");
+    write(&dir.0.join("b/yoocli"), "x");
+    assert!(single_dir_containing(&dir.0, "yoocli").is_err());
     let dir = TempDir::new();
     write(&dir.0.join("a/README.md"), "x");
-    assert!(single_dir_containing(&dir.0, "meatshell").is_err());
+    assert!(single_dir_containing(&dir.0, "yoocli").is_err());
     let dir = TempDir::new();
     write(&dir.0.join("Other.app/Contents/Info.plist"), "x");
     assert!(single_app_bundle(&dir.0).is_err());
@@ -495,10 +495,10 @@ fn archives_with_unexpected_layouts_are_rejected() {
 fn portable_zip_update_unpacks_with_the_system_tar() {
     let dir = TempDir::new();
     let source = TempDir::new();
-    let top = source.0.join("meatshell-v9.9.9-windows-x86_64");
-    write(&top.join("meatshell.exe"), "new exe");
+    let top = source.0.join("yoocli-v9.9.9-windows-x86_64");
+    write(&top.join("yoocli.exe"), "new exe");
     write(&top.join("docs/REMOTE_MCP.md"), "new docs");
-    let exe = installed_tree(&dir.0, "meatshell.exe");
+    let exe = installed_tree(&dir.0, "yoocli.exe");
     let target = Target::WindowsPortable { exe: exe.clone() };
     let mut prepared = Prepared::stage(&target).unwrap();
     // tar.exe -a picks the zip format from the extension.
@@ -510,7 +510,7 @@ fn portable_zip_update_unpacks_with_the_system_tar() {
         .arg(&zip)
         .arg("-C")
         .arg(&source.0)
-        .arg("meatshell-v9.9.9-windows-x86_64")
+        .arg("yoocli-v9.9.9-windows-x86_64")
         .status()
         .unwrap();
     assert!(status.success());
@@ -527,7 +527,7 @@ fn portable_zip_update_unpacks_with_the_system_tar() {
 #[test]
 fn a_failed_swap_restores_the_previous_executable() {
     let dir = TempDir::new();
-    let exe = installed_tree(&dir.0, "meatshell.exe");
+    let exe = installed_tree(&dir.0, "yoocli.exe");
     let target = Target::WindowsPortable { exe: exe.clone() };
     let mut prepared = Prepared::stage(&target).unwrap();
     // A payload without the new executable makes the second rename fail.
@@ -546,25 +546,25 @@ fn a_failed_swap_restores_the_previous_executable() {
 #[test]
 fn mac_bundle_swap_keeps_the_old_bundle_until_cleanup() {
     let dir = TempDir::new();
-    let bundle = dir.0.join("MeatShell.app");
-    write(&bundle.join("Contents/MacOS/meatshell"), "old app");
+    let bundle = dir.0.join("YooCli.app");
+    write(&bundle.join("Contents/MacOS/yoocli"), "old app");
     let target = Target::MacApp { bundle: bundle.clone() };
     let mut prepared = Prepared::stage(&target).unwrap();
-    let new_app = prepared.work.join("new/MeatShell.app");
-    write(&new_app.join("Contents/MacOS/meatshell"), "new app");
+    let new_app = prepared.work.join("new/YooCli.app");
+    write(&new_app.join("Contents/MacOS/yoocli"), "new app");
     prepared.payload = new_app;
     let work = prepared.work.clone();
 
     assert_eq!(prepared.install().unwrap(), Relaunch::Path(bundle.clone()));
     drop(prepared);
-    assert_eq!(read(&bundle.join("Contents/MacOS/meatshell")), "new app");
-    assert_eq!(read(&work.join("old.app/Contents/MacOS/meatshell")), "old app");
+    assert_eq!(read(&bundle.join("Contents/MacOS/yoocli")), "new app");
+    assert_eq!(read(&work.join("old.app/Contents/MacOS/yoocli")), "old app");
 }
 
 #[test]
 fn appimage_update_replaces_the_file() {
     let dir = TempDir::new();
-    let file = dir.0.join("MeatShell.AppImage");
+    let file = dir.0.join("YooCli.AppImage");
     write(&file, "old image");
     let target = Target::AppImage { file: file.clone() };
     let mut prepared = Prepared::stage(&target).unwrap();
@@ -610,9 +610,9 @@ fn waiting_strips_the_flag_and_returns_for_an_exited_process() {
         .unwrap();
     let pid = child.id();
     child.wait().unwrap();
-    let mut args = vec!["meatshell".into(), WAIT_PID_ARG.into(), pid.to_string(), "--x".into()];
+    let mut args = vec!["yoocli".into(), WAIT_PID_ARG.into(), pid.to_string(), "--x".into()];
     let started = std::time::Instant::now();
     wait_for_previous(&mut args);
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(args, ["meatshell", "--x"]);
+    assert_eq!(args, ["yoocli", "--x"]);
 }

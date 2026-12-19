@@ -1,5 +1,5 @@
 """Loopback-only multi-hop regression checks. Requires paramiko.
-Run: python tests/ssh_jump_chain_e2e.py --exe /path/to/meatshell.exe
+Run: python tests/ssh_jump_chain_e2e.py --exe /path/to/yoocli.exe
 Network stalls: add --stage-timeouts (45 seconds for three stage deadlines).
 Before-fix reproduction: add --expect-unbounded-stages (90 seconds).
 All keys are generated per run; no real credentials or external servers are used.
@@ -185,7 +185,7 @@ class Fixture:
     def __init__(self, binary, directory):
         self.root = pathlib.Path(directory)
         self.explicit_profile = True
-        self.exe = self.root / "meatshell.exe"
+        self.exe = self.root / "yoocli.exe"
         shutil.copy2(binary, self.exe)
         self.config = self.root / "config"
         self.config.mkdir()

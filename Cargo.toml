@@ -1,18 +1,18 @@
 [package]
-name = "meatshell"
+name = "yoocli"
 version = "0.8.8"
 edition = "2021"
 authors = ["meatshell contributors"]
 description = "A lightweight FinalShell-style SSH/terminal client written in Rust + Slint"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/your/meatshell"
+repository = "https://github.com/woncc/YooCli"
 readme = "README.md"
 # 1.94 is IronRDP's floor: the in-app RDP client (#558) links it in, and the
 # 1.88-era releases render compressed bitmaps incorrectly.
 rust-version = "1.94"
 
 [package.metadata.deb]
-extended-description = "MeatShell is a cross-platform terminal client written in Rust and Slint."
+extended-description = "YooCli is a cross-platform terminal client written in Rust and Slint."
 depends = "$auto"
 # Upstream-built package: the version is the release version alone, without
 # cargo-deb's default Debian revision "-1".
@@ -27,15 +27,15 @@ recommends = ["freerdp3-x11 | freerdp2-x11"]
 section = "net"
 priority = "optional"
 assets = [
-    ["target/release/meatshell", "usr/bin/meatshell", "755"],
+    ["target/release/yoocli", "usr/bin/yoocli", "755"],
     # H.264 for the remote desktop's graphics pipeline. Loaded at runtime from
     # this path (`src/rdp_h264.rs`), not linked in: Cisco's binary is the one
     # with the patent coverage. Fetched by scripts/fetch_openh264.sh.
-    ["target/release/libopenh264.so.8", "usr/lib/meatshell/libopenh264.so.8", "644"],
-    ["assets/meatshell.desktop", "usr/share/applications/", "644"],
-    ["assets/icon@512.png", "usr/share/icons/hicolor/512x512/apps/meatshell.png", "644"],
-    ["THIRD_PARTY_NOTICES.md", "usr/share/doc/meatshell/", "644"],
-    ["docs/REMOTE_MCP.md", "usr/share/doc/meatshell/", "644"],
+    ["target/release/libopenh264.so.8", "usr/lib/yoocli/libopenh264.so.8", "644"],
+    ["assets/yoocli.desktop", "usr/share/applications/", "644"],
+    ["assets/icon@512.png", "usr/share/icons/hicolor/512x512/apps/yoocli.png", "644"],
+    ["THIRD_PARTY_NOTICES.md", "usr/share/doc/yoocli/", "644"],
+    ["docs/REMOTE_MCP.md", "usr/share/doc/yoocli/", "644"],
 ]
 
 # The same files as the .deb, for Fedora / RHEL / openSUSE (#626). Built by
@@ -45,13 +45,13 @@ assets = [
 [package.metadata.generate-rpm]
 release = "1"
 assets = [
-    { source = "target/release/meatshell", dest = "/usr/bin/meatshell", mode = "755" },
+    { source = "target/release/yoocli", dest = "/usr/bin/yoocli", mode = "755" },
     # Private copy of Cisco's OpenH264, found by `src/rdp_h264.rs` at this path.
-    { source = "target/release/libopenh264.so.8", dest = "/usr/lib/meatshell/libopenh264.so.8", mode = "644" },
-    { source = "assets/meatshell.desktop", dest = "/usr/share/applications/meatshell.desktop", mode = "644" },
-    { source = "assets/icon@512.png", dest = "/usr/share/icons/hicolor/512x512/apps/meatshell.png", mode = "644" },
-    { source = "THIRD_PARTY_NOTICES.md", dest = "/usr/share/doc/meatshell/THIRD_PARTY_NOTICES.md", mode = "644", doc = true },
-    { source = "docs/REMOTE_MCP.md", dest = "/usr/share/doc/meatshell/REMOTE_MCP.md", mode = "644", doc = true },
+    { source = "target/release/libopenh264.so.8", dest = "/usr/lib/yoocli/libopenh264.so.8", mode = "644" },
+    { source = "assets/yoocli.desktop", dest = "/usr/share/applications/yoocli.desktop", mode = "644" },
+    { source = "assets/icon@512.png", dest = "/usr/share/icons/hicolor/512x512/apps/yoocli.png", mode = "644" },
+    { source = "THIRD_PARTY_NOTICES.md", dest = "/usr/share/doc/yoocli/THIRD_PARTY_NOTICES.md", mode = "644", doc = true },
+    { source = "docs/REMOTE_MCP.md", dest = "/usr/share/doc/yoocli/REMOTE_MCP.md", mode = "644", doc = true },
 ]
 
 # RDP drives FreeRDP's client, which the binary does not link; Fedora and
@@ -272,7 +272,7 @@ slint = { version = "=1.18.1", default-features = false, features = ["renderer-s
 objc2 = "0.6.4"
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "block2", "NSArray", "NSError", "NSGeometry", "NSOperation",
+    "std", "block2", "NSArray", "NSData", "NSError", "NSGeometry", "NSOperation",
     "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
@@ -305,7 +305,7 @@ slint-build = "=1.18.1"
 # Precomputes the bundled terminal font's glyph coverage table (#461).
 ttf-parser = "0.20"
 
-# Embeds assets/meatshell.ico into the .exe so Explorer / taskbar / shortcuts
+# Embeds assets/yoocli.ico into the .exe so Explorer / taskbar / shortcuts
 # show the app icon. Windows-only; ignored on other targets.
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

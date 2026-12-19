@@ -1,6 +1,6 @@
 name: Publish to AUR
 
-# Pushes the meatshell-bin package to the AUR after a GitHub Release is
+# Pushes the yoocli-bin package to the AUR after a GitHub Release is
 # published. Requires three repository secrets (see packaging/aur/README.md):
 #   AUR_USERNAME, AUR_EMAIL, AUR_SSH_PRIVATE_KEY
 # Without them the job is skipped, so this is harmless until you set AUR up.
@@ -20,9 +20,8 @@ jobs:
       AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
       AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-    # Fork releases are GitHub-only. Never publish a fork/prerelease into the
-    # upstream-owned AUR package, even if a fork happens to configure secrets.
-    if: ${{ github.repository == 'yituorou/meatshell' && (github.event_name == 'workflow_dispatch' || (github.event.release != null && !github.event.release.prerelease)) }}
+    # Other forks must never publish to the YooCli AUR package.
+    if: ${{ github.repository == 'woncc/YooCli' && (github.event_name == 'workflow_dispatch' || (github.event.release != null && !github.event.release.prerelease)) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,17 +37,17 @@ jobs:
                   | grep -oP '"tag_name":\s*"\K[^"]+')
           fi
           VER="${VER#v}"   # strip leading v
-          echo "Publishing meatshell-bin $VER"
+          echo "Publishing yoocli-bin $VER"
           sed -i "s/^pkgver=.*/pkgver=${VER}/" packaging/aur/PKGBUILD
           sed -i "s/^pkgrel=.*/pkgrel=1/" packaging/aur/PKGBUILD
           echo "VER=$VER" >> "$GITHUB_ENV"
 
-      - name: Publish meatshell-bin to the AUR
+      - name: Publish yoocli-bin to the AUR
         # Skips cleanly until all required AUR secrets are configured.
         if: ${{ env.AUR_USERNAME != '' && env.AUR_EMAIL != '' && env.AUR_SSH_PRIVATE_KEY != '' }}
         uses: KSXGitHub/github-actions-deploy-aur@v2.7.2
         with:
-          pkgname: meatshell-bin
+          pkgname: yoocli-bin
           pkgbuild: packaging/aur/PKGBUILD
           commit_username: ${{ env.AUR_USERNAME }}
           commit_email: ${{ env.AUR_EMAIL }}

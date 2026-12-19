@@ -223,7 +223,7 @@ pub async fn receive(
 
     let _ = events.send(SessionEvent::Output(
         format!(
-            "\r\n[meatshell] {} {} → {}\r\n",
+            "\r\n[YooCli] {} {} → {}\r\n",
             received,
             t("个文件已通过 sz 下载到", "file(s) downloaded via sz to"),
             dest.display()

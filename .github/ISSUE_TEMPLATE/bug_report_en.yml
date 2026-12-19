@@ -1,11 +1,11 @@
 name: Bug report (English)
-description: Report a reproducible problem in MeatShell, with the environment details needed to track it down
+description: Report a reproducible problem in YooCli, with the environment details needed to track it down
 title: "[Bug]: "
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve MeatShell!
+        Thanks for helping improve YooCli!
 
         Please search existing issues before submitting to avoid duplicates. Do not paste passwords, private keys, access tokens or other secrets, and redact any sensitive content in logs and screenshots.
 
@@ -47,10 +47,10 @@ body:
       required: true
 
   - type: input
-    id: meatshell_version
+    id: yoocli_version
     attributes:
-      label: MeatShell version
-      description: Shown in the bottom-right corner of the window, or run `meatshell --version`.
+      label: YooCli version
+      description: Shown in the bottom-right corner of the window, or run `yoocli --version`.
       placeholder: "e.g. 0.6.7"
     validations:
       required: true

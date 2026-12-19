@@ -42,7 +42,7 @@ fn server(responses: Vec<String>) -> (String, thread::JoinHandle<()>) {
             assert!(String::from_utf8(request)
                 .unwrap()
                 .to_lowercase()
-                .contains("user-agent: meatshell-update-check"));
+                .contains("user-agent: yoocli-update-check"));
             stream.write_all(response.as_bytes()).unwrap();
         }
     });

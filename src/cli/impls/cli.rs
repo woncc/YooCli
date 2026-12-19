@@ -21,7 +21,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 .get(3)
                 .filter(|arg| !arg.starts_with("--"))
                 .ok_or_else(|| {
-                    anyhow!("usage: meatshell cli import <export.json> [--dry-run] [--json]")
+                    anyhow!("usage: yoocli cli import <export.json> [--dry-run] [--json]")
                 })?;
             for arg in &args[4..] {
                 if !matches!(arg.as_str(), "--dry-run" | "--json") {
@@ -45,12 +45,12 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         CliCommand::Session => {
             let id = args
                 .get(3)
-                .ok_or_else(|| anyhow!("usage: meatshell cli session <session-id> [--json]"))?;
+                .ok_or_else(|| anyhow!("usage: yoocli cli session <session-id> [--json]"))?;
             runtime.block_on(call_cli("get_session", &json!({ "session_id": id })))?
         }
         CliCommand::Exec => {
             let id = args.get(3).ok_or_else(|| {
-                anyhow!("usage: meatshell cli exec <session-id> [--timeout <seconds>] [--cwd <dir>] [--env NAME=value]... [--stdin <text>] [--sudo] [--run-as <user>] [--json] -- <command>")
+                anyhow!("usage: yoocli cli exec <session-id> [--timeout <seconds>] [--cwd <dir>] [--env NAME=value]... [--stdin <text>] [--sudo] [--run-as <user>] [--json] -- <command>")
             })?;
             let delimiter = args
                 .iter()
@@ -108,7 +108,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         CliCommand::Files => {
             let id = args.get(3).ok_or_else(|| {
-                anyhow!("usage: meatshell cli files <session-id> [path] [--json]")
+                anyhow!("usage: yoocli cli files <session-id> [path] [--json]")
             })?;
             let path = args
                 .get(4)
@@ -122,10 +122,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         CliCommand::Read => {
             let id = args.get(3).ok_or_else(|| {
-                anyhow!("usage: meatshell cli read <session-id> <remote-path> [--json]")
+                anyhow!("usage: yoocli cli read <session-id> <remote-path> [--json]")
             })?;
             let path = args.get(4).ok_or_else(|| {
-                anyhow!("usage: meatshell cli read <session-id> <remote-path> [--json]")
+                anyhow!("usage: yoocli cli read <session-id> <remote-path> [--json]")
             })?;
             runtime.block_on(call_cli(
                 "read_remote_text_file",
@@ -134,7 +134,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         CliCommand::Upload => {
             let id = args.get(3).ok_or_else(|| {
-                anyhow!("usage: meatshell cli upload <session-id> <local-path> <remote-directory> [--json]")
+                anyhow!("usage: yoocli cli upload <session-id> <local-path> <remote-directory> [--json]")
             })?;
             let local_path = args.get(4).ok_or_else(|| anyhow!("missing local path"))?;
             let remote_directory = args
@@ -152,7 +152,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         CliCommand::Download => {
             let id = args.get(3).ok_or_else(|| {
-                anyhow!("usage: meatshell cli download <session-id> <remote-path> <local-directory> [--json]")
+                anyhow!("usage: yoocli cli download <session-id> <remote-path> <local-directory> [--json]")
             })?;
             let remote_path = args.get(4).ok_or_else(|| anyhow!("missing remote path"))?;
             let local_directory = args
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn parses_option_values() {
         let args = vec![
-            "meatshell".into(),
+            "yoocli".into(),
             "cli".into(),
             "sessions".into(),
             "--group".into(),

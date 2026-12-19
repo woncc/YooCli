@@ -1,8 +1,8 @@
-id: io.github.yituorou.meatshell
+id: io.github.woncc.yoocli
 runtime: org.freedesktop.Platform
 runtime-version: "25.08"
 sdk: org.freedesktop.Sdk
-command: meatshell
+command: yoocli
 default-branch: stable
 
 finish-args:
@@ -18,7 +18,7 @@ finish-args:
   # RDP audio redirection (the client's default backend is PulseAudio).
   - --socket=pulseaudio
   - --device=dri
-  # MeatShell uploads/downloads arbitrary user-selected files and can open
+  # YooCli uploads/downloads arbitrary user-selected files and can open
   # local terminal sessions. Keep host-home access until those paths use
   # portals throughout the application.
   - --filesystem=home
@@ -66,27 +66,27 @@ modules:
           project-id: 10442
           url-template: https://pub.freerdp.com/releases/freerdp-$version.tar.xz
 
-  - name: meatshell
+  - name: yoocli
     buildsystem: simple
     build-commands:
-      - install -Dm755 meatshell /app/bin/meatshell
+      - install -Dm755 yoocli /app/bin/yoocli
       # H.264 for the remote desktop's graphics pipeline; src/rdp_h264.rs looks
       # in /app/lib for it. Cisco's binary, for the patent coverage.
       - install -Dm644 libopenh264.so.8 /app/lib/libopenh264.so.8
-      - install -Dm644 io.github.yituorou.meatshell.desktop /app/share/applications/io.github.yituorou.meatshell.desktop
-      - install -Dm644 io.github.yituorou.meatshell.metainfo.xml /app/share/metainfo/io.github.yituorou.meatshell.metainfo.xml
-      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/io.github.yituorou.meatshell.png
-      - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/doc/meatshell/THIRD_PARTY_NOTICES.md
+      - install -Dm644 io.github.woncc.yoocli.desktop /app/share/applications/io.github.woncc.yoocli.desktop
+      - install -Dm644 io.github.woncc.yoocli.metainfo.xml /app/share/metainfo/io.github.woncc.yoocli.metainfo.xml
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/io.github.woncc.yoocli.png
+      - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/doc/yoocli/THIRD_PARTY_NOTICES.md
     sources:
       - type: file
-        path: ../../target/x86_64-unknown-linux-gnu/release/meatshell
-        dest-filename: meatshell
+        path: ../../target/x86_64-unknown-linux-gnu/release/yoocli
+        dest-filename: yoocli
       - type: file
         path: ../../target/x86_64-unknown-linux-gnu/release/libopenh264.so.8
       - type: file
-        path: io.github.yituorou.meatshell.desktop
+        path: io.github.woncc.yoocli.desktop
       - type: file
-        path: io.github.yituorou.meatshell.metainfo.xml
+        path: io.github.woncc.yoocli.metainfo.xml
       - type: file
         path: ../../assets/icon@512.png
         dest-filename: icon.png

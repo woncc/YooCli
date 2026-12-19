@@ -340,7 +340,7 @@ pub(super) fn wire_session_callbacks(
         window.on_export_sessions(move |key, repeat| {
             if let Some(path) = DialogOwner::of_weak(&weak)
                 .file()
-                .set_file_name("HiCli-connections.json")
+                .set_file_name("YooCli-connections.json")
                 .add_filter("JSON", &["json"])
                 .save_file()
             {

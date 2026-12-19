@@ -1,4 +1,9 @@
-# meatshell
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/YooCli-dark.svg">
+    <img src="./assets/YooCli.svg" alt="YooCli" width="283">
+  </picture>
+</h1>
 
 **简体中文** | [English](./README.en.md)
 
@@ -22,27 +27,27 @@ JVM 压到几十 MB 原生级别。
 ## 下载与安装
 
 每次打 `v*` 标签，GitHub Actions 会自动构建 **Windows / Linux / macOS** 三平台二进制，
-发布到 [Releases](https://github.com/yituorou/meatshell/releases) 页面。
+发布到 [Releases](https://github.com/woncc/YooCli/releases) 页面。
 
 ### Windows
 
-下载 `meatshell-*-windows-x86_64.zip`，解压后双击 `meatshell.exe`。
+下载 `yoocli-*-windows-x86_64.zip`，解压后双击 `yoocli.exe`。
 
 系统要求 **Windows 10（1607）或更高，含 Windows Server 2016+**。Windows 8.1 / Server 2012 R2 缺少 GUI 依赖使用的 `SystemParametersInfoForDpi`（Windows 10 1607 才引入），双击会提示「无法定位程序输入点」；这是系统 API 缺失，不是安装包损坏，升级系统后即可正常运行（MSI 安装器会在安装前拦截并提示）。
 
 ### Linux
 
 ```bash
-tar -xzf meatshell-*-linux-x86_64.tar.gz
-cd meatshell-*-linux-x86_64
-./meatshell                                  # 直接运行
+tar -xzf yoocli-*-linux-x86_64.tar.gz
+cd yoocli-*-linux-x86_64
+./yoocli                                  # 直接运行
 # 可选：系统级安装程序、图标和启动器入口（需要 sudo）
 chmod +x install-linux.sh && ./install-linux.sh
 ```
 
-一键安装会将程序安装到 `/usr/local/bin/meatshell`，启动器安装到
-`/usr/local/share/applications/meatshell.desktop`，图标安装到
-`/usr/local/share/icons/hicolor/512x512/apps/meatshell.png`，并清理旧版 tar 包留下的用户级同名启动器。
+一键安装会将程序安装到 `/usr/local/bin/yoocli`，启动器安装到
+`/usr/local/share/applications/yoocli.desktop`，图标安装到
+`/usr/local/share/icons/hicolor/512x512/apps/yoocli.png`，并清理旧版 tar 包留下的用户级同名启动器。
 
 > 需要 glibc ≥ 2.35（Ubuntu 22.04+ / Debian 12+）。Wayland 下首次装完图标可能要注销重登一次。
 
@@ -50,8 +55,8 @@ Debian / Ubuntu 也可以直接装 `.deb`，Fedora / RHEL / openSUSE 装 `.rpm`�
 以这两种方式安装后，应用内的一键更新会通过 apt / dnf 完成：
 
 ```bash
-sudo apt install ./meatshell-*-linux-x86_64.deb   # Debian / Ubuntu
-sudo dnf install ./meatshell-*-linux-x86_64.rpm   # Fedora / RHEL
+sudo apt install ./yoocli-*-linux-x86_64.deb   # Debian / Ubuntu
+sudo dnf install ./yoocli-*-linux-x86_64.rpm   # Fedora / RHEL
 ```
 
 从源码 `cargo run`（Linux Mint / Ubuntu / Debian）需要先安装 Slint/winit/rfd 等用到的系统开发包：
@@ -69,20 +74,20 @@ sudo apt install -y --no-install-recommends \
 
 ### macOS
 
-下载得到的是 `.zip`，里面是 `meatshell.app` 应用程序包：
+下载得到的是 `.zip`，里面是 `YooCli.app` 应用程序包：
 
 ```bash
 # 解压(aarch64 = Apple 芯片，x86_64 = Intel)
-unzip meatshell-*-macos-*.zip
+unzip yoocli-*-macos-*.zip
 # 移到「应用程序」(可选，留在原地也行)
-mv meatshell.app /Applications/
-# 去掉「未签名应用」的隔离属性，否则会提示「meatshell 已损坏，无法打开」
-xattr -dr com.apple.quarantine /Applications/meatshell.app
+mv YooCli.app /Applications/
+# 去掉「未签名应用」的隔离属性，否则会提示「YooCli 已损坏，无法打开」
+xattr -dr com.apple.quarantine /Applications/YooCli.app
 # 打开(或在「访达」里双击)
-open /Applications/meatshell.app
+open /Applications/YooCli.app
 ```
 
-> 若未移到 `/Applications`，把上面两条路径换成 `.app` 实际所在位置(如 `~/Downloads/meatshell.app`)即可。
+> 若未移到 `/Applications`，把上面两条路径换成 `.app` 实际所在位置(如 `~/Downloads/YooCli.app`)即可。
 
 > 需要 macOS 11 Big Sur 或更高版本，支持 Apple Silicon 和 Intel Mac。
 
@@ -152,7 +157,7 @@ cargo run --release
 
 ## CLI 与 MCP 自动化
 
-MeatShell 的 CLI 和 MCP 共用 GUI 中保存的会话及 SSH / SFTP 实现。CLI 适合脚本、
+YooCli 的 CLI 和 MCP 共用 GUI 中保存的会话及 SSH / SFTP 实现。CLI 适合脚本、
 CI 和手动执行明确的命令；MCP 则让支持 MCP 的 AI 客户端通过自然语言完成服务器
 巡检、日志分析和文件传输。两者只是调用入口不同，不需要重新维护一份服务器配置。
 
@@ -164,31 +169,31 @@ CI 和手动执行明确的命令；MCP 则让支持 MCP 的 AI 客户端通过�
 查看所有可用命令：
 
 ```bash
-meatshell cli help
+yoocli cli help
 ```
 
 常用示例：
 
 ```bash
 # 列出已保存的会话，第一列是后续命令使用的 session-id
-meatshell cli sessions
-meatshell cli sessions --json
+yoocli cli sessions
+yoocli cli sessions --json
 
 # 查看单个会话的非敏感信息
-meatshell cli session <session-id>
+yoocli cli session <session-id>
 
 # 执行非交互式 SSH 命令；远端命令必须放在 -- 后面
-meatshell cli exec <session-id> -- free -h
-meatshell cli exec <session-id> --timeout 60 --json -- journalctl -n 100 --no-pager
+yoocli cli exec <session-id> -- free -h
+yoocli cli exec <session-id> --timeout 60 --json -- journalctl -n 100 --no-pager
 
 # 浏览、读取和传输远端文件
-meatshell cli files <session-id> /var/log
-meatshell cli read <session-id> /var/log/example.log
-meatshell cli upload <session-id> ./local.txt /tmp
-meatshell cli download <session-id> /tmp/result.txt ./downloads
+yoocli cli files <session-id> /var/log
+yoocli cli read <session-id> /var/log/example.log
+yoocli cli upload <session-id> ./local.txt /tmp
+yoocli cli download <session-id> /tmp/result.txt ./downloads
 ```
 
-CLI 的 `<session-id>` 可由 `meatshell cli sessions` 获取。文件下载要求本地目标目录已经
+CLI 的 `<session-id>` 可由 `yoocli cli sessions` 获取。文件下载要求本地目标目录已经
 存在，且不会覆盖同名文件。
 
 ### 无 GUI 导入会话
@@ -197,11 +202,11 @@ CLI 的 `<session-id>` 可由 `meatshell cli sessions` 获取。文件下载要�
 产物仍使用同一份 CLI/MCP 和 SSH/SFTP 实现；不带子命令启动会提示用法。
 默认构建仍包含完整桌面 UI。当前 Cargo 依赖图仍包含 Slint，平台编译依赖可能仍需安装。
 
-直接使用 MeatShell **导出** 功能生成的 JSON 文件：
+直接使用 YooCli **导出** 功能生成的 JSON 文件：
 
 ```bash
-meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connections.json --dry-run --json
-meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connections.json --json
+yoocli --data-dir /absolute/path/to/profile cli import ./YooCli-connections.json --dry-run --json
+yoocli --data-dir /absolute/path/to/profile cli import ./YooCli-connections.json --json
 ```
 
 导入只追加会话，仅跳过配置内容等价的会话（忽略本地 ID 和最近使用时间），不替换已有会话和应用设置。
@@ -209,7 +214,7 @@ meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connection
 跳板引用会映射到新的会话 ID，支持前向引用和指向已存在重复会话的引用。
 `--dry-run` 只校验并返回计数，不改变已保存会话；常规初始化可能创建配置目录和加密密钥。
 
-文件上限为 16 MiB。兼容 MeatShell 便携导出（`meatshell_export: 1`，包括
+文件上限为 16 MiB。兼容 YooCli 便携导出（`meatshell_export: 1`，包括
 `enc:exp:v1:` 凭据）、FinalShell 导出和原生 JSON 配置。原生配置只导入会话，
 其中机器本地 `enc:v1:` 凭据需要匹配的配置密钥；无法解密的凭据或无效跳板链路会中止整个导入。
 私钥文件路径原样保留，不复制私钥文件，需要另外在目标机器准备对应文件。
@@ -217,13 +222,13 @@ meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connection
 
 MCP 新增 `import_sessions`，参数为 `local_path` 和可选的 `dry_run`（默认 `true`），
 只返回 `added`、`skipped`、`dry_run`。沿用 MCP 启用和文件传输权限；实际写入还需
-显式以 `meatshell --data-dir /absolute/path/to/profile mcp serve --allow-config-import`
+显式以 `yoocli --data-dir /absolute/path/to/profile mcp serve --allow-config-import`
 启动，并传入 `dry_run: false`。不要为不信任的 MCP 客户端启用此参数。
 导入不会信任 SSH 主机密钥，连接时仍需完成验证。
 
 ### MCP
 
-先打开 MeatShell 的 **设置 → 界面 → MCP**：
+先打开 YooCli 的 **设置 → 界面 → MCP**：
 
 1. 启用 MCP。
 2. 根据需要允许使用已保存的凭据。
@@ -235,24 +240,24 @@ MCP 将无法列出、连接该会话，也无法经由它跳转；CLI 不受影
 
 #### 运维能力：执行上下文、sudo 与审计
 
-`run_command`（以及 `meatshell cli exec`）支持以下可选参数：
+`run_command`（以及 `yoocli cli exec`）支持以下可选参数：
 
 - `cwd`：在指定远程目录中执行（无法进入时退出码为 125）。
 - `env`：为命令设置环境变量，如 `{"APP_ENV": "prod"}`。变量值在命令启动时会出现在远程主机的进程列表中，不要用来传递密钥。
 - `stdin`：写入命令标准输入的文本（如 `"y\n"` 回答确认提示），写完即关闭输入，交互式提示不会再卡到超时。
 - `sudo` / `run_as`：以 root 或指定账户运行。需要在 MCP 设置中额外开启 **允许 sudo / 以其他用户运行**（默认关闭）；会话已保存的密码通过标准输入交给 `sudo -S`，不会出现在命令行或返回结果中。没有保存密码时以 `sudo -n` 运行，需要密码则立即失败。sudo 认证失败时退出码为 126。
 
-**操作审计日志**默认开启：每次 MCP / CLI 对远程主机的操作（命令、文件读取与传输、导入）都会追加到 `sessions.json` 旁的 `mcp-audit.jsonl`，记录时间、入口、目标主机、请求内容（密码、令牌等已脱敏，环境变量只记名称，stdin 只记字节数）和结果（不记录命令输出）。每条记录带有前一条的 SHA-256，组成哈希链，中途修改或删除记录会被检测出来。可用 MCP 工具 `list_audit_log` 或 `meatshell cli audit --host <主机>` 按主机查看。
+**操作审计日志**默认开启：每次 MCP / CLI 对远程主机的操作（命令、文件读取与传输、导入）都会追加到 `sessions.json` 旁的 `mcp-audit.jsonl`，记录时间、入口、目标主机、请求内容（密码、令牌等已脱敏，环境变量只记名称，stdin 只记字节数）和结果（不记录命令输出）。每条记录带有前一条的 SHA-256，组成哈希链，中途修改或删除记录会被检测出来。可用 MCP 工具 `list_audit_log` 或 `yoocli cli audit --host <主机>` 按主机查看。
 
-然后在支持 stdio MCP 的客户端中添加名为 `meatshell` 的服务：
+然后在支持 stdio MCP 的客户端中添加名为 `YooCli` 的服务：
 
 ```json
 {
   "mcpServers": {
-    "meatshell": {
-      "command": "/absolute/path/to/meatshell",
+    "YooCli": {
+      "command": "/absolute/path/to/yoocli",
       //Mac OS
-      //"command": "/Applications/MeatShell.app/Contents/MacOS/meatshell",
+      //"command": "/Applications/YooCli.app/Contents/MacOS/yoocli",
       //Linux
       //your path 
       "args": ["mcp", "serve"]
@@ -261,8 +266,8 @@ MCP 将无法列出、连接该会话，也无法经由它跳转；CLI 不受影
 }
 ```
 
-Windows 下 `command` 可以填写 `C:\\path\\to\\meatshell.exe`。重启或刷新 MCP 客户端
-后，应能看到 `meatshell` 服务以及会话查询、远程命令、目录浏览、文本读取、上传和下载
+Windows 下 `command` 可以填写 `C:\\path\\to\\yoocli.exe`。重启或刷新 MCP 客户端
+后，应能看到 `YooCli` 服务以及会话查询、远程命令、目录浏览、文本读取、上传和下载
 等工具。不同 AI 客户端的 MCP 配置文件位置不同，请以对应客户端文档为准。
 
 #### MCP JSON-RPC 示例
@@ -302,7 +307,7 @@ Windows 下 `command` 可以填写 `C:\\path\\to\\meatshell.exe`。重启或刷�
 
 配置完成后，可以直接对 AI 客户端说：
 
-> 用 `meatshell` MCP 排查一下：我的 `192.168.100.41` 服务器出现 OOM，堆转储位于
+> 用 `YooCli` MCP 排查一下：我的 `192.168.100.41` 服务器出现 OOM，堆转储位于
 > `/home/jeff/test/heapdumps`。请检查系统内存、内核 OOM 记录、Java 进程、应用日志和
 > HPROF 文件，判断根因；先只读排查，不要重启服务或删除文件。
 
@@ -313,7 +318,7 @@ SFTP 工具。若存在多条同主机会话，可在提示词中补充 GUI 中�
 ## 项目布局
 
 ```
-meatshell/
+yoocli/
 ├── Cargo.toml
 ├── build.rs                 # Slint 编译器入口
 ├── ui/
@@ -350,7 +355,7 @@ meatshell/
 .\scripts\release.ps1 v0.6.0 -Push
 ```
 
-脚本会更新 `Cargo.toml` / `Cargo.lock`，运行 `cargo check --locked`，验证 `meatshell --version`，提交 `Release v0.6.0`，创建 annotated tag，并推送当前分支和 tag。更多细节见 [docs/release.md](docs/release.md)。
+脚本会更新 `Cargo.toml` / `Cargo.lock`，运行 `cargo check --locked`，验证 `yoocli --version`，提交 `Release v0.6.0`，创建 annotated tag，并推送当前分支和 tag。更多细节见 [docs/release.md](docs/release.md)。
 
 ## 相关群组
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="windows-1252"?>
 <!--
-  WiX (v3) installer definition for meatshell, driven by `cargo wix`.
+  WiX (v3) installer definition for yoocli, driven by `cargo wix`.
 
   cargo-wix injects these preprocessor variables:
     $(var.Version)            crate version from Cargo.toml
@@ -14,8 +14,8 @@
      xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
     <Product
         Id="*"
-        Name="meatshell"
-        UpgradeCode="6E8F2A1B-3C4D-4E5F-9A0B-1C2D3E4F5A6B"
+        Name="YooCli"
+        UpgradeCode="72AC2201-C9B3-46EF-8235-CD5CA897247E"
         Manufacturer="meatshell contributors"
         Language="1033"
         Codepage="1252"
@@ -23,7 +23,7 @@
 
         <Package Id="*"
             Keywords="Installer"
-            Description="meatshell - lightweight Rust + Slint SSH/terminal client"
+            Description="YooCli - lightweight Rust + Slint SSH/terminal client"
             Manufacturer="meatshell contributors"
             InstallerVersion="450"
             Languages="1033"
@@ -39,20 +39,20 @@
           603. `Installed` keeps repair and uninstall working on a machine that
           no longer qualifies.
         -->
-        <Condition Message="meatshell needs Windows 10 (1607) or newer. Windows 8.1 and Windows Server 2012 R2 are not supported: the GUI needs the SystemParametersInfoForDpi API introduced in Windows 10 1607.">
+        <Condition Message="YooCli needs Windows 10 (1607) or newer. Windows 8.1 and Windows Server 2012 R2 are not supported: the GUI needs the SystemParametersInfoForDpi API introduced in Windows 10 1607.">
             Installed OR (VersionNT64 &gt;= 1000)
         </Condition>
 
         <!-- Replace an older install in place instead of erroring out. -->
         <MajorUpgrade
             Schedule="afterInstallInitialize"
-            DowngradeErrorMessage="A newer version of meatshell is already installed. Setup will now exit."/>
+            DowngradeErrorMessage="A newer version of YooCli is already installed. Setup will now exit."/>
 
         <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" DiskPrompt="CD-ROM #1"/>
-        <Property Id="DiskPrompt" Value="meatshell Installation"/>
+        <Property Id="DiskPrompt" Value="YooCli Installation"/>
 
         <!--
-          A stdio MCP client can keep `meatshell.exe mcp serve` alive after the
+          A stdio MCP client can keep `yoocli.exe mcp serve` alive after the
           GUI has closed. Windows cannot replace a running executable during a
           major upgrade, so give the user an explicit Abort/Retry/Ignore prompt.
           Retry lets them close the MCP host cleanly; Ignore closes ordinary GUI
@@ -60,9 +60,9 @@
           This is intentionally upgrade-only: a first install has no old binary.
         -->
         <util:CloseApplication
-            Id="CloseRunningMeatShellForUpgrade"
-            Target="meatshell.exe"
-            Description="MeatShell or its MCP server is still running. Close MeatShell and any MCP client using it, then click Retry. Choose Ignore to close it automatically."
+            Id="CloseRunningYooCliForUpgrade"
+            Target="yoocli.exe"
+            Description="YooCli or its MCP server is still running. Close YooCli and any MCP client using it, then click Retry. Choose Ignore to close it automatically."
             PromptToContinue="yes"
             CloseMessage="yes"
             ElevatedCloseMessage="yes"
@@ -70,12 +70,12 @@
             TerminateProcess="0"
             RebootPrompt="no">WIX_UPGRADE_DETECTED</util:CloseApplication>
 
-        <Icon Id="ProductICO" SourceFile="assets\meatshell.ico"/>
+        <Icon Id="ProductICO" SourceFile="assets\yoocli.ico"/>
         <Property Id="ARPPRODUCTICON" Value="ProductICO"/>
 
         <!--
           Preserve a custom install location across major upgrades (#293).
-          New packages write Software\meatshell\InstallDir below. The component
+          New packages write Software\yoocli\InstallDir below. The component
           search is the migration fallback for v0.6.5-v0.6.7, which did not
           persist either that value or ARPINSTALLLOCATION. MainExecutable's
           generated component GUID in those packages was stable and is now
@@ -84,12 +84,12 @@
         <Property Id="APPLICATIONFOLDER" Secure="yes">
             <RegistrySearch Id="PreviousInstallDirRegistry"
                 Root="HKLM"
-                Key="Software\meatshell"
+                Key="Software\yoocli"
                 Name="InstallDir"
                 Type="directory"
                 Win64="yes"/>
             <ComponentSearch Id="PreviousMainExecutable"
-                Guid="{ECB1F8D7-7CC7-5A8A-A7CC-56A267A502DC}"
+                Guid="{4DE72802-E197-4879-8201-C8B0F0BD4B9E}"
                 Type="file">
                 <DirectorySearch Id="PreviousMainExecutableDirectory"
                     AssignToProperty="yes"/>
@@ -99,12 +99,12 @@
         <Directory Id="TARGETDIR" Name="SourceDir">
             <Directory Id="ProgramFiles64Folder">
                 <!-- Default path; the InstallDir UI lets the user change it. -->
-                <Directory Id="APPLICATIONFOLDER" Name="meatshell">
+                <Directory Id="APPLICATIONFOLDER" Name="YooCli">
                     <Component Id="MainExecutable"
-                               Guid="{ECB1F8D7-7CC7-5A8A-A7CC-56A267A502DC}">
-                        <File Id="meatshellEXE"
-                              Name="meatshell.exe"
-                              Source="$(var.CargoTargetBinDir)\meatshell.exe"
+                               Guid="{4DE72802-E197-4879-8201-C8B0F0BD4B9E}">
+                        <File Id="yoocliEXE"
+                              Name="yoocli.exe"
+                              Source="$(var.CargoTargetBinDir)\yoocli.exe"
                               KeyPath="yes"/>
                     </Component>
                     <!-- The remote desktop's H.264 decoder, loaded at runtime
@@ -122,10 +122,10 @@
                               KeyPath="yes"/>
                     </Component>
                     <Component Id="InstallLocationRegistry"
-                               Guid="{E6877B59-AD5C-4CA3-A1F5-8F8E0CC6CC53}"
+                               Guid="{080C7E1A-7905-42E3-A12E-6B46AFB97EA4}"
                                Win64="yes">
                         <RegistryValue Root="HKLM"
-                            Key="Software\meatshell"
+                            Key="Software\yoocli"
                             Name="InstallDir"
                             Type="string"
                             Value="[APPLICATIONFOLDER]"
@@ -136,14 +136,14 @@
             <Directory Id="ProgramMenuFolder">
                 <Component Id="ApplicationShortcut" Guid="*">
                     <Shortcut Id="StartMenuShortcut"
-                        Name="meatshell"
+                        Name="YooCli"
                         Description="Lightweight SSH/terminal client"
-                        Target="[APPLICATIONFOLDER]meatshell.exe"
+                        Target="[APPLICATIONFOLDER]yoocli.exe"
                         WorkingDirectory="APPLICATIONFOLDER"
                         Icon="ProductICO"/>
                     <RemoveFolder Id="CleanUpShortCut" On="uninstall"/>
                     <RegistryValue Root="HKCU"
-                        Key="Software\meatshell"
+                        Key="Software\yoocli"
                         Name="installed"
                         Type="integer"
                         Value="1"
@@ -152,15 +152,15 @@
             </Directory>
             <Directory Id="DesktopFolder" Name="Desktop">
                 <Component Id="DesktopShortcut"
-                           Guid="{A034B952-E060-47C3-8D04-FCA147FBE3E5}">
+                           Guid="{BF869FD9-92B3-41E5-9CD3-5337DE13B7FE}">
                     <Shortcut Id="DesktopShortcutLink"
-                        Name="meatshell"
+                        Name="YooCli"
                         Description="Lightweight SSH/terminal client"
-                        Target="[APPLICATIONFOLDER]meatshell.exe"
+                        Target="[APPLICATIONFOLDER]yoocli.exe"
                         WorkingDirectory="APPLICATIONFOLDER"
                         Icon="ProductICO"/>
                     <RegistryValue Root="HKCU"
-                        Key="Software\meatshell"
+                        Key="Software\yoocli"
                         Name="desktopShortcut"
                         Type="integer"
                         Value="1"
@@ -169,7 +169,7 @@
             </Directory>
         </Directory>
 
-        <Feature Id="MainProgram" Title="meatshell" Level="1">
+        <Feature Id="MainProgram" Title="YooCli" Level="1">
             <ComponentRef Id="MainExecutable"/>
             <ComponentRef Id="OpenH264"/>
             <ComponentRef Id="ThirdPartyNotices"/>

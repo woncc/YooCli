@@ -9,13 +9,13 @@ pub(crate) struct ArgHelp {
     pub(crate) description: &'static str,
 }
 
-/// Help text for a single `meatshell cli` subcommand.
+/// Help text for a single `yoocli cli` subcommand.
 pub(crate) struct CommandHelp {
     /// Subcommand name as typed by the user, e.g. `exec`.
     pub(crate) name: &'static str,
     /// One-line summary used in the overview list.
     pub(crate) summary: &'static str,
-    /// Full usage line, e.g. `meatshell cli exec <session-id> ...`.
+    /// Full usage line, e.g. `yoocli cli exec <session-id> ...`.
     pub(crate) usage: &'static str,
     /// Arguments and options accepted by the command.
     pub(crate) args: &'static [ArgHelp],
@@ -30,12 +30,12 @@ pub(crate) struct CommandHelp {
 pub(crate) const COMMANDS: &[CommandHelp] = &[
     CommandHelp {
         name: "import",
-        summary: "Import sessions from a MeatShell export file",
-        usage: "meatshell cli import <export.json> [--dry-run] [--json]",
+        summary: "Import sessions from a YooCli export file",
+        usage: "yoocli cli import <export.json> [--dry-run] [--json]",
         args: &[
             ArgHelp {
                 name: "<export.json>",
-                description: "Path to a MeatShell export file",
+                description: "Path to a YooCli export file",
             },
             ArgHelp {
                 name: "--dry-run",
@@ -47,14 +47,14 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli import backup.json --dry-run",
-            "meatshell cli import backup.json --json",
+            "yoocli cli import backup.json --dry-run",
+            "yoocli cli import backup.json --json",
         ],
     },
     CommandHelp {
         name: "sessions",
         summary: "List saved sessions",
-        usage: "meatshell cli sessions [--group <name>] [--json]",
+        usage: "yoocli cli sessions [--group <name>] [--json]",
         args: &[
             ArgHelp {
                 name: "--group <name>",
@@ -66,34 +66,34 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli sessions",
-            "meatshell cli sessions --group prod --json",
+            "yoocli cli sessions",
+            "yoocli cli sessions --group prod --json",
         ],
     },
     CommandHelp {
         name: "session",
         summary: "Show details for a single saved session",
-        usage: "meatshell cli session <session-id> [--json]",
+        usage: "yoocli cli session <session-id> [--json]",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "--json",
                 description: "Print machine-readable JSON",
             },
         ],
-        examples: &["meatshell cli session 3f9c1a --json"],
+        examples: &["yoocli cli session 3f9c1a --json"],
     },
     CommandHelp {
         name: "exec",
         summary: "Run a command on a remote session and print its output",
-        usage: "meatshell cli exec <session-id> [--timeout <seconds>] [--cwd <dir>] [--env NAME=value]... [--stdin <text>] [--sudo] [--run-as <user>] [--json] -- <command>",
+        usage: "yoocli cli exec <session-id> [--timeout <seconds>] [--cwd <dir>] [--env NAME=value]... [--stdin <text>] [--sudo] [--run-as <user>] [--json] -- <command>",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "--timeout <seconds>",
@@ -129,16 +129,16 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli exec 3f9c1a -- uptime",
-            "meatshell cli exec 3f9c1a --timeout 60 -- ls -la /var/log",
-            "meatshell cli exec 3f9c1a --sudo --cwd /etc/nginx -- nginx -t",
-            "meatshell cli exec 3f9c1a --stdin \"y\" -- apt-get remove old-package",
+            "yoocli cli exec 3f9c1a -- uptime",
+            "yoocli cli exec 3f9c1a --timeout 60 -- ls -la /var/log",
+            "yoocli cli exec 3f9c1a --sudo --cwd /etc/nginx -- nginx -t",
+            "yoocli cli exec 3f9c1a --stdin \"y\" -- apt-get remove old-package",
         ],
     },
     CommandHelp {
         name: "audit",
         summary: "Show the audit log of CLI and MCP operations",
-        usage: "meatshell cli audit [--host <host>] [--session <session-id>] [--tool <tool>] [--limit <n>] [--json]",
+        usage: "yoocli cli audit [--host <host>] [--session <session-id>] [--tool <tool>] [--limit <n>] [--json]",
         args: &[
             ArgHelp {
                 name: "--host <host>",
@@ -162,18 +162,18 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli audit --host 192.168.100.41",
-            "meatshell cli audit --tool run_command --limit 20 --json",
+            "yoocli cli audit --host 192.168.100.41",
+            "yoocli cli audit --tool run_command --limit 20 --json",
         ],
     },
     CommandHelp {
         name: "files",
         summary: "List the contents of a remote directory",
-        usage: "meatshell cli files <session-id> [path] [--json]",
+        usage: "yoocli cli files <session-id> [path] [--json]",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "[path]",
@@ -185,18 +185,18 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli files 3f9c1a",
-            "meatshell cli files 3f9c1a /etc --json",
+            "yoocli cli files 3f9c1a",
+            "yoocli cli files 3f9c1a /etc --json",
         ],
     },
     CommandHelp {
         name: "read",
         summary: "Read a remote text file and print its contents",
-        usage: "meatshell cli read <session-id> <remote-path> [--json]",
+        usage: "yoocli cli read <session-id> <remote-path> [--json]",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "<remote-path>",
@@ -207,16 +207,16 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
                 description: "Print machine-readable JSON",
             },
         ],
-        examples: &["meatshell cli read 3f9c1a /etc/hostname"],
+        examples: &["yoocli cli read 3f9c1a /etc/hostname"],
     },
     CommandHelp {
         name: "upload",
         summary: "Upload a local file to a remote directory",
-        usage: "meatshell cli upload <session-id> <local-path> <remote-directory> [--json]",
+        usage: "yoocli cli upload <session-id> <local-path> <remote-directory> [--json]",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "<local-path>",
@@ -231,16 +231,16 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
                 description: "Print machine-readable JSON",
             },
         ],
-        examples: &["meatshell cli upload 3f9c1a ./app.log /var/log"],
+        examples: &["yoocli cli upload 3f9c1a ./app.log /var/log"],
     },
     CommandHelp {
         name: "download",
         summary: "Download a remote file to a local directory",
-        usage: "meatshell cli download <session-id> <remote-path> <local-directory> [--json]",
+        usage: "yoocli cli download <session-id> <remote-path> <local-directory> [--json]",
         args: &[
             ArgHelp {
                 name: "<session-id>",
-                description: "Session id as shown by 'meatshell cli sessions'",
+                description: "Session id as shown by 'yoocli cli sessions'",
             },
             ArgHelp {
                 name: "<remote-path>",
@@ -255,13 +255,13 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
                 description: "Print machine-readable JSON",
             },
         ],
-        examples: &["meatshell cli download 3f9c1a /var/log/app.log ./logs"],
+        examples: &["yoocli cli download 3f9c1a /var/log/app.log ./logs"],
     },
     // The help command describes itself so the table stays self-contained.
     CommandHelp {
         name: "help",
         summary: "Show help for a command",
-        usage: "meatshell cli help [command] [--json]",
+        usage: "yoocli cli help [command] [--json]",
         args: &[
             ArgHelp {
                 name: "[command]",
@@ -273,9 +273,9 @@ pub(crate) const COMMANDS: &[CommandHelp] = &[
             },
         ],
         examples: &[
-            "meatshell cli help",
-            "meatshell cli help exec",
-            "meatshell cli help --json",
+            "yoocli cli help",
+            "yoocli cli help exec",
+            "yoocli cli help --json",
         ],
     },
 ];

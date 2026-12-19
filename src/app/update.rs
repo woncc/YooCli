@@ -287,23 +287,23 @@ fn install(core: &Rc<AppCore>, weak: &slint::Weak<AppWindow>) {
     };
     let description = if restart_only {
         t(
-            "将关闭所有 MeatShell 窗口和连接并重新打开程序。请确认终端标签页中的更新已经完成，并先保存编辑中的文件。",
-            "All MeatShell windows and connections will close and the app will reopen. Make sure the update in the terminal tab has finished, and save any files you are editing first.",
+            "将关闭所有 YooCli 窗口和连接并重新打开程序。请确认终端标签页中的更新已经完成，并先保存编辑中的文件。",
+            "All YooCli windows and connections will close and the app will reopen. Make sure the update in the terminal tab has finished, and save any files you are editing first.",
         )
     } else if admin {
         t(
-            "将安装新版本，系统会要求输入管理员密码。安装完成后关闭所有 MeatShell 窗口和连接并重新打开程序。请先保存编辑中的文件。",
-            "The new version will be installed; your system will ask for an administrator password. All MeatShell windows and connections then close and the app reopens. Save any files you are editing first.",
+            "将安装新版本，系统会要求输入管理员密码。安装完成后关闭所有 YooCli 窗口和连接并重新打开程序。请先保存编辑中的文件。",
+            "The new version will be installed; your system will ask for an administrator password. All YooCli windows and connections then close and the app reopens. Save any files you are editing first.",
         )
     } else if msi {
         t(
-            "将关闭所有 MeatShell 窗口和连接，然后安装更新并重新打开程序。请先保存编辑中的文件。Windows 可能要求管理员授权。",
-            "All MeatShell windows and connections will close. The update will be installed and the app reopened. Save any files you are editing first. Windows may request administrator permission.",
+            "将关闭所有 YooCli 窗口和连接，然后安装更新并重新打开程序。请先保存编辑中的文件。Windows 可能要求管理员授权。",
+            "All YooCli windows and connections will close. The update will be installed and the app reopened. Save any files you are editing first. Windows may request administrator permission.",
         )
     } else {
         t(
-            "将关闭所有 MeatShell 窗口和连接，然后替换为新版本并重新打开程序。请先保存编辑中的文件。",
-            "All MeatShell windows and connections will close, MeatShell will be replaced with the new version and reopened. Save any files you are editing first.",
+            "将关闭所有 YooCli 窗口和连接，然后替换为新版本并重新打开程序。请先保存编辑中的文件。",
+            "All YooCli windows and connections will close, YooCli will be replaced with the new version and reopened. Save any files you are editing first.",
         )
     };
     let result = DialogOwner::of_weak(weak)
@@ -338,7 +338,7 @@ fn install(core: &Rc<AppCore>, weak: &slint::Weak<AppWindow>) {
     }
 }
 
-/// After the AUR helper replaced `/usr/bin/meatshell`: start it and close.
+/// After the AUR helper replaced `/usr/bin/yoocli`: start it and close.
 fn restart_app(core: &Rc<AppCore>) {
     // Once the package replaced the binary, Linux reports this process's
     // executable as "<path> (deleted)"; the new file is at <path>.
@@ -416,8 +416,8 @@ fn install_in_place(mut prepared: inplace::Prepared) {
                     state.error = true;
                     state.release = None;
                     state.status = t(
-                        "更新已安装，请重新启动 MeatShell 以使用新版本",
-                        "Update installed; restart MeatShell to use it",
+                        "更新已安装，请重新启动 YooCli 以使用新版本",
+                        "Update installed; restart YooCli to use it",
                     )
                     .into();
                 }

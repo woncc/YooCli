@@ -151,9 +151,9 @@ fn preview_text(p: &BackupPreview) -> String {
         })
         .unwrap_or_else(|_| p.created_at.clone());
     lines.push(if en {
-        format!("Backup from {created} · MeatShell {}", p.app_version)
+        format!("Backup from {created} · YooCli {}", p.app_version)
     } else {
-        format!("备份时间 {created} · MeatShell {}", p.app_version)
+        format!("备份时间 {created} · YooCli {}", p.app_version)
     });
     if p.scope.connections {
         lines.push(counts_line(t("连接", "Connections"), p.sessions));
@@ -549,8 +549,8 @@ pub(super) fn wire_backup(ctx: &WinCtx) {
                     };
                     if summary.preferences_restored {
                         msg.push_str(t(
-                            "。部分偏好设置需重启 MeatShell 后生效",
-                            ". Some preferences take effect after restarting MeatShell",
+                            "。部分偏好设置需重启 YooCli 后生效",
+                            ". Some preferences take effect after restarting YooCli",
                         ));
                     }
                     w.set_backup_status(msg.into());

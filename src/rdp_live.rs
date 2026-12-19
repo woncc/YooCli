@@ -1243,7 +1243,7 @@ fn connector_config(config: &Config) -> ironrdp_connector::Config {
             Some(config.domain.clone())
         },
         client_build: 0,
-        client_name: "meatshell".to_owned(),
+        client_name: "YooCli".to_owned(),
         keyboard_type: KeyboardType::IBM_ENHANCED,
         keyboard_subtype: 0,
         keyboard_functional_keys_count: 12,

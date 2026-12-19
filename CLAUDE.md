@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-MeatShell 是 Rust + Slint 实现的 FinalShell 风格 SSH/终端客户端，单二进制承载三种入口：
+YooCli 是 Rust + Slint 实现的 FinalShell 风格 SSH/终端客户端，单二进制承载三种入口：
 桌面 GUI、CLI 自动化、MCP 服务。MSRV 为 Rust 1.88（见 `Cargo.toml` 的 `rust-version`）。
 
 ## 常用命令
@@ -17,14 +17,14 @@ cargo check
 # 无 GUI 构建（服务器/CI）：排除全部 Slint 桌面代码，产物只保留 CLI/MCP 与 SSH/SFTP
 cargo build --locked --features headless
 
-# 单元测试（CI 同款）。--bin meatshell 限定只跑 src 内单元测试，
+# 单元测试（CI 同款）。--bin yoocli 限定只跑 src 内单元测试，
 # 不编译 tests/ 下依赖 Slint 的集成测试（headless 下 build.rs 不生成 Slint 代码）
-cargo test --locked --features headless --bin meatshell
+cargo test --locked --features headless --bin yoocli
 # 单测过滤示例
-cargo test --locked --features headless --bin meatshell ssh::cwd::tests
+cargo test --locked --features headless --bin yoocli ssh::cwd::tests
 
 # 桌面侧校验：headless 不编译桌面控制器，必须单独 check 一次 Rust/Slint 集成
-cargo check --locked --bin meatshell
+cargo check --locked --bin yoocli
 # tests/ui_*.rs 是默认 feature 下的 Slint 集成测试（MinimalSoftwareWindow 无头渲染，
 # 无需显示器；部分测试支持 MEATSHELL_*_QA_DIR 环境变量导出 PNG 帧）
 cargo test --locked --test ui_recents
@@ -32,9 +32,9 @@ cargo test --locked --test ui_recents
 # Python E2E（loopback 合成服务器，不连真实主机、不用真实凭据）：
 # 先构建 headless 产物，再执行脚本（需 pip install paramiko）
 cargo build --locked --features headless
-python tests/ssh_jump_chain_e2e.py --exe target/debug/meatshell
-python tests/config_import_e2e.py --exe target/debug/meatshell
-python tests/remote_mcp_e2e.py --exe target/debug/meatshell   # CI 中解释器为 python3
+python tests/ssh_jump_chain_e2e.py --exe target/debug/yoocli
+python tests/config_import_e2e.py --exe target/debug/yoocli
+python tests/remote_mcp_e2e.py --exe target/debug/yoocli   # CI 中解释器为 python3
 
 # 依赖安全审计（配置见 audit.toml）
 cargo audit
@@ -71,7 +71,7 @@ CLI 与 MCP 只是 `src/automation` 的两个适配层（协议封装、参数�
 - `build.rs` 检测到 `CARGO_FEATURE_HEADLESS` 后提前返回，不调用 slint-build。
 
 因此改桌面模块后，headless 测试通过不代表桌面侧编译通过，必须补一次
-`cargo check --locked --bin meatshell`。
+`cargo check --locked --bin yoocli`。
 
 ### UI 层（Slint）
 
@@ -122,7 +122,7 @@ Wayland/macOS 窗口修复，细节见 `vendor/EDITOR_PATCH.md`）。三者必�
 ### 国际化
 
 源语言是中文——Slint `@tr(...)` 的 msgid 即原始中文字符串。翻译文件为
-`lang/{zh,en}/LC_MESSAGES/meatshell.po`，由 build.rs 打包进二进制，运行时通过
+`lang/{zh,en}/LC_MESSAGES/yoocli.po`，由 build.rs 打包进二进制，运行时通过
 `slint::select_bundled_translation` 切换。新增/修改界面文案需同步更新 `.po` 文件。
 
 ### 平台条件编译

@@ -131,8 +131,8 @@ fn portable_base_dir() -> Option<PathBuf> {
 }
 
 /// The executable's real location, with symlinks resolved (#588). Started
-/// through a link such as `/usr/local/bin/meatshell` (a common way to put
-/// `meatshell mcp serve` on PATH), `current_exe` can report the link itself;
+/// through a link such as `/usr/local/bin/yoocli` (a common way to put
+/// `yoocli mcp serve` on PATH), `current_exe` can report the link itself;
 /// every path derived from it would then point at a second, stale profile
 /// beside the link instead of the installation's own one.
 fn installed_exe() -> Option<PathBuf> {
@@ -2285,7 +2285,7 @@ impl ConfigStore {
         self.apply_ssh_keepalive();
     }
     /// Push the saved keepalive into the SSH layer. Called on load so the
-    /// GUI, `meatshell mcp serve` and automation all use the saved value.
+    /// GUI, `yoocli mcp serve` and automation all use the saved value.
     fn apply_ssh_keepalive(&self) {
         crate::ssh::set_keepalive(
             self.ssh_keepalive_enabled(),
@@ -4376,11 +4376,11 @@ mod exe_link_tests {
     #[test]
     fn windows_resolution_keeps_the_plain_drive_form() {
         let dir = temp_dir("plain");
-        let exe = dir.join("meatshell.exe");
+        let exe = dir.join("yoocli.exe");
         fs::write(&exe, b"").unwrap();
         let real = resolve_exe_link(&exe).unwrap();
         assert!(!real.to_string_lossy().starts_with(r"\\?\"), "{}", real.display());
-        assert!(real.ends_with("meatshell.exe"));
+        assert!(real.ends_with("yoocli.exe"));
     }
 
     #[test]

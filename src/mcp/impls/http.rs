@@ -115,8 +115,8 @@ impl rmcp::Service<RoleServer> for HttpService {
 impl ServerHandler for HttpTools {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("meatshell", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Access the operator-authorized MeatShell profile. Stored credentials are never returned. OAuth does not override local tool permissions.")
+            .with_server_info(Implementation::new("YooCli", env!("CARGO_PKG_VERSION")))
+            .with_instructions("Access the operator-authorized YooCli profile. Stored credentials are never returned. OAuth does not override local tool permissions.")
     }
 
     async fn list_tools(
@@ -474,7 +474,7 @@ pub(super) fn run(path: &str, allow_config_import: bool) -> Result<()> {
             .route("/.well-known/oauth-protected-resource/mcp", get(move || async move { Json(metadata) }))
             .route("/.well-known/oauth-protected-resource", get(move || async move { Json(metadata2) }));
         let listener = tokio::net::TcpListener::bind(config.bind).await.context("bind authenticated MCP listener")?;
-        eprintln!("MeatShell authenticated MCP listening on http://{}/mcp; HTTPS reverse proxy required", listener.local_addr()?);
+        eprintln!("YooCli authenticated MCP listening on http://{}/mcp; HTTPS reverse proxy required", listener.local_addr()?);
         let reap_state = state.clone();
         let reap_stop = shutdown.clone();
         let reaper = tokio::spawn(async move {

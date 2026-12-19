@@ -499,7 +499,7 @@ fn sftp_context(target: &SftpTarget<'_>, frontend: Frontend) -> Result<(Session,
 }
 
 fn load_store(frontend: Frontend) -> Result<ConfigStore> {
-    let store = ConfigStore::load().context("load MeatShell configuration")?;
+    let store = ConfigStore::load().context("load YooCli configuration")?;
     if frontend.is_mcp() && !store.mcp_enabled() {
         return Err(anyhow!("MCP is disabled in Settings > Interface > MCP"));
     }

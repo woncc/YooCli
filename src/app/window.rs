@@ -115,7 +115,7 @@ pub(super) fn setup_windows_platform(renderer_mode: &str) {
 /// `run()`) only stores the id in the context of an already created platform:
 /// with no platform it returns `NoPlatform` and drops the id. A window created
 /// on Wayland then starts without an `app_id`, GNOME cannot map it to
-/// `meatshell.desktop`, and the dock grows a second, unpinned icon for it.
+/// `yoocli.desktop`, and the dock grows a second, unpinned icon for it.
 #[cfg(target_os = "linux")]
 pub(super) fn setup_linux_platform(renderer_mode: &str) {
     let env_backend = std::env::var("SLINT_BACKEND").ok();

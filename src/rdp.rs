@@ -1139,8 +1139,8 @@ fn start_client(
     }
     Err(if freerdp::in_flatpak_sandbox() {
         t(
-            "Flatpak 版自带 FreeRDP 客户端，找不到说明安装损坏，请重新安装 meatshell 的 Flatpak 包",
-            "the Flatpak bundle ships its own FreeRDP client — it is missing, so please reinstall the meatshell Flatpak",
+            "Flatpak 版自带 FreeRDP 客户端，找不到说明安装损坏，请重新安装 YooCli 的 Flatpak 包",
+            "the Flatpak bundle ships its own FreeRDP client — it is missing, so please reinstall the YooCli Flatpak",
         )
     } else {
         t(

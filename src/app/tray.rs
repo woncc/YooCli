@@ -48,7 +48,7 @@ fn create() -> anyhow::Result<TrayController> {
     );
     let tray = TrayIconBuilder::new()
         .with_icon(icon)
-        .with_tooltip("HiCli")
+        .with_tooltip("YooCli")
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()?;

@@ -5,7 +5,7 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("meatshell-linux-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("yoocli-linux-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
@@ -19,12 +19,12 @@ impl Drop for TempDir {
 
 const FLATPAK_INFO: &str = "\
 [Application]
-name=io.github.yituorou.meatshell
+name=io.github.woncc.yoocli
 runtime=runtime/org.freedesktop.Platform/x86_64/25.08
 
 [Instance]
 instance-id=1938274650
-app-path=/home/me/.local/share/flatpak/app/io.github.yituorou.meatshell/x86_64/stable/abc/files
+app-path=/home/me/.local/share/flatpak/app/io.github.woncc.yoocli/x86_64/stable/abc/files
 branch=stable
 flatpak-version=1.16.0
 
@@ -57,41 +57,41 @@ fn reads_the_sandbox_flatpak_info() {
 #[test]
 fn finds_the_release_deb_in_the_dpkg_database() {
     let dir = TempDir::new();
-    let exe = Path::new("/usr/bin/meatshell");
+    let exe = Path::new("/usr/bin/yoocli");
     assert!(!dpkg_owns(&dir.0, exe));
     fs::write(
-        dir.0.join("meatshell.list"),
-        "/.\n/usr\n/usr/bin\n/usr/bin/meatshell\n",
+        dir.0.join("yoocli.list"),
+        "/.\n/usr\n/usr/bin\n/usr/bin/yoocli\n",
     )
     .unwrap();
     assert!(dpkg_owns(&dir.0, exe));
-    assert!(!dpkg_owns(&dir.0, Path::new("/usr/bin/meatshell-helper")));
+    assert!(!dpkg_owns(&dir.0, Path::new("/usr/bin/yoocli-helper")));
     assert!(!dpkg_owns(&dir.0.join("missing"), exe));
 }
 
 #[test]
 fn recognises_the_release_rpm_in_rpm_output() {
-    // #626: `rpm -qf --queryformat '%{NAME}\n' /usr/bin/meatshell`
-    assert!(rpm_names_package("meatshell\n"));
-    assert!(!rpm_names_package("file /usr/bin/meatshell is not owned by any package\n"));
-    assert!(!rpm_names_package("meatshell-nightly\n"));
+    // #626: `rpm -qf --queryformat '%{NAME}\n' /usr/bin/yoocli`
+    assert!(rpm_names_package("yoocli\n"));
+    assert!(!rpm_names_package("file /usr/bin/yoocli is not owned by any package\n"));
+    assert!(!rpm_names_package("yoocli-nightly\n"));
     assert!(!rpm_names_package(""));
 }
 
 #[test]
 fn finds_the_aur_package_in_the_pacman_database() {
     let dir = TempDir::new();
-    let exe = Path::new("/usr/bin/meatshell");
+    let exe = Path::new("/usr/bin/yoocli");
     let entry = |name: &str, files: &str| {
         fs::create_dir_all(dir.0.join(name)).unwrap();
         fs::write(dir.0.join(name).join("files"), files).unwrap();
     };
     // Another package whose name starts with ours does not count.
-    entry("meatshell-bin-extra-1.0-1", "%FILES%\nusr/bin/meatshell\n");
+    entry("yoocli-bin-extra-1.0-1", "%FILES%\nusr/bin/yoocli\n");
     assert!(!pacman_owns(&dir.0, AUR_PACKAGE, exe));
     entry(
-        "meatshell-bin-0.7.9-1",
-        "%FILES%\nusr/\nusr/bin/\nusr/bin/meatshell\n",
+        "yoocli-bin-0.7.9-1",
+        "%FILES%\nusr/\nusr/bin/\nusr/bin/yoocli\n",
     );
     assert!(pacman_owns(&dir.0, AUR_PACKAGE, exe));
     assert!(!pacman_owns(
@@ -103,7 +103,7 @@ fn finds_the_aur_package_in_the_pacman_database() {
 
 #[test]
 fn reads_the_aur_version() {
-    let body = r#"{"resultcount":1,"results":[{"Name":"meatshell-bin","Version":"0.7.10-2"}],"type":"multiinfo","version":5}"#;
+    let body = r#"{"resultcount":1,"results":[{"Name":"yoocli-bin","Version":"0.7.10-2"}],"type":"multiinfo","version":5}"#;
     assert_eq!(parse_aur_version(body).as_deref(), Some("0.7.10"));
     let epoch = body.replace("0.7.10-2", "1:0.8.0-1");
     assert_eq!(parse_aur_version(&epoch).as_deref(), Some("0.8.0"));
@@ -115,7 +115,7 @@ fn reads_the_aur_version() {
 
 #[test]
 fn flatpak_install_targets_the_installation_the_app_came_from() {
-    let bundle = Path::new("/home/me/.var/app/x/cache/meatshell/update/u/meatshell.flatpak");
+    let bundle = Path::new("/home/me/.var/app/x/cache/yoocli/update/u/yoocli.flatpak");
     let args = |system| {
         flatpak_install_args(bundle, system)
             .into_iter()
@@ -143,7 +143,7 @@ fn flatpak_relaunch_waits_for_this_instance_and_quotes_arguments() {
     let script = flatpak_relaunch_script("42", &["--data-dir".into(), "/tmp/it's here".into()]);
     assert!(script.contains("grep -qxF '42'"));
     assert!(script.contains(
-        r#"exec flatpak run io.github.yituorou.meatshell '--data-dir' '/tmp/it'\''s here'"#
+        r#"exec flatpak run io.github.woncc.yoocli '--data-dir' '/tmp/it'\''s here'"#
     ));
     // Detached, so flatpak-spawn returns and the sandbox can close.
     assert!(script.trim_end().ends_with('&'));
@@ -156,8 +156,8 @@ fn aur_command_runs_in_any_login_shell() {
     assert!(command.starts_with("/bin/sh -c '"));
     assert_eq!(command.matches('\'').count(), 2);
     for helper in [
-        "paru -S meatshell-bin",
-        "yay -S meatshell-bin",
+        "paru -S yoocli-bin",
+        "yay -S yoocli-bin",
         "makepkg -si",
     ] {
         assert!(command.contains(helper), "{helper}");

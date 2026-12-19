@@ -32,7 +32,7 @@ jobs:
             .tag_name as $tag |
             {tag_name, draft, prerelease, assets: [
               .assets[] | select(.state == "uploaded" and
-                (.name | startswith("meatshell-" + $tag + "-"))) |
+                (.name | startswith("yoocli-" + $tag + "-"))) |
               {name, browser_download_url, size, digest}
             ]}' > latest.json
           jq -e '
@@ -57,7 +57,7 @@ jobs:
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           CARGO_VERSION="$(sed -n '/^\[package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           LOCK_VERSION="$(awk '
-            $0 == "name = \"meatshell\"" { found = 1; next }
+            $0 == "name = \"yoocli\"" { found = 1; next }
             found && $1 == "version" {
               gsub(/"/, "", $3)
               print $3
@@ -70,7 +70,7 @@ jobs:
             exit 1
           fi
           if [ "$TAG_VERSION" != "$LOCK_VERSION" ]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match Cargo.lock meatshell version ${LOCK_VERSION}."
+            echo "Tag ${GITHUB_REF_NAME} does not match Cargo.lock yoocli version ${LOCK_VERSION}."
             echo "Run: pwsh ./scripts/release.ps1 ${GITHUB_REF_NAME}"
             exit 1
           fi
@@ -86,23 +86,23 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: windows-x86_64
-            bin: meatshell.exe
+            bin: yoocli.exe
           - os: ubuntu-22.04            # build on the oldest supported runner for
             target: x86_64-unknown-linux-gnu   # broader glibc compatibility
             name: linux-x86_64
-            bin: meatshell
+            bin: yoocli
           - os: ubuntu-22.04-arm       # free native arm64 runner (public repos)
             target: aarch64-unknown-linux-gnu  # builds the Linux ARM64 .tar.gz (#82)
             name: linux-aarch64
-            bin: meatshell
+            bin: yoocli
           - os: macos-15               # Apple Silicon (macos-14 retired 2026-11-02)
             target: aarch64-apple-darwin
             name: macos-aarch64
-            bin: meatshell
+            bin: yoocli
           - os: macos-15               # Cross-compile Intel Mac on Apple Silicon
             target: x86_64-apple-darwin
             name: macos-x86_64
-            bin: meatshell
+            bin: yoocli
     steps:
       - uses: actions/checkout@v4
 
@@ -173,7 +173,7 @@ jobs:
             EXPECTED="$(sed -n '/^\[package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
           fi
           ACTUAL="$(target/${{ matrix.target }}/release/${{ matrix.bin }} --version)"
-          test "$ACTUAL" = "meatshell ${EXPECTED}"
+          test "$ACTUAL" = "YooCli ${EXPECTED}"
 
       - name: Build AppImage
         if: matrix.name == 'linux-x86_64'
@@ -189,18 +189,18 @@ jobs:
             https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-appimage
 
-          install -Dm755 target/${{ matrix.target }}/release/meatshell AppDir/usr/bin/meatshell
+          install -Dm755 target/${{ matrix.target }}/release/yoocli AppDir/usr/bin/yoocli
           # Next to the binary: the AppDir's usr/bin is what the app sees as its
           # own directory at runtime.
           install -Dm644 "target/${{ matrix.target }}/release/$OPENH264" "AppDir/usr/bin/$OPENH264"
-          install -Dm644 assets/meatshell.desktop          AppDir/usr/share/applications/meatshell.desktop
-          install -Dm644 assets/icon@512.png               AppDir/usr/share/icons/hicolor/512x512/apps/meatshell.png
+          install -Dm644 assets/yoocli.desktop          AppDir/usr/share/applications/yoocli.desktop
+          install -Dm644 assets/icon@512.png               AppDir/usr/share/icons/hicolor/512x512/apps/yoocli.png
 
           # --output appimage already invokes the plugin; --plugin appimage is redundant and causes an error
           ./linuxdeploy --appdir AppDir --output appimage
 
-          mv meatshell*.AppImage "meatshell-${VERSION}-linux-x86_64.AppImage"
-          echo "APPIMAGE=meatshell-${VERSION}-linux-x86_64.AppImage" >> "$GITHUB_ENV"
+          mv ./*.AppImage "yoocli-${VERSION}-linux-x86_64.AppImage"
+          echo "APPIMAGE=yoocli-${VERSION}-linux-x86_64.AppImage" >> "$GITHUB_ENV"
 
       - name: Install cargo-deb
         if: runner.os == 'Linux'
@@ -211,9 +211,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/release
-          cp target/${{ matrix.target }}/release/meatshell target/release/meatshell
-          # Name it like the other release files: meatshell-v0.7.8-linux-x86_64.deb
-          DEB="target/debian/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb"
+          cp target/${{ matrix.target }}/release/yoocli target/release/yoocli
+          # Name it like the other release files: yoocli-v0.7.8-linux-x86_64.deb
+          DEB="target/debian/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb"
           mkdir -p target/debian
           cargo deb --no-build --output "$DEB"
           test -f "$DEB"
@@ -228,9 +228,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/release
-          cp target/${{ matrix.target }}/release/meatshell target/release/meatshell
-          # Name it like the other release files: meatshell-v0.8.8-linux-x86_64.rpm
-          RPM="target/generate-rpm/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.rpm"
+          cp target/${{ matrix.target }}/release/yoocli target/release/yoocli
+          # Name it like the other release files: yoocli-v0.8.8-linux-x86_64.rpm
+          RPM="target/generate-rpm/yoocli-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.rpm"
           cargo generate-rpm --output "$RPM"
           test -f "$RPM"
           echo "RPM=$RPM" >> "$GITHUB_ENV"
@@ -240,35 +240,23 @@ jobs:
         run: |
           set -eu
           VERSION="${GITHUB_REF_NAME:-dev}"
-          STAGE="meatshell-${VERSION}-${{ matrix.name }}"
+          STAGE="yoocli-${VERSION}-${{ matrix.name }}"
 
           if [ "${{ runner.os }}" = "macOS" ]; then
             # ── Build a proper .app bundle ────────────────────────────────────
             # Without a bundle macOS opens raw binaries in Terminal.app, which
             # stays alive after the app exits and never shows a Dock icon.
-            APP="meatshell.app"
+            APP="YooCli.app"
             CONTENTS="$APP/Contents"
             mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
-            cp "target/${{ matrix.target }}/release/meatshell" "$CONTENTS/MacOS/"
+            cp "target/${{ matrix.target }}/release/yoocli" "$CONTENTS/MacOS/"
             cp THIRD_PARTY_NOTICES.md docs/REMOTE_MCP.md "$CONTENTS/Resources/"
             # The H.264 decoder, next to the app's other resources; the bundle
             # is signed below, which covers this dylib too.
             cp "target/${{ matrix.target }}/release/$OPENH264" "$CONTENTS/Resources/"
 
-            # Generate .icns from the 512×512 PNG using sips + iconutil (both
-            # ship with every macOS, no extra tooling needed in CI).
-            mkdir -p meatshell.iconset
-            sips -z 16  16  "assets/icon@512.png" --out meatshell.iconset/icon_16x16.png       >/dev/null
-            sips -z 32  32  "assets/icon@512.png" --out meatshell.iconset/icon_16x16@2x.png    >/dev/null
-            sips -z 32  32  "assets/icon@512.png" --out meatshell.iconset/icon_32x32.png        >/dev/null
-            sips -z 64  64  "assets/icon@512.png" --out meatshell.iconset/icon_32x32@2x.png    >/dev/null
-            sips -z 128 128 "assets/icon@512.png" --out meatshell.iconset/icon_128x128.png     >/dev/null
-            sips -z 256 256 "assets/icon@512.png" --out meatshell.iconset/icon_128x128@2x.png  >/dev/null
-            sips -z 256 256 "assets/icon@512.png" --out meatshell.iconset/icon_256x256.png     >/dev/null
-            sips -z 512 512 "assets/icon@512.png" --out meatshell.iconset/icon_256x256@2x.png  >/dev/null
-            sips -z 512 512 "assets/icon@512.png" --out meatshell.iconset/icon_512x512.png     >/dev/null
-            iconutil -c icns meatshell.iconset -o "$CONTENTS/Resources/meatshell.icns"
+            cp assets/YooCli.icns "$CONTENTS/Resources/yoocli.icns"
 
             # Substitute __VERSION__ placeholder (strip leading 'v' from tag)
             VERSION_NUM="${VERSION#v}"
@@ -288,7 +276,7 @@ jobs:
             # signature and metadata. Plain `zip` mangles them and re-breaks the
             # signature, which would reintroduce the "damaged" error.
             #
-            # ⚠ KEEP THIS .zip (meatshell-<tag>-macos-<arch>.zip). Builds from
+            # ⚠ KEEP THIS .zip (yoocli-<tag>-macos-<arch>.zip). Builds from
             # v0.7.8 until the .dmg-aware updater download exactly this file
             # name; newer builds prefer the .dmg below and fall back to it
             # (src/update/inplace.rs `asset_names`). Retire it only once the
@@ -316,7 +304,7 @@ jobs:
             mkdir -p "$STAGE/docs"
             cp docs/REMOTE_MCP.md "$STAGE/docs/"
             # Ship the desktop entry + installer + icon so the dock shows the icon.
-            cp assets/meatshell.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
+            cp assets/yoocli.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
             tar -czf "${STAGE}.tar.gz" "$STAGE"
             echo "ASSET=${STAGE}.tar.gz" >> "$GITHUB_ENV"
           fi
@@ -335,8 +323,8 @@ jobs:
           $candle = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($candle) { $env:PATH = "$($candle.DirectoryName);$env:PATH" }
           cargo install cargo-wix --locked
-          cargo wix --no-build --nocapture --target ${{ matrix.target }} --output "meatshell-$VERSION-windows-x86_64.msi"
-          echo "MSI=meatshell-$VERSION-windows-x86_64.msi" >> $env:GITHUB_ENV
+          cargo wix --no-build --nocapture --target ${{ matrix.target }} --output "yoocli-$VERSION-windows-x86_64.msi"
+          echo "MSI=yoocli-$VERSION-windows-x86_64.msi" >> $env:GITHUB_ENV
 
       # Drag-to-Applications disk image (#503): the download for manual
       # installs, and the package dmg-aware builds prefer for one-click
@@ -351,16 +339,16 @@ jobs:
         run: |
           set -eu
           VERSION="${GITHUB_REF_NAME:-dev}"
-          DMG="meatshell-${VERSION}-${{ matrix.name }}.dmg"
-          ROOT="$(mktemp -d)/meatshell"
+          DMG="yoocli-${VERSION}-${{ matrix.name }}.dmg"
+          ROOT="$(mktemp -d)/yoocli"
           mkdir -p "$ROOT"
           # ditto keeps the ad-hoc signature from the Package step intact.
-          ditto meatshell.app "$ROOT/meatshell.app"
+          ditto YooCli.app "$ROOT/YooCli.app"
           ln -s /Applications "$ROOT/Applications"
           # hdiutil on hosted runners intermittently fails with
           # "Resource busy"; retry a few times before giving up.
           for attempt in 1 2 3; do
-            if hdiutil create -volname "meatshell" -srcfolder "$ROOT" \
+            if hdiutil create -volname "YooCli" -srcfolder "$ROOT" \
                 -fs HFS+ -format UDZO -ov "$DMG"; then
               break
             fi
@@ -481,9 +469,9 @@ jobs:
         run: |
           set -eu
           tar -xzf dist/*.tar.gz -C dist
-          BINARY="$(find dist -type f -name meatshell -perm -111 -print -quit)"
+          BINARY="$(find dist -type f -name yoocli -perm -111 -print -quit)"
           test -n "$BINARY"
-          install -Dm755 "$BINARY" target/x86_64-unknown-linux-gnu/release/meatshell
+          install -Dm755 "$BINARY" target/x86_64-unknown-linux-gnu/release/yoocli
 
       - name: Fetch the H.264 decoder
         run: sh scripts/fetch_openh264.sh linux x86_64 target/x86_64-unknown-linux-gnu/release/libopenh264.so.8
@@ -491,22 +479,22 @@ jobs:
       - name: Build Flatpak bundle
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: meatshell-${{ github.ref_name }}-linux-x86_64.flatpak
-          manifest-path: packaging/flatpak/io.github.yituorou.meatshell.yml
+          bundle: yoocli-${{ github.ref_name }}-linux-x86_64.flatpak
+          manifest-path: packaging/flatpak/io.github.woncc.yoocli.yml
           cache-key: flatpak-builder-${{ github.sha }}
 
       - name: Upload Flatpak artifact
         uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64-flatpak
-          path: meatshell-${{ github.ref_name }}-linux-x86_64.flatpak
+          path: yoocli-${{ github.ref_name }}-linux-x86_64.flatpak
 
       - name: Attach Flatpak to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, '-remote.') }}
-          files: meatshell-${{ github.ref_name }}-linux-x86_64.flatpak
+          files: yoocli-${{ github.ref_name }}-linux-x86_64.flatpak
           fail_on_unmatched_files: true
 
   build-linux-aarch64-glibc228:
@@ -576,8 +564,8 @@ jobs:
         run: |
           set -eu
           ldd --version | sed -n '1p'
-          file target/aarch64-unknown-linux-gnu/release/meatshell
-          objdump -T target/aarch64-unknown-linux-gnu/release/meatshell \
+          file target/aarch64-unknown-linux-gnu/release/yoocli
+          objdump -T target/aarch64-unknown-linux-gnu/release/yoocli \
             | grep -o 'GLIBC_[0-9.]*' \
             | sort -Vu \
             | tail -n 10 || true
@@ -587,15 +575,15 @@ jobs:
         run: |
           set -eu
           VERSION="${GITHUB_REF_NAME:-dev}"
-          STAGE="meatshell-${VERSION}-linux-aarch64-glibc228"
+          STAGE="yoocli-${VERSION}-linux-aarch64-glibc228"
 
           mkdir "$STAGE"
-          cp "target/aarch64-unknown-linux-gnu/release/meatshell" "$STAGE/"
+          cp "target/aarch64-unknown-linux-gnu/release/yoocli" "$STAGE/"
           cp "target/aarch64-unknown-linux-gnu/release/$OPENH264" "$STAGE/"
           cp README.md README.en.md CHANGELOG.md THIRD_PARTY_NOTICES.md "$STAGE/" 2>/dev/null || true
           mkdir -p "$STAGE/docs"
           cp docs/REMOTE_MCP.md "$STAGE/docs/"
-          cp assets/meatshell.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
+          cp assets/yoocli.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           echo "ASSET=${STAGE}.tar.gz" >> "$GITHUB_ENV"
 
@@ -680,8 +668,8 @@ jobs:
         run: |
           set -eu
           ldd --version | sed -n '1p'
-          file target/x86_64-unknown-linux-gnu/release/meatshell
-          objdump -T target/x86_64-unknown-linux-gnu/release/meatshell \
+          file target/x86_64-unknown-linux-gnu/release/yoocli
+          objdump -T target/x86_64-unknown-linux-gnu/release/yoocli \
             | grep -o 'GLIBC_[0-9.]*' \
             | sort -Vu \
             | tail -n 10 || true
@@ -691,15 +679,15 @@ jobs:
         run: |
           set -eu
           VERSION="${GITHUB_REF_NAME:-dev}"
-          STAGE="meatshell-${VERSION}-linux-x86_64-glibc228"
+          STAGE="yoocli-${VERSION}-linux-x86_64-glibc228"
 
           mkdir "$STAGE"
-          cp "target/x86_64-unknown-linux-gnu/release/meatshell" "$STAGE/"
+          cp "target/x86_64-unknown-linux-gnu/release/yoocli" "$STAGE/"
           cp "target/x86_64-unknown-linux-gnu/release/$OPENH264" "$STAGE/"
           cp README.md README.en.md CHANGELOG.md THIRD_PARTY_NOTICES.md "$STAGE/" 2>/dev/null || true
           mkdir -p "$STAGE/docs"
           cp docs/REMOTE_MCP.md "$STAGE/docs/"
-          cp assets/meatshell.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
+          cp assets/yoocli.desktop assets/install-linux.sh "assets/icon@512.png" "$STAGE/" 2>/dev/null || true
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           echo "ASSET=${STAGE}.tar.gz" >> "$GITHUB_ENV"
 

@@ -1,4 +1,9 @@
-# meatshell
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/YooCli-dark.svg">
+    <img src="./assets/YooCli.svg" alt="YooCli" width="283">
+  </picture>
+</h1>
 
 [简体中文](./README.md) | **English**
 
@@ -24,27 +29,27 @@ the tens-of-MB range of a native binary.
 
 Every `v*` tag triggers a GitHub Actions build that produces native binaries for
 **Windows / Linux / macOS**, published on the
-[Releases](https://github.com/yituorou/meatshell/releases) page.
+[Releases](https://github.com/woncc/YooCli/releases) page.
 
 ### Windows
 
-Download `meatshell-*-windows-x86_64.zip`, unzip, and run `meatshell.exe`.
+Download `yoocli-*-windows-x86_64.zip`, unzip, and run `yoocli.exe`.
 
 Requires **Windows 10 (1607) or newer, including Windows Server 2016+**. Windows 8.1 / Server 2012 R2 lack `SystemParametersInfoForDpi` (introduced in Windows 10 1607), which the GUI stack imports, so launching shows "entry point not found"; that is a missing system API rather than a broken download, and upgrading the OS fixes it. The MSI installer refuses to install on those systems and explains why.
 
 ### Linux
 
 ```bash
-tar -xzf meatshell-*-linux-x86_64.tar.gz
-cd meatshell-*-linux-x86_64
-./meatshell                                  # run it directly
+tar -xzf yoocli-*-linux-x86_64.tar.gz
+cd yoocli-*-linux-x86_64
+./yoocli                                  # run it directly
 # Optional: system-wide install of the binary, icon, and launcher (requires sudo)
 chmod +x install-linux.sh && ./install-linux.sh
 ```
 
-The installer places the binary at `/usr/local/bin/meatshell`, the launcher at
-`/usr/local/share/applications/meatshell.desktop`, and the icon at
-`/usr/local/share/icons/hicolor/512x512/apps/meatshell.png`. It also removes a
+The installer places the binary at `/usr/local/bin/yoocli`, the launcher at
+`/usr/local/share/applications/yoocli.desktop`, and the icon at
+`/usr/local/share/icons/hicolor/512x512/apps/yoocli.png`. It also removes a
 stale same-named user launcher left by older tarball installers.
 
 > Requires glibc ≥ 2.35 (Ubuntu 22.04+ / Debian 12+). On Wayland you may need to
@@ -55,8 +60,8 @@ Debian / Ubuntu can install the `.deb` instead, and Fedora / RHEL / openSUSE the
 update goes through apt / dnf:
 
 ```bash
-sudo apt install ./meatshell-*-linux-x86_64.deb   # Debian / Ubuntu
-sudo dnf install ./meatshell-*-linux-x86_64.rpm   # Fedora / RHEL
+sudo apt install ./yoocli-*-linux-x86_64.deb   # Debian / Ubuntu
+sudo dnf install ./yoocli-*-linux-x86_64.rpm   # Fedora / RHEL
 ```
 
 Building from source with `cargo run` on Linux Mint / Ubuntu / Debian requires
@@ -75,20 +80,20 @@ sudo apt install -y --no-install-recommends \
 
 ### macOS
 
-The download is a `.zip` containing the `meatshell.app` bundle:
+The download is a `.zip` containing the `YooCli.app` bundle:
 
 ```bash
 # Unzip (aarch64 = Apple Silicon, x86_64 = Intel)
-unzip meatshell-*-macos-*.zip
+unzip yoocli-*-macos-*.zip
 # Move it to Applications (optional — it also runs in place)
-mv meatshell.app /Applications/
-# Clear the quarantine flag, otherwise macOS says "meatshell is damaged and can't be opened"
-xattr -dr com.apple.quarantine /Applications/meatshell.app
+mv YooCli.app /Applications/
+# Clear the quarantine flag, otherwise macOS says "YooCli is damaged and can't be opened"
+xattr -dr com.apple.quarantine /Applications/YooCli.app
 # Open it (or double-click in Finder)
-open /Applications/meatshell.app
+open /Applications/YooCli.app
 ```
 
-> If you didn't move it to `/Applications`, point both paths above at wherever the `.app` actually is (e.g. `~/Downloads/meatshell.app`).
+> If you didn't move it to `/Applications`, point both paths above at wherever the `.app` actually is (e.g. `~/Downloads/YooCli.app`).
 
 > Requires macOS 11 Big Sur or later. Both Apple Silicon and Intel Macs are supported.
 
@@ -151,7 +156,7 @@ to add your first server.
 
 ## CLI and MCP automation
 
-The MeatShell CLI and MCP server share the sessions and SSH/SFTP implementation
+The YooCli CLI and MCP server share the sessions and SSH/SFTP implementation
 used by the GUI. The CLI is suited to scripts, CI, and explicit commands, while
 MCP lets an MCP-capable AI client perform server inspection, log analysis, and
 file transfers from natural-language requests. They are two entry points to the
@@ -167,31 +172,31 @@ same saved server configuration.
 Show every available command:
 
 ```bash
-meatshell cli help
+yoocli cli help
 ```
 
 Common examples:
 
 ```bash
 # List saved sessions; the first column is the session-id used below
-meatshell cli sessions
-meatshell cli sessions --json
+yoocli cli sessions
+yoocli cli sessions --json
 
 # Show non-secret metadata for one session
-meatshell cli session <session-id>
+yoocli cli session <session-id>
 
 # Run a non-interactive SSH command; the remote command must follow --
-meatshell cli exec <session-id> -- free -h
-meatshell cli exec <session-id> --timeout 60 --json -- journalctl -n 100 --no-pager
+yoocli cli exec <session-id> -- free -h
+yoocli cli exec <session-id> --timeout 60 --json -- journalctl -n 100 --no-pager
 
 # Browse, read, and transfer remote files
-meatshell cli files <session-id> /var/log
-meatshell cli read <session-id> /var/log/example.log
-meatshell cli upload <session-id> ./local.txt /tmp
-meatshell cli download <session-id> /tmp/result.txt ./downloads
+yoocli cli files <session-id> /var/log
+yoocli cli read <session-id> /var/log/example.log
+yoocli cli upload <session-id> ./local.txt /tmp
+yoocli cli download <session-id> /tmp/result.txt ./downloads
 ```
 
-Get `<session-id>` from `meatshell cli sessions`. A download requires an existing
+Get `<session-id>` from `yoocli cli sessions`. A download requires an existing
 local destination directory and will not overwrite a file with the same name.
 
 ### Import saved sessions without the GUI
@@ -202,11 +207,11 @@ a subcommand returns a usage error. The default build still includes the desktop
 This option avoids compiling the generated application UI; the current Cargo dependency
 graph still includes Slint, so normal platform build dependencies may still be required.
 
-Use the JSON file produced by MeatShell's **Export** action directly:
+Use the JSON file produced by YooCli's **Export** action directly:
 
 ```bash
-meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connections.json --dry-run --json
-meatshell --data-dir /absolute/path/to/profile cli import ./meatshell-connections.json --json
+yoocli --data-dir /absolute/path/to/profile cli import ./YooCli-connections.json --dry-run --json
+yoocli --data-dir /absolute/path/to/profile cli import ./YooCli-connections.json --json
 ```
 
 Import appends sessions and skips only equivalent configurations (ignoring local IDs
@@ -216,7 +221,7 @@ jump-host references are remapped to the new IDs, including forward references a
 references to skipped duplicates. `--dry-run` validates and reports counts without
 changing saved sessions; normal profile initialization may create the directory/key.
 
-The limit is 16 MiB. MeatShell portable exports (`meatshell_export: 1`, including
+The limit is 16 MiB. YooCli portable exports (`meatshell_export: 1`, including
 `enc:exp:v1:` credentials), FinalShell exports, and native JSON profiles are supported.
 Native profiles import sessions only. Machine-local `enc:v1:` credentials require the
 matching profile key; undecryptable secrets and invalid jump chains reject the entire
@@ -227,13 +232,13 @@ key, so treat an export as a credential-bearing file and keep it private.
 MCP exposes `import_sessions` with `local_path` and optional `dry_run` (default `true`).
 It returns only `added`, `skipped`, and `dry_run`. The existing MCP enable/file-transfer
 permissions apply. To permit writes, explicitly start the server with
-`meatshell --data-dir /absolute/path/to/profile mcp serve --allow-config-import`, then
+`yoocli --data-dir /absolute/path/to/profile mcp serve --allow-config-import`, then
 call with `dry_run: false`. Do not enable this flag for untrusted MCP clients. Importing
 does not trust SSH host keys; connection verification is still required.
 
 ### MCP
 
-First open **Settings → Interface → MCP** in MeatShell:
+First open **Settings → Interface → MCP** in YooCli:
 
 1. Enable MCP.
 2. Allow saved credentials when required.
@@ -246,30 +251,30 @@ as a jump host. The CLI is unaffected.
 
 #### Operations: execution context, sudo and auditing
 
-`run_command` (and `meatshell cli exec`) accept these optional arguments:
+`run_command` (and `yoocli cli exec`) accept these optional arguments:
 
 - `cwd`: run in this remote directory (exit status 125 if it cannot be entered).
 - `env`: environment variables for the command, e.g. `{"APP_ENV": "prod"}`. Values appear in the remote host's process list while the command starts, so do not pass secrets this way.
 - `stdin`: text written to the command's input (e.g. `"y\n"` to answer a confirmation). Input is then closed, so interactive prompts no longer hang until the timeout.
 - `sudo` / `run_as`: run as root or as the named account. Requires the extra **Allow sudo / run as another user** MCP setting (off by default). The session's saved password is piped to `sudo -S` on stdin and never appears in the command line or the result. Without a saved password the command runs with `sudo -n` and fails at once if a password would be needed. A rejected password ends with exit status 126.
 
-The **audit log** is on by default. Every MCP or CLI operation against a remote host (commands, file reads and transfers, imports) is appended to `mcp-audit.jsonl` beside `sessions.json`: time, frontend, target host, the request (passwords, tokens and similar redacted; environment variables by name only; stdin by size only) and the outcome. Command output is never logged. Each record carries the SHA-256 of the one before it, so editing or deleting a record in the middle is detected. Review it per host with the `list_audit_log` MCP tool or `meatshell cli audit --host <host>`.
+The **audit log** is on by default. Every MCP or CLI operation against a remote host (commands, file reads and transfers, imports) is appended to `mcp-audit.jsonl` beside `sessions.json`: time, frontend, target host, the request (passwords, tokens and similar redacted; environment variables by name only; stdin by size only) and the outcome. Command output is never logged. Each record carries the SHA-256 of the one before it, so editing or deleting a record in the middle is detected. Review it per host with the `list_audit_log` MCP tool or `yoocli cli audit --host <host>`.
 
-Then register a stdio MCP server named `meatshell` in your MCP-capable client:
+Then register a stdio MCP server named `YooCli` in your MCP-capable client:
 
 ```json
 {
   "mcpServers": {
-    "meatshell": {
-      "command": "/absolute/path/to/meatshell",
+    "YooCli": {
+      "command": "/absolute/path/to/yoocli",
       "args": ["mcp", "serve"]
     }
   }
 }
 ```
 
-On Windows, `command` can be `C:\\path\\to\\meatshell.exe`. Restart or refresh
-the MCP client; the `meatshell` server should expose tools for session lookup,
+On Windows, `command` can be `C:\\path\\to\\yoocli.exe`. Restart or refresh
+the MCP client; the `YooCli` server should expose tools for session lookup,
 remote commands, directory listing, bounded text reads, uploads, and downloads.
 MCP configuration locations vary by AI client, so consult that client's docs.
 
@@ -312,7 +317,7 @@ exist, and the tool will not overwrite a file with the same name.
 
 Once configured, give the AI client a request such as:
 
-> Use the `meatshell` MCP to investigate an OOM on my `192.168.100.41` server.
+> Use the `YooCli` MCP to investigate an OOM on my `192.168.100.41` server.
 > Heap dumps are in `/home/jeff/test/heapdumps`. Check system memory, kernel OOM
 > records, Java processes, application logs, and the HPROF files, then identify
 > the root cause. Perform read-only diagnostics first; do not restart services or
@@ -327,7 +332,7 @@ configuration changes, or file downloads are allowed.
 ## Project layout
 
 ```
-meatshell/
+yoocli/
 ├── Cargo.toml
 ├── build.rs                 # Slint compiler entry point
 ├── ui/
@@ -366,7 +371,7 @@ so the tag points at a commit that already contains the matching Cargo version:
 ```
 
 The script updates `Cargo.toml` / `Cargo.lock`, runs `cargo check --locked`,
-verifies `meatshell --version`, commits `Release v0.6.0`, creates an annotated
+verifies `yoocli --version`, commits `Release v0.6.0`, creates an annotated
 tag, and pushes the current branch plus the tag. See
 [docs/release.md](docs/release.md) for details.
 

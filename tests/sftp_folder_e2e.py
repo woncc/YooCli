@@ -1,6 +1,6 @@
 """Loopback SFTP transfer regression for the concurrent folder-batch rework.
 
-Run: python tests/sftp_folder_e2e.py --exe target/debug/meatshell
+Run: python tests/sftp_folder_e2e.py --exe target/debug/yoocli
 No external servers or real credentials: a paramiko loopback SSH/SFTP server
 serves a throwaway local directory on 127.0.0.1.
 

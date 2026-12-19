@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve MeatShell! Please search existing issues before submitting to avoid duplicate suggestions.
+        Thanks for helping improve YooCli! Please search existing issues before submitting to avoid duplicate suggestions.
 
   - type: textarea
     id: problem
@@ -20,7 +20,7 @@ body:
     id: solution
     attributes:
       label: Proposed solution
-      description: How would you like MeatShell to implement or improve this?
+      description: How would you like YooCli to implement or improve this?
     validations:
       required: true
 

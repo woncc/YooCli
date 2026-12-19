@@ -255,7 +255,7 @@ async fn detect_sudo<H: client::Handler>(
 fn sudo_sftp_server_command(sudo: &Sudo) -> String {
     let script = format!(
         "for p in {}; do if [ -x \"$p\" ]; then exec {} \"$p\"; fi; done; \
-         echo 'meatshell: sftp-server not found' >&2; exit 127",
+         echo 'YooCli: sftp-server not found' >&2; exit 127",
         SFTP_SERVER_PATHS.join(" "),
         sudo.prefix()
     );

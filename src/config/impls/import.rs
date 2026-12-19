@@ -108,11 +108,11 @@ impl ConfigStore {
         let sessions = if meatshell {
             if let Some(version) = value.get("meatshell_export") {
                 if version.as_u64() != Some(1) {
-                    bail!("unsupported MeatShell export version; expected version 1");
+                    bail!("unsupported YooCli export version; expected version 1");
                 }
             }
             serde_json::from_value::<ImportedSessions>(value)
-                .map_err(|_| anyhow::anyhow!("invalid MeatShell session fields in import file"))?
+                .map_err(|_| anyhow::anyhow!("invalid YooCli session fields in import file"))?
                 .sessions
         } else {
             // FinalShell's decoder already returns plaintext. Never reinterpret
@@ -272,7 +272,7 @@ impl ConfigStore {
         };
         if let Some(decoded) = decoded {
             let plaintext = decoded.ok_or_else(|| {
-                anyhow::anyhow!("cannot decrypt {} in import entry {}; use a portable MeatShell export or the matching local profile", field, index + 1)
+                anyhow::anyhow!("cannot decrypt {} in import entry {}; use a portable YooCli export or the matching local profile", field, index + 1)
             })?;
             *secret = Secret::new(plaintext);
         }

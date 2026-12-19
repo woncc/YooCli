@@ -497,7 +497,7 @@ component EditableShortcutRow inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "HiCli";
+    title: "YooCli";
     icon: @image-url("../assets/icon.png");
     // Frameless when we draw our own title bar (#119); Rust sets custom-titlebar
     // true on Windows/Linux. Slint maps no-frame → winit set_decorations(false).
@@ -2099,7 +2099,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Text {
-                            text: "HiCli";
+                            text: "YooCli";
                             color: Theme.text-secondary;
                             font-size: Theme.fs-sm;
                         }
@@ -5276,7 +5276,7 @@ export component AppWindow inherits Window {
                 padding: 18px;
                 spacing: 12px;
                 Text {
-                    text: root.quit-all ? (root.lang-en ? "Quit HiCli and close all windows?" : "退出 HiCli 并关闭所有窗口？")
+                    text: root.quit-all ? (root.lang-en ? "Quit YooCli and close all windows?" : "退出 YooCli 并关闭所有窗口？")
                         : (root.lang-en ? "Close this window?" : "关闭此窗口？");
                     color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 700;
                 }
@@ -5627,7 +5627,7 @@ export component AppWindow inherits Window {
                         alignment: start;
                         spacing: 8px;
                         Text {
-                            text: "HiCli";
+                            text: "YooCli";
                             color: Theme.text-primary;
                             font-size: 22px;
                             font-weight: 700;
@@ -5642,7 +5642,7 @@ export component AppWindow inherits Window {
                     }
 
                     Text {
-                        text: @tr("meatshell — a lightweight Rust + Slint SSH client by 'lil meatball'");
+                        text: @tr("YooCli is a lightweight SSH and terminal client based on the work of 'lil meatball'.");
                         color: Theme.text-secondary;
                         font-size: Theme.fs-sm;
                         wrap: word-wrap;

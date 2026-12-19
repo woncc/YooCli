@@ -1276,7 +1276,7 @@ async fn start_remote_forward(
     let duplicate = targets.lock().unwrap().contains_key(&port);
     if duplicate {
         let _ = events.send(SessionEvent::Output(format!(
-            "\r\n[meatshell] -R {bind}:{port} {}\r\n",
+            "\r\n[YooCli] -R {bind}:{port} {}\r\n",
             t(
                 "远程监听端口已被另一个转发使用",
                 "remote listen port is already in use"
@@ -1294,14 +1294,14 @@ async fn start_remote_forward(
                 info.active = true;
                 info.status = t("运行中", "running").to_string();
                 let _ = events.send(SessionEvent::Output(format!(
-                    "\r\n[meatshell] -R {bind}:{port} → {}:{}\r\n",
+                    "\r\n[YooCli] -R {bind}:{port} → {}:{}\r\n",
                     forward.host, forward.host_port
                 )));
             }
             Err(error) => {
                 targets.lock().unwrap().remove(&port);
                 let _ = events.send(SessionEvent::Output(format!(
-                    "\r\n[meatshell] -R {bind}:{port} 请求失败 / request failed: {error}\r\n"
+                    "\r\n[YooCli] -R {bind}:{port} 请求失败 / request failed: {error}\r\n"
                 )));
             }
         }
@@ -1332,7 +1332,7 @@ async fn stop_runtime_forward(
             .await
         {
             let _ = events.send(SessionEvent::Output(format!(
-                "\r\n[meatshell] -R {bind}:{port} 取消失败 / cancel failed: {error}\r\n"
+                "\r\n[YooCli] -R {bind}:{port} 取消失败 / cancel failed: {error}\r\n"
             )));
             return false;
         }
@@ -2643,7 +2643,7 @@ async fn run_session(
     )));
     if let Some(warning) = x11_warning {
         let _ = events.send(SessionEvent::Output(format!(
-            "\r\n[meatshell] {warning}\r\n"
+            "\r\n[YooCli] {warning}\r\n"
         )));
     }
 
@@ -3144,14 +3144,14 @@ async fn run_session(
                                     if files.is_empty() {
                                         let _ = channel.data(&ZMODEM_CANCEL[..]).await;
                                         let _ = events.send(SessionEvent::Output(format!(
-                                            "\r\n[meatshell] {}\r\n",
+                                            "\r\n[YooCli] {}\r\n",
                                             t("已取消 rz 上传", "rz upload cancelled")
                                         )));
                                         zmodem_done_at = Some(std::time::Instant::now());
                                         continue;
                                     }
                                     let _ = events.send(SessionEvent::Output(format!(
-                                        "\r\n[meatshell] {} {}...\r\n",
+                                        "\r\n[YooCli] {} {}...\r\n",
                                         t("开始上传", "Uploading"),
                                         files
                                             .iter()
@@ -3188,7 +3188,7 @@ async fn run_session(
                                     tracing::warn!("zmodem {direction:?} failed: {e:#}");
                                     let _ = channel.data(&ZMODEM_CANCEL[..]).await;
                                     let _ = events.send(SessionEvent::Output(format!(
-                                        "\r\n[meatshell] {}: {e:#}\r\n",
+                                        "\r\n[YooCli] {}: {e:#}\r\n",
                                         match direction {
                                             ZmodemDirection::Download => t(
                                                 "ZMODEM 接收失败,已取消",
@@ -4489,7 +4489,7 @@ impl Handler for ClientHandler {
                 }
                 Err(e) => {
                     let _ = events.send(SessionEvent::Output(format!(
-                        "\r\n[meatshell] -R {host}:{port} 连接失败 / connect failed: {e}\r\n"
+                        "\r\n[YooCli] -R {host}:{port} 连接失败 / connect failed: {e}\r\n"
                     )));
                 }
             }

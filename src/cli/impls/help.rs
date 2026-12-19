@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::structs::{find, CommandHelp, COMMANDS};
 
-/// Handle `meatshell cli help [command] [--json]`.
+/// Handle `yoocli cli help [command] [--json]`.
 ///
 /// `args` is the full argv, so the optional command name is `args[3]`.
 pub(crate) fn handle(args: &[String]) -> Result<()> {
@@ -30,20 +30,20 @@ fn print_overview(json: bool) -> Result<()> {
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
-                "name": "meatshell cli",
+                "name": "yoocli cli",
                 "version": env!("CARGO_PKG_VERSION"),
-                "usage": "meatshell cli <command> [options]",
+                "usage": "yoocli cli <command> [options]",
                 "commands": commands,
             }))?
         );
         return Ok(());
     }
 
-    println!("MeatShell CLI {}", env!("CARGO_PKG_VERSION"));
+    println!("YooCli CLI {}", env!("CARGO_PKG_VERSION"));
     println!();
     println!("Usage:");
-    println!("  meatshell cli <command> [options]");
-    println!("  meatshell cli help [command]");
+    println!("  yoocli cli <command> [options]");
+    println!("  yoocli cli help [command]");
     println!();
     println!("Commands:");
     let width = COMMANDS.iter().map(|help| help.name.len()).max().unwrap_or(0);
@@ -51,7 +51,7 @@ fn print_overview(json: bool) -> Result<()> {
         println!("  {:<width$}  {}", help.name, help.summary, width = width);
     }
     println!();
-    println!("Run 'meatshell cli help <command>' for detailed options and examples.");
+    println!("Run 'yoocli cli help <command>' for detailed options and examples.");
     Ok(())
 }
 

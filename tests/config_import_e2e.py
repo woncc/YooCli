@@ -1,6 +1,6 @@
 """CLI/MCP import regression checks using synthetic data and isolated profiles.
 
-Run: python tests/config_import_e2e.py --exe target/debug/meatshell
+Run: python tests/config_import_e2e.py --exe target/debug/yoocli
 No server connections or real credentials are used.
 """
 import argparse

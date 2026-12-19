@@ -32,7 +32,7 @@ fn base_definitions() -> Value {
     json!([
         {
             "name": "import_sessions",
-            "description": "Preview or append sessions from a local MeatShell portable export, native JSON profile, or FinalShell export. Existing sessions/settings are preserved; duplicates are skipped. Returns counts only. Requires file-transfer permission; applying also requires server startup with --allow-config-import. Export files can contain recoverable credentials.",
+            "description": "Preview or append sessions from a local YooCli portable export, native JSON profile, or FinalShell export. Existing sessions/settings are preserved; duplicates are skipped. Returns counts only. Requires file-transfer permission; applying also requires server startup with --allow-config-import. Export files can contain recoverable credentials.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -46,7 +46,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "list_sessions",
-            "description": "List saved MeatShell sessions without exposing passwords, private keys, or other secrets. Sessions the user has not allowed for MCP access are omitted. When the profile folder was chosen automatically, data_dir names the folder the sessions were read from.",
+            "description": "List saved YooCli sessions without exposing passwords, private keys, or other secrets. Sessions the user has not allowed for MCP access are omitted. When the profile folder was chosen automatically, data_dir names the folder the sessions were read from.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -57,7 +57,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "get_session",
-            "description": "Get non-secret connection metadata for one saved MeatShell session. When the profile folder was chosen automatically, data_dir names the folder it was read from.",
+            "description": "Get non-secret connection metadata for one saved YooCli session. When the profile folder was chosen automatically, data_dir names the folder it was read from.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -69,7 +69,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "run_command",
-            "description": "Execute one non-interactive command on a saved SSH session. Requires the MCP saved-credentials and arbitrary-command permissions. Input is closed after `stdin`, so a prompt (for example a package manager's Y/n) reads the supplied answer or end of input instead of hanging. `sudo` / `run_as` additionally require the MCP sudo permission; the session's saved password is piped to sudo on stdin and never appears in the command line or the result. Exit status 125 means `cwd` could not be entered; 126 means sudo rejected the saved password (sudo's own message follows on stderr); 127 with `sudo executable not found on remote host` means the host has no sudo. Every call is recorded in MeatShell's audit log (see list_audit_log).",
+            "description": "Execute one non-interactive command on a saved SSH session. Requires the MCP saved-credentials and arbitrary-command permissions. Input is closed after `stdin`, so a prompt (for example a package manager's Y/n) reads the supplied answer or end of input instead of hanging. `sudo` / `run_as` additionally require the MCP sudo permission; the session's saved password is piped to sudo on stdin and never appears in the command line or the result. Exit status 125 means `cwd` could not be entered; 126 means sudo rejected the saved password (sudo's own message follows on stderr); 127 with `sudo executable not found on remote host` means the host has no sudo. Every call is recorded in YooCli's audit log (see list_audit_log).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -89,7 +89,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "list_remote_files",
-            "description": "List a remote directory over MeatShell SFTP without exposing credentials.",
+            "description": "List a remote directory over YooCli SFTP without exposing credentials.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -103,7 +103,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "read_remote_text_file",
-            "description": "Read a bounded UTF-8 text file over MeatShell SFTP. Binary, oversized, or excessively long files are rejected.",
+            "description": "Read a bounded UTF-8 text file over YooCli SFTP. Binary, oversized, or excessively long files are rejected.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -117,7 +117,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "upload_file",
-            "description": "Upload one local file to a remote directory over MeatShell SFTP. Requires the MCP file-transfer permission.",
+            "description": "Upload one local file to a remote directory over YooCli SFTP. Requires the MCP file-transfer permission.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -132,7 +132,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "list_audit_log",
-            "description": "Read MeatShell's audit log of automation operations (commands, file reads and transfers, imports), newest first. Each record names the target host, what was requested with secrets redacted, and how it ended; command output is never logged. Filter by host to review one server. The result also lists every host in the log and whether the log's hash chain verified (an edited or deleted record breaks it).",
+            "description": "Read YooCli's audit log of automation operations (commands, file reads and transfers, imports), newest first. Each record names the target host, what was requested with secrets redacted, and how it ended; command output is never logged. Filter by host to review one server. The result also lists every host in the log and whether the log's hash chain verified (an edited or deleted record breaks it).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -147,7 +147,7 @@ fn base_definitions() -> Value {
         },
         {
             "name": "download_file",
-            "description": "Download one remote file into an existing local directory over MeatShell SFTP. Existing files are not overwritten. Requires the MCP file-transfer permission.",
+            "description": "Download one remote file into an existing local directory over YooCli SFTP. Existing files are not overwritten. Requires the MCP file-transfer permission.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

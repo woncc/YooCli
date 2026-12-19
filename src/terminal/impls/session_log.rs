@@ -279,7 +279,7 @@ impl SessionLogger {
         let mut writer = BufWriter::new(file);
         writeln!(
             writer,
-            "=== meatshell session log: {} ({}) — started {} ===",
+            "=== YooCli session log: {} ({}) — started {} ===",
             session_name.trim(),
             target,
             timestamp(now)
@@ -471,7 +471,7 @@ mod tests {
         };
         let text = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert!(lines[0].starts_with("=== meatshell session log: web 01 (ssh root@10.0.0.1:22)"));
+        assert!(lines[0].starts_with("=== YooCli session log: web 01 (ssh root@10.0.0.1:22)"));
         assert!(lines[1].ends_with("] hello"));
         assert!(lines[2].ends_with("] world"));
         assert!(lines[3].starts_with("=== session log closed"));

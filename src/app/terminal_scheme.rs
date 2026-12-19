@@ -55,9 +55,9 @@ fn item(s: &TermScheme) -> TermSchemeItem {
         SchemeSource::Default => (
             if en { "Default" } else { "默认" }.to_string(),
             if en {
-                "MeatShell · follows the color theme"
+                "YooCli · follows the color theme"
             } else {
-                "MeatShell · 跟随配色主题"
+                "YooCli · 跟随配色主题"
             }
             .to_string(),
         ),
@@ -102,7 +102,7 @@ fn rows(dark_slot: bool, query: &str) -> Vec<TermScheme> {
                 || s.name.to_lowercase().contains(&query)
                 || s.id.to_lowercase().contains(&query)
                 || (s.source == SchemeSource::Default
-                    && ["default", "默认", "meatshell"]
+                    && ["default", "默认", "yoocli", "hicli", "meatshell"]
                         .iter()
                         .any(|w| w.contains(&query)))
         })
@@ -296,7 +296,7 @@ mod tests {
 
     /// Renders Settings › Terminal colours under a few schemes into
     /// `target/term-scheme-*.png` for a visual check:
-    /// `cargo test --bin meatshell -- --ignored term_scheme_render`.
+    /// `cargo test --bin yoocli -- --ignored term_scheme_render`.
     #[test]
     #[ignore]
     fn term_scheme_render() {

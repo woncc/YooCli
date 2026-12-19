@@ -94,7 +94,7 @@ fn main() -> anyhow::Result<()> {
 
     let mode = StartMode::detect(&args);
     if matches!(mode, StartMode::Version) {
-        println!("meatshell {}", env!("CARGO_PKG_VERSION"));
+        println!("YooCli {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 
@@ -105,7 +105,7 @@ fn main() -> anyhow::Result<()> {
         StartMode::Cli => cli::run(&args),
         #[cfg(feature = "headless")]
         StartMode::App => {
-            anyhow::bail!("headless build: use meatshell cli help or meatshell mcp serve")
+            anyhow::bail!("headless build: use yoocli cli help or yoocli mcp serve")
         }
         #[cfg(not(feature = "headless"))]
         StartMode::App => {
@@ -151,9 +151,9 @@ fn main() -> anyhow::Result<()> {
                 use std::io::IsTerminal;
                 if std::io::stderr().is_terminal() {
                     eprintln!(
-                        "MeatShell: launching the desktop GUI.\n  \
-                         CLI (scripts/agents):  meatshell cli help\n  \
-                         MCP server:            meatshell mcp serve"
+                        "YooCli: launching the desktop GUI.\n  \
+                         CLI (scripts/agents):  yoocli cli help\n  \
+                         MCP server:            yoocli mcp serve"
                     );
                 }
             }
@@ -254,23 +254,23 @@ mod tests {
     #[test]
     fn detects_start_mode() {
         let mcp = vec![
-            "meatshell".to_string(),
+            "yoocli".to_string(),
             "mcp".to_string(),
             "serve".to_string(),
         ];
         assert!(matches!(StartMode::detect(&mcp), StartMode::Mcp));
 
         let cli = vec![
-            "meatshell".to_string(),
+            "yoocli".to_string(),
             "cli".to_string(),
             "sessions".to_string(),
         ];
         assert!(matches!(StartMode::detect(&cli), StartMode::Cli));
 
-        let version = vec!["meatshell".to_string(), "--version".to_string()];
+        let version = vec!["yoocli".to_string(), "--version".to_string()];
         assert!(matches!(StartMode::detect(&version), StartMode::Version));
 
-        let app = vec!["meatshell".to_string()];
+        let app = vec!["yoocli".to_string()];
         assert!(matches!(StartMode::detect(&app), StartMode::App));
     }
 }

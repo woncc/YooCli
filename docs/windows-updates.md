@@ -40,8 +40,8 @@ MSI 安装版只选择对应版本的官方 Windows x64 MSI。下载按发布元
 ## 定向验证
 
 ```powershell
-cargo check --locked --bin meatshell
-cargo test --locked --bin meatshell update::
+cargo check --locked --bin yoocli
+cargo test --locked --bin yoocli update::
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/update/installer.ps1 -ScratchDirectory <临时测试目录>
 ```
 
