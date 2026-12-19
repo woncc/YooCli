@@ -15,7 +15,7 @@ import "fonts/MeatshellMono-Regular.ttf";
 import "fonts/MeatshellMono-Bold.ttf";
 import "fonts/MaterialIcons-Regular.ttf";
 
-import { Theme, ThemePalette, TermColors } from "theme.slint";
+import { Theme, TerminalMetrics, ThemePalette, TermColors } from "theme.slint";
 import { SignalBand } from "signal_band.slint";
 import { JumpSearch } from "jump_combo.slint";
 export { JumpSearch }
@@ -41,7 +41,7 @@ import { InterfacePanel, OutputRuleItem, WslProfileInfo, AgentFolderRecordInfo, 
 export { ProcWindow, SystemInfoWindow, EditorWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 
-export { SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
+export { SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, TerminalMetrics, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
 
 // --- TerminalState ---------------------------------------------------------
 // Per-terminal view-model exposed to Rust. A TabInfo has the metadata; the
@@ -816,6 +816,10 @@ export component AppWindow inherits Window {
     }
     in-out property <string> term-font-family <=> Theme.term-font-family;
     in-out property <length> term-font-size <=> Theme.term-font-size;
+    in-out property <TerminalMetrics> terminal-metrics <=> Theme.metrics;
+    in-out property <string> missing-asian-font <=> Theme.missing-asian-font;
+    in-out property <[string]> asian-fonts <=> Theme.asian-fonts;
+    callback save-terminal-metrics();
     in-out property <float> terminal-line-spacing: 1.0;
     in-out property <bool> term-font-bold <=> Theme.term-font-bold;
     in-out property <string> term-cursor-style: "block";
@@ -6631,6 +6635,7 @@ export component AppWindow inherits Window {
                     remove-term-scheme(id) => { root.remove-term-scheme(id); }
                     set-term-font(v) => { root.set-term-font(v); }
                     set-term-font-size(v) => { root.set-term-font-size(v); }
+                    save-terminal-metrics => { root.save-terminal-metrics(); }
                     set-terminal-line-spacing(v) => { root.set-terminal-line-spacing(v); }
                     set-term-font-bold(v) => { root.set-term-font-bold(v); }
                     set-term-cursor-style(v) => { root.set-term-cursor-style(v); }

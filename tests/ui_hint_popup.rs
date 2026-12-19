@@ -22,7 +22,29 @@ slint::slint! {
         in property <int> hint-row: -1;
         in property <int> hint-col: 0;
         in property <int> rows: 6;
+        in-out property <int> cols;
+        in-out property <int> lines;
+        in-out property <int> hit-col: -1;
+        in-out property <int> hit-row: -1;
+        in property <bool> alternate;
+        in property <float> spacing: 1;
+        public function layout-grid(l: int, r: int, t: int, b: int, tracking: int) {
+            Theme.metrics.left = l;
+            Theme.metrics.right = r;
+            Theme.metrics.top = t;
+            Theme.metrics.bottom = b;
+            Theme.metrics.tracking = tracking;
+        }
         TerminalView {
+            is-alt-screen: root.alternate;
+            mouse-tracked: root.alternate;
+            terminal-line-spacing: root.spacing;
+            terminal-resize(cols, rows) => { root.cols = cols; root.lines = rows; }
+            terminal-mouse(kind, button, row, col) => {
+                root.hit-col = col;
+                root.hit-row = row;
+                return true;
+            }
             spans: root.spans;
             hint-items: root.hint-items;
             hint-row: root.hint-row;
@@ -61,6 +83,7 @@ fn span(text: &str, row: i32, col: i32) -> TermSpan {
         col,
         cells: text.chars().count() as i32,
         cjk: false,
+        hangul: false,
         font: "".into(),
         emoji: false,
         emoji_image: slint::Image::default(),
@@ -197,6 +220,8 @@ fn popup_lands_under_the_cursor_and_flips_when_the_grid_is_full() {
         "the flipped list ends at the cursor row, not over it (list bottom {b2}, cursor top {cursor_top})"
     );
 
+    check_terminal_layout(&ui, &window);
+
     // Eye-check renders, written only when asked.
     if let Ok(dir) = std::env::var("MEATSHELL_HINT_QA_DIR") {
         std::fs::create_dir_all(&dir).unwrap();
@@ -212,4 +237,45 @@ fn popup_lands_under_the_cursor_and_flips_when_the_grid_is_full() {
             .unwrap();
         }
     }
+}
+
+// Use the same software window because Slint installs one platform per process.
+fn check_terminal_layout(ui: &HintFixture, window: &MinimalSoftwareWindow) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::ComponentHandle;
+    ui.set_hint_items(ModelRc::default());
+    ui.set_spans(ModelRc::default());
+    ui.set_alternate(true);
+    ui.set_hint_col(11);
+    ui.set_hint_row(3);
+    let cursor = || bbox_where(&render(window), |p| *p == MAGENTA).unwrap();
+    let (x, y, _, _) = cursor();
+    let original = (ui.get_cols(), ui.get_lines());
+    assert!(original.0 > 10 && original.1 > 5);
+    ui.invoke_layout_grid(0, 0, 0, 0, 0);
+    let (x0, y0, _, _) = cursor();
+    assert_eq!((x - x0, y - y0), (10, 8));
+    let zero = (ui.get_cols(), ui.get_lines());
+    ui.invoke_layout_grid(0, 40, 0, 40, 0);
+    assert_eq!(cursor().0, x0);
+    assert!(ui.get_cols() < zero.0 && ui.get_lines() < zero.1);
+    for tracking in [-1, 0, 3] {
+        ui.invoke_layout_grid(17, 9, 12, 7, tracking);
+        ui.set_spacing(1.2);
+        let (left, top, right, bottom) = cursor();
+        assert!((left as i32 - x0 as i32 - 17 - 11 * tracking).abs() <= 1);
+        let position = slint::LogicalPosition::new((left + right) as f32 / 2., (top + bottom) as f32 / 2.);
+        ui.set_hit_col(-1);
+        for event in [
+            WindowEvent::PointerPressed { position, button: PointerEventButton::Left },
+            WindowEvent::PointerReleased { position, button: PointerEventButton::Left },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+        assert_eq!((ui.get_hit_col(), ui.get_hit_row()), (11, 3));
+    }
+    ui.set_spacing(1.);
+    ui.invoke_layout_grid(-1, -1, -1, -1, 0);
+    assert_eq!(cursor().0, x);
+    assert_eq!((ui.get_cols(), ui.get_lines()), original);
 }

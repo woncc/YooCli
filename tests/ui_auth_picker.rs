@@ -65,6 +65,7 @@ fn span(text: &str, row: i32, col: i32) -> TermSpan {
         col,
         cells: text.chars().count() as i32,
         cjk: false,
+        hangul: false,
         font: "".into(),
         emoji: false,
         emoji_image: slint::Image::default(),

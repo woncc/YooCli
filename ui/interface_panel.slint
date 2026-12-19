@@ -6,7 +6,7 @@
 // Typography is fixed (literal px in the chrome) so it stays compact regardless
 // of the global UI scale; only the font-preview reflects the real terminal size.
 
-import { Theme } from "theme.slint";
+import { Theme, TerminalMeasure } from "theme.slint";
 import { ComboBox, Slider, ScrollView, LineEdit } from "std-widgets.slint";
 import { LabeledInput, PrimaryButton, GhostButton } from "widgets.slint";
 
@@ -511,6 +511,7 @@ component Switch inherits Rectangle {
 
 // [- value +] stepper. Display-only `value`; emits the clamped new value.
 component Stepper inherits Rectangle {
+    in property <string> auto-label;
     in property <int> value;
     in property <int> minimum: 0;
     in property <int> maximum: 100;
@@ -536,7 +537,7 @@ component Stepper inherits Rectangle {
                    color: Theme.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
         }
         Rectangle { width: 1px; background: Theme.border-subtle; }
-        Text { text: root.value + root.unit; horizontal-stretch: 1;
+        Text { text: root.value < 0 && root.auto-label != "" ? root.auto-label : root.value + root.unit; horizontal-stretch: 1;
                font-size: 12px * Theme.panel-font; color: Theme.text-primary;
                horizontal-alignment: center; vertical-alignment: center; }
         Rectangle { width: 1px; background: Theme.border-subtle; }
@@ -1141,6 +1142,7 @@ export component InterfacePanel inherits Rectangle {
     callback set-term-font(string);
     callback set-term-font-size(int);
     callback set-terminal-line-spacing(float);
+    callback save-terminal-metrics();
     callback set-term-font-bold(bool);
     callback set-term-cursor-style(string);
     callback set-term-cursor-color(string) -> bool;
@@ -1549,8 +1551,8 @@ export component InterfacePanel inherits Rectangle {
 
                 SectionHeader { text: root.lang-en ? "FONT" : "字体"; height: 24px; }
                 SettingRow {
-                    label: root.lang-en ? "Terminal font" : "终端字体";
-                    ComboBox {
+                    label: root.lang-en ? "Terminal font" : "终端主字体";
+                    main-picker := ComboBox {
                         width: 220px;
                         model: root.term-fonts;
                         current-value: root.term-font-family == Theme.font-mono ? root.term-fonts[0] : root.term-font-family;
@@ -1575,14 +1577,6 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
                 SettingRow {
-                    label: root.lang-en ? "Installed fonts" : "已安装字体";
-                    desc: root.lang-en
-                        ? "Install a TTF/OTF font in Windows, then restart YooCli to refresh this list."
-                        : "在 Windows 中安装 TTF/OTF 字体后，重启 YooCli 即可刷新字体列表。";
-                    show-divider: false;
-                    Rectangle { width: 1px; height: 1px; background: transparent; }
-                }
-                SettingRow {
                     label: root.lang-en ? "Bold terminal text" : "终端字体加粗";
                     desc: root.lang-en ? "Makes regular terminal output use a bold face."
                                        : "让普通终端输出使用加粗字重。";
@@ -1590,6 +1584,168 @@ export component InterfacePanel inherits Rectangle {
                         on: root.term-font-bold;
                         toggled(v) => { root.term-font-bold = v; root.set-term-font-bold(v); }
                     }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Asian font" : "亚洲字体";
+                    desc: Theme.asian-missing
+                        ? (root.lang-en ? "Font unavailable. Using the automatic font." : "本机缺少此字体，暂用自动字体。")
+                        : (root.lang-en ? "Chinese, Japanese and Korean" : "用于中文、日文和韩文。");
+                    asian-picker := ComboBox {
+                        width: 220px;
+                        model: Theme.asian-fonts;
+                        current-value: Theme.metrics.asian-family == "" ? Theme.asian-fonts[0] : Theme.metrics.asian-family;
+                        selected(v) => {
+                            Theme.metrics.asian-family = self.current-index == 0 ? "" : v;
+                            root.save-terminal-metrics();
+                        }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Asian text" : "亚洲字号与字重";
+                    desc: Theme.metrics.asian-size == 0 ? (root.lang-en ? "Linked size" : "字号跟随主字体") : (root.lang-en ? "Custom size" : "独立字号");
+                    HorizontalLayout {
+                        spacing: 6px;
+                        GhostButton {
+                            text: root.lang-en ? "Match size" : "跟随字号";
+                            clicked => { Theme.metrics.asian-size = 0; root.save-terminal-metrics(); }
+                        }
+                        Stepper {
+                            value: Theme.metrics.asian-size == 0 ? round(root.term-font-size / 1px) : Theme.metrics.asian-size;
+                            minimum: 8; maximum: 32; unit: "px";
+                            changed(v) => { Theme.metrics.asian-size = v; root.save-terminal-metrics(); }
+                        }
+                        weight-picker := ComboBox {
+                            width: 116px;
+                            model: root.lang-en ? ["Match weight", "Regular", "Bold"] : ["跟随字重", "常规", "粗体"];
+                            current-index: Theme.metrics.asian-weight == 0 ? 0 : Theme.metrics.asian-weight == 400 ? 1 : 2;
+                            selected(v) => {
+                                Theme.metrics.asian-weight = self.current-index == 0 ? 0 : self.current-index == 1 ? 400 : 700;
+                                root.save-terminal-metrics();
+                            }
+                        }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Character spacing" : "字符间距";
+                    Stepper {
+                        value: Theme.metrics.tracking; minimum: -1; maximum: 6; unit: "px";
+                        changed(v) => { Theme.metrics.tracking = v; root.save-terminal-metrics(); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Left / right padding" : "左右内边距";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: root.lang-en ? "Left" : "左"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                        }
+                        Stepper {
+                            value: Theme.metrics.left; minimum: -1; maximum: 48; unit: "px";
+                            auto-label: root.lang-en ? "Auto" : "自动";
+                            changed(v) => { Theme.metrics.left = v; root.save-terminal-metrics(); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: root.lang-en ? "Right" : "右"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                        }
+                        Stepper {
+                            value: Theme.metrics.right; minimum: -1; maximum: 48; unit: "px";
+                            auto-label: root.lang-en ? "Auto" : "自动";
+                            changed(v) => { Theme.metrics.right = v; root.save-terminal-metrics(); }
+                        }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Top / bottom padding" : "上下内边距";
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: root.lang-en ? "Top" : "上"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                        }
+                        Stepper {
+                            value: Theme.metrics.top; minimum: -1; maximum: 48; unit: "px";
+                            auto-label: root.lang-en ? "Auto" : "自动";
+                            changed(v) => { Theme.metrics.top = v; root.save-terminal-metrics(); }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: root.lang-en ? "Bottom" : "下"; color: Theme.text-secondary; font-size: 12px * Theme.panel-font; }
+                        }
+                        Stepper {
+                            value: Theme.metrics.bottom; minimum: -1; maximum: 48; unit: "px";
+                            auto-label: root.lang-en ? "Auto" : "自动";
+                            changed(v) => { Theme.metrics.bottom = v; root.save-terminal-metrics(); }
+                        }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Terminal preview" : "终端预览";
+                    desc: root.lang-en ? "Auto keeps the original padding. Set 0 for no padding." : "自动沿用原内边距，设为 0 可取消该边留白。";
+                    show-divider: false;
+                    GhostButton {
+                        text: root.lang-en ? "Reset typography" : "恢复排版默认值";
+                        clicked => {
+                            main-picker.current-index = 0;
+                            asian-picker.current-index = 0;
+                            weight-picker.current-index = 0;
+                            root.term-font-bold = false;
+                            Theme.metrics = Theme.default-metrics;
+                            root.save-terminal-metrics();
+                            root.set-term-font(Theme.font-mono);
+                            root.set-term-font-size(13);
+                            root.set-term-font-bold(false);
+                            root.set-terminal-line-spacing(1.0);
+                        }
+                    }
+                }
+                Rectangle {
+                    property <length> left-pad: (Theme.metrics.left < 0 ? 10 : Theme.metrics.left) * 1px;
+                    property <length> right-pad: (Theme.metrics.right < 0 ? 10 : Theme.metrics.right) * 1px;
+                    property <length> top-pad: (Theme.metrics.top < 0 ? 8 : Theme.metrics.top) * 1px;
+                    property <length> bottom-pad: (Theme.metrics.bottom < 0 ? 8 : Theme.metrics.bottom) * 1px;
+                    preview-grid := TerminalMeasure { terminal-line-spacing: root.terminal-line-spacing; }
+                    property <length> row-h: preview-grid.cell-h;
+                    height: self.top-pad + self.bottom-pad + self.row-h * 3;
+                    background: Theme.term-bg; border-radius: 6px;
+                    border-width: 1px; border-color: Theme.border-subtle;
+                    Rectangle {
+                        x: parent.left-pad; y: parent.top-pad;
+                        width: max(0px, parent.width - parent.left-pad - parent.right-pad);
+                        height: parent.row-h * 3; clip: true;
+                        Text {
+                            x: 0px; y: 0px;
+                            text: "YooCli ~$ echo 0123  ──  AaBb";
+                            font-family: Theme.term-font-family; font-size: Theme.term-font-size;
+                            font-weight: Theme.term-font-bold ? 700 : 400;
+                            letter-spacing: preview-grid.extra-advance; color: Theme.term-fg;
+                        }
+                        for glyph[index] in ["中", "文", "测", "试", " ", "日", "本", "語", " ", "한", "국", "어"] : Rectangle {
+                            x: index * self.width; y: preview-grid.cell-h;
+                            width: preview-grid.cell-w * 2; height: preview-grid.cell-h; clip: true;
+                            Text {
+                                x: 0px; y: 0px; text: glyph;
+                                font-family: Theme.asian-family; font-size: Theme.asian-size(Theme.term-font-size / 1px);
+                                font-weight: Theme.asian-bold ? 700 : 400; color: Theme.term-fg;
+                            }
+                        }
+                        Text {
+                            x: 0px; y: parent.height * 2 / 3;
+                            text: "[ANSI] Bold  0O 1Il  # +";
+                            font-family: Theme.term-font-family; font-size: Theme.term-font-size;
+                            font-weight: 700; color: Theme.term-fg; letter-spacing: preview-grid.extra-advance;
+                        }
+                    }
+                }
+                Rectangle { height: 12px; }
+                SettingRow {
+                    label: root.lang-en ? "Installed fonts" : "已安装字体";
+                    desc: root.lang-en
+                        ? "Install a TTF/OTF font in Windows, then restart YooCli to refresh this list."
+                        : "在 Windows 中安装 TTF/OTF 字体后，重启 YooCli 即可刷新字体列表。";
+                    show-divider: false;
+                    Rectangle { width: 1px; height: 1px; background: transparent; }
                 }
                 SettingRow {
                     label: root.lang-en ? "Cursor shape" : "光标类型";
@@ -1647,25 +1803,7 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
 
-                Rectangle { height: 14px; }
-                SectionHeader { text: root.lang-en ? "PREVIEW" : "预览"; height: 22px; }
-                Rectangle {
-                    height: 52px;
-                    background: Theme.term-bg;
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: Theme.border-subtle;
-                    Text {
-                        x: 12px;
-                        text: "YooCli ~$ echo preview 0123";
-                        font-family: Theme.term-font-family;
-                        font-size: Theme.term-font-size;
-                        font-weight: Theme.term-font-bold ? 700 : 400;
-                        color: Theme.term-fg;
-                        vertical-alignment: center;
-                        height: parent.height;
-                    }
-                }
+
             }
 
             // --- Input page -------------------------------------------

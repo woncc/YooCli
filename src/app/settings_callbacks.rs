@@ -2,6 +2,34 @@
 
 use super::*;
 
+fn terminal_metrics(layout: &crate::config::TerminalLayout) -> TerminalMetrics {
+    let edge = |v: Option<i32>| v.map_or(-1, |n| n.clamp(0, 48));
+    TerminalMetrics {
+        asian_family: layout.asian_family.clone().into(),
+        asian_size: if layout.asian_size == 0 { 0 } else { layout.asian_size.clamp(8, 32) },
+        asian_weight: match layout.asian_weight { 400 | 700 => layout.asian_weight, _ => 0 },
+        tracking: layout.tracking.clamp(-1, 6),
+        left: edge(layout.left),
+        right: edge(layout.right),
+        top: edge(layout.top),
+        bottom: edge(layout.bottom),
+    }
+}
+
+fn saved_metrics(m: TerminalMetrics) -> crate::config::TerminalLayout {
+    let edge = |n: i32| (n >= 0).then_some(n);
+    crate::config::TerminalLayout {
+        asian_family: m.asian_family.to_string(),
+        asian_size: m.asian_size,
+        asian_weight: m.asian_weight,
+        tracking: m.tracking,
+        left: edge(m.left),
+        right: edge(m.right),
+        top: edge(m.top),
+        bottom: edge(m.bottom),
+    }
+}
+
 /// Apply saved language, theme, fonts, wallpaper and command-bar seeds to a new window.
 pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
     let WinCtx {
@@ -108,9 +136,18 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
     // window is never fully blank even when the system font DB is unreadable.
     window.set_ui_font_family(resolve_ui_font_family());
     // Populate the Interface font picker with installed monospace families.
-    window.set_term_fonts(ModelRc::from(Rc::new(VecModel::from(
-        system_monospace_fonts(),
-    ))));
+    let (mono, mut asian) = terminal_font_lists();
+    let metrics = terminal_metrics(&store.borrow().cache.terminal_layout);
+    // Retain a saved selection across machines, but render with the automatic
+    // family when the requested face isn't installed here.
+    if !metrics.asian_family.is_empty() && !asian.contains(&metrics.asian_family) {
+        window.set_missing_asian_font(metrics.asian_family.clone());
+        asian.push(metrics.asian_family.clone());
+    }
+    asian.insert(0, t("自动", "Auto").into());
+    window.set_term_fonts(ModelRc::from(Rc::new(VecModel::from(mono))));
+    window.set_asian_fonts(ModelRc::from(Rc::new(VecModel::from(asian))));
+    window.set_terminal_metrics(metrics);
 
     // Command bar (#55): seed quick commands + history from the config. Groups
     // start collapsed by default (#55).
@@ -1094,6 +1131,16 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
     {
         let weak = window.as_weak();
         let store = store.clone();
+        window.on_save_terminal_metrics(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.cache.terminal_layout = saved_metrics(w.get_terminal_metrics());
+            let _ = s.save();
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
         window.on_set_terminal_line_spacing(move |spacing: f32| {
             let normalized = {
                 let mut s = store.borrow_mut();
@@ -1250,5 +1297,35 @@ pub(super) fn wire_ui_scale_and_wallpaper(ctx: &WinCtx) {
                 let _ = s.save();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{saved_metrics, terminal_metrics};
+    use crate::config::ConfigFile;
+
+    #[test]
+    fn terminal_layout_preserves_explicit_zero_and_auto_across_reload() {
+        let mut config: ConfigFile = serde_json::from_str("{}").unwrap();
+        let mut metrics = terminal_metrics(&config.terminal_layout);
+        assert_eq!((metrics.left, metrics.right, metrics.top, metrics.bottom), (-1, -1, -1, -1));
+        assert_eq!((metrics.asian_size, metrics.asian_weight, metrics.tracking), (0, 0, 0));
+        metrics.asian_family = "Test CJK".into();
+        metrics.asian_size = 14;
+        metrics.asian_weight = 700;
+        metrics.left = 0;
+        metrics.top = 12;
+        metrics.tracking = -1;
+        config.terminal_layout = saved_metrics(metrics.clone());
+        let raw = serde_json::to_string(&config).unwrap();
+        let loaded: ConfigFile = serde_json::from_str(&raw).unwrap();
+        assert_eq!(terminal_metrics(&loaded.terminal_layout), metrics);
+        let mut invalid = loaded.terminal_layout;
+        invalid.tracking = -42;
+        invalid.top = Some(900);
+        invalid.asian_size = 500;
+        let normalized = terminal_metrics(&invalid);
+        assert_eq!((normalized.tracking, normalized.top, normalized.asian_size), (-1, 48, 32));
     }
 }

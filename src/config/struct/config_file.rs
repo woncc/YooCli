@@ -2,6 +2,21 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// Optional terminal metrics. Missing edges retain the original terminal layout.
+/// A stored zero explicitly removes padding on that edge.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TerminalLayout {
+    pub asian_family: String,
+    pub asian_size: i32,
+    pub asian_weight: i32,
+    pub tracking: i32,
+    pub left: Option<i32>,
+    pub right: Option<i32>,
+    pub top: Option<i32>,
+    pub bottom: Option<i32>,
+}
+
 use super::{Credential, DockEdgeSer, OutputHighlightRule, QuickCommand, Secret, Session};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,6 +165,8 @@ pub struct ConfigFile {
     /// Terminal line-height multiplier. 0 means the default 1.0.
     #[serde(default)]
     pub terminal_line_spacing: f32,
+    #[serde(default)]
+    pub terminal_layout: TerminalLayout,
     /// Force regular terminal text to render with a bold face (#262).
     #[serde(default)]
     pub terminal_bold: bool,

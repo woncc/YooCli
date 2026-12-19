@@ -424,6 +424,8 @@ fn render_term_span_with(
                 emoji_image: Option<slint::Image>| {
         let emoji = emoji_image.is_some();
         TermSpan {
+            hangul: !emoji && text.chars().any(|c| matches!(c as u32,
+                0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF)),
             cjk: !emoji && font.is_empty() && contains_cjk(&text),
             text,
             fg: fg.clone(),

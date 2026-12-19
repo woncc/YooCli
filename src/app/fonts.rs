@@ -100,7 +100,7 @@ pub(super) fn resolve_ui_font_family() -> slint::SharedString {
     "Meatshell Mono".into()
 }
 
-pub(super) fn system_monospace_fonts() -> Vec<slint::SharedString> {
+pub(super) fn terminal_font_lists() -> (Vec<slint::SharedString>, Vec<slint::SharedString>) {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     let mut names: Vec<String> = db
@@ -116,7 +116,24 @@ pub(super) fn system_monospace_fonts() -> Vec<slint::SharedString> {
     names.retain(|n| n != crate::terminal::BUNDLED_TERM_FONT && n != "YooCli Mono");
     let mut out = vec![slint::SharedString::from("YooCli Mono")];
     out.extend(names.into_iter().map(slint::SharedString::from));
-    out
+
+    // A CJK face need not be monospaced. Inspect one regular face per family,
+    // without building a full coverage table for every system font.
+    let mut asian = Vec::new();
+    for face in db.faces().filter(|f| f.style == fontdb::Style::Normal && f.weight == fontdb::Weight::NORMAL) {
+        let Some((name, _)) = face.families.first() else { continue };
+        if name.starts_with('.') { continue; }
+        if db.with_face_data(face.id, |data, index| {
+            ttf_parser::Face::parse(data, index).is_ok_and(|font| {
+                ['中', 'あ', '한'].iter().any(|&ch| font.glyph_index(ch).is_some())
+            })
+        }) == Some(true) {
+            asian.push(name.clone());
+        }
+    }
+    asian.sort();
+    asian.dedup();
+    (out, asian.into_iter().map(slint::SharedString::from).collect())
 }
 
 /// System families tried, in order, for glyphs the terminal font lacks (#461).
