@@ -98,8 +98,7 @@ pub(super) fn terminal_wheel_hit(
     let mut term_w = term.w;
     let mut term_h = term.h;
 
-    // Zen mode / terminal fullscreen remove the 24px status strip; the
-    // command bar stays on screen.
+    // Zen and fullscreen both hide the status strip. Only zen hides SFTP and commands.
     if !panels_hidden(win) {
         term_y += 24.0;
         term_h = (term_h - 24.0).max(0.0);
@@ -112,7 +111,9 @@ pub(super) fn terminal_wheel_hit(
         super::panes::sftp_merge_state(win),
         Some((edge, true)) if edge == sftp_dock
     );
-    let sftp_take = if term_state.sftp_collapsed {
+    let sftp_take = if win.get_zen_mode() {
+        0.0
+    } else if term_state.sftp_collapsed {
         if sftp_strip_external { 0.0 } else { 36.0 }
     } else if sftp_dock == "left" || sftp_dock == "right" {
         side_sftp_width(term_state.sftp_panel_width) + 4.0
@@ -129,9 +130,8 @@ pub(super) fn terminal_wheel_hit(
     );
 
     // Leave the command bar to TextInput/history handling; wheel fallback is
-    // for terminal output only. The bar is present in every mode unless the
-    // toolbar toggle hid it.
-    if !win.get_cmd_bar_hidden() {
+    // for terminal output only.
+    if !win.get_zen_mode() && !win.get_cmd_bar_hidden() {
         term_h = (term_h - 34.0).max(0.0);
     }
     if !contains_logical(

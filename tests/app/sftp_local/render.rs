@@ -1317,3 +1317,70 @@ fn docked_panels_and_the_terminal_are_floating_cards() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn backspace_navigates_only_in_the_remote_list_and_stops_at_root() {
+    std::thread::spawn(|| {
+        let (ui, window, row_y) = classic_right_dock();
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let recorded = requests.clone();
+        ui.on_sftp_navigate(move |tab, path| recorded.borrow_mut().push((tab, path)));
+        let backspace = || {
+            window.dispatch_event(WindowEvent::KeyPressed { text: Key::Backspace.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: Key::Backspace.into() });
+        };
+        backspace();
+        assert!(requests.borrow().is_empty());
+        press(&window, 900.0, row_y);
+        release(&window, 900.0, row_y);
+        backspace();
+        assert_eq!(requests.borrow().as_slice(), [(SharedString::from("t1"), SharedString::from(".."))]);
+        assert!(!ui.get_confirm_delete_open());
+
+        let terminals = ui.get_terminals();
+        let mut tab = terminals.row_data(0).unwrap();
+        tab.sftp_path = "/".into();
+        terminals.set_row_data(0, tab);
+        render_frame(&window, 1400, 900);
+        press(&window, 900.0, row_y);
+        release(&window, 900.0, row_y);
+        backspace();
+        assert_eq!(requests.borrow().len(), 1);
+        assert!(!ui.get_confirm_delete_open());
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn focus_mode_reclaims_panel_space_and_restores_the_previous_layout() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(false, 420.0, 0.0, 1400, 900, "right");
+        let size = Rc::new(std::cell::Cell::new((0., 0.)));
+        let measured = size.clone();
+        ui.on_terminal_resize(move |_, cols, rows| measured.set((cols, rows)));
+        let measure = || {
+            render_frame(&window, 1400, 900);
+            slint::platform::update_timers_and_animations();
+            size.get()
+        };
+        ui.set_cmd_bar_hidden(true);
+        let without_bar = measure();
+        ui.set_cmd_bar_hidden(false);
+        let normal = measure();
+        assert!(normal.0 > 0. && normal.1 < without_bar.1);
+        ui.set_zen_mode(true);
+        let focused = measure();
+        assert!(focused.0 > normal.0 && focused.1 > without_bar.1);
+        assert!(!ui.get_cmd_bar_hidden());
+        ui.set_zen_mode(false);
+        assert_eq!(measure(), normal);
+        ui.set_cmd_bar_hidden(true);
+        ui.set_zen_mode(true);
+        assert_eq!(measure(), focused);
+        ui.set_zen_mode(false);
+        assert_eq!(measure(), without_bar);
+    })
+    .join()
+    .unwrap();
+}

@@ -3039,8 +3039,8 @@ export component SftpPanel inherits Rectangle {
                     vertical-stretch: 1;
                     clip: true;
                     // Keyboard focus for the file list (#508): clicking a row or
-                    // the whitespace focuses it, the paste chord uploads the
-                    // clipboard's files, and every other key goes back to the
+                    // the whitespace focuses it, list actions take priority,
+                    // and every unhandled key goes back to the
                     // terminal so no keystroke is lost. 0×0 at the area origin,
                     // outside the scroll view, so scrolling never clips it away.
                     file-keys := FocusScope {
@@ -3052,6 +3052,15 @@ export component SftpPanel inherits Rectangle {
                                     || event.text == Key.Alt || event.text == Key.AltGr
                                     || event.text == Key.Meta || event.text == Key.MetaR) {
                                 // A bare modifier: wait for the chord.
+                                accept
+                            } else if (event.text == Key.Backspace
+                                    && !event.modifiers.control && !event.modifiers.meta
+                                    && !event.modifiers.alt && !event.modifiers.shift) {
+                                // Only this list owns plain Backspace. Never pass it
+                                // through to the shell, even at the remote root.
+                                if (root.current-path != "/" && root.current-path != "") {
+                                    root.navigate("..");
+                                }
                                 accept
                             } else if (root.match-shortcut(event.text, event.modifiers.control,
                                         event.modifiers.meta, event.modifiers.alt,

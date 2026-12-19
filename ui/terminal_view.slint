@@ -282,7 +282,16 @@ export component QuickDockPanel inherits Rectangle {
 
 export component TerminalView inherits Rectangle {
     in property <bool> active: true;
-    in property <bool> zen-mode: false;
+    in property <bool> zen-mode: false; // shared status strip policy, including fullscreen
+    in property <bool> focus-mode: false; // user-selected focus mode only
+    changed focus-mode => {
+        if root.focus-mode {
+            root.quick-open = false;
+            root.history-open = false;
+            if (root.picker-open) { root.close-picker(); }
+            if root.visible { root.focus-pending = true; }
+        }
+    }
     // Width of the whole window, for popups that must stay inside it (#553).
     in property <length> window-width;
     in property <float> terminal-line-spacing: 1.0;
@@ -830,11 +839,11 @@ export component TerminalView inherits Rectangle {
         // Side-docked SFTP needs enough room for its compact action row and a
         // usable path field. Clamp legacy/saved widths below that floor instead
         // of letting Slint squeeze controls out of alignment.
-        property <length> sf-w: root.sftp-collapsed ? (root.sftp-external ? 0px : 36px)
+        property <length> sf-w: root.focus-mode ? 0px : root.sftp-collapsed ? (root.sftp-external ? 0px : 36px)
             : root.sftp-horizontal ? max(300px, root.sftp-panel-width)
             : root.sftp-panel-width;
-        property <length> sf-h: root.sftp-collapsed ? 36px : root.sftp-panel-height;
-        property <length> sp: root.sftp-collapsed ? 0px : 4px;
+        property <length> sf-h: root.focus-mode ? 0px : root.sftp-collapsed ? 36px : root.sftp-panel-height;
+        property <length> sp: root.focus-mode ? 0px : root.sftp-collapsed ? 0px : 4px;
         // The collapsed bar (sf-h) already reserves the bottom strip now.
         property <length> bottom-strip-h: 0px;
 
@@ -2884,7 +2893,7 @@ export component TerminalView inherits Rectangle {
 
         // --- SFTP resize splitter (orientation follows the dock edge) -------
         Rectangle {
-            visible: root.sftp-available && !root.sftp-collapsed;   // gone when collapsed (like the resource splitter)
+            visible: !root.focus-mode && root.sftp-available && !root.sftp-collapsed;   // gone when collapsed (like the resource splitter)
             x: root.sftp-dock == "left"   ? parent.sf-w
              : root.sftp-dock == "right"  ? parent.width - parent.sf-w - 4px
              : 0px;
@@ -2940,6 +2949,7 @@ export component TerminalView inherits Rectangle {
 
         // --- SFTP panel — positioned on the docked edge ---------------------
         if root.sftp-available && !root.sftp-external : SftpPanel {
+            visible: !root.focus-mode;
             x: root.sftp-dock == "right"  ? parent.width - parent.sf-w : 0px;
             y: root.sftp-dock == "bottom" ? parent.height - parent.sf-h : 0px;
             width:  root.sftp-horizontal ? parent.sf-w : parent.width;
@@ -3125,7 +3135,7 @@ export component TerminalView inherits Rectangle {
 
         // Collapsed → a ToolStrip icon bar at the docked edge (M5), filling the
         // 36px slot the panel shrank to; click the icon to re-expand.
-        if root.sftp-collapsed && !root.sftp-external : ToolStrip {
+        if !root.focus-mode && root.sftp-collapsed && !root.sftp-external : ToolStrip {
             x: root.sftp-dock == "right"  ? parent.width - parent.sf-w : 0px;
             y: root.sftp-dock == "bottom" ? parent.height - parent.sf-h : 0px;
             width:  root.sftp-horizontal ? parent.sf-w : parent.width;

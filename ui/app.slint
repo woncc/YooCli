@@ -2802,6 +2802,7 @@ export component AppWindow inherits Window {
                         active: term.id == root.active-tab-id;
                         // Fullscreen also hides the status strip (#495).
                         zen-mode: root.hide-panels;
+                        focus-mode: root.zen-mode;
                         // Popup menus keep themselves inside the window (#553).
                         window-width: root.width;
                         width: term.id == pane.active-id ? parent.width : 0px;
@@ -2939,7 +2940,7 @@ export component AppWindow inherits Window {
                         quick-commands: root.quick-commands;
                         quick-sidebar-enabled: root.quick-commands-as-sidebar;
                         quick-panel-docked: root.quick-panel-open;
-                        cmd-bar-hidden: root.cmd-bar-hidden;
+                        cmd-bar-hidden: root.zen-mode || root.cmd-bar-hidden;
                         quick-external-command: root.quick-external-command;
                         quick-external-send-enter: root.quick-external-send-enter;
                         quick-external-sequence: root.quick-external-sequence;
