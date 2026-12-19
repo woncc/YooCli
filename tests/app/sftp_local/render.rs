@@ -1384,3 +1384,38 @@ fn focus_mode_reclaims_panel_space_and_restores_the_previous_layout() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn ssh_offline_has_no_remote_graph_and_sftp_off_reclaims_space() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(true, 300.0, 0.0, 1100, 800, "bottom");
+        let statuses = crate::resource::TabStatuses::default();
+        let local = crate::resource::LocalSnap::default();
+        let hist = crate::resource::NetHist::default();
+        for state in [1, 2, 0, 1] {
+            statuses.lock().unwrap().insert("t1".into(), crate::resource::TabStatus {
+                state, is_ssh: true, host: "test".into(), ..Default::default()
+            });
+            crate::app::refresh_sidebar(&ui, &statuses, &local, &hist);
+            assert_eq!(ui.get_resource_title().is_empty(), state != 1);
+            assert_eq!(ui.get_net_top_up().is_empty(), state != 1);
+            assert!(!ui.get_net_bot_up().is_empty());
+        }
+        let size = Rc::new(std::cell::Cell::new(0.));
+        let measured = size.clone();
+        ui.on_terminal_resize(move |_, _, rows| measured.set(rows));
+        let measure = |enabled| {
+            ui.set_sftp_enabled(enabled);
+            render_frame(&window, 1100, 800);
+            slint::platform::update_timers_and_animations();
+            size.get()
+        };
+        let hidden = measure(false);
+        let expanded = measure(true);
+        assert!(expanded > 0. && expanded < hidden);
+        assert!(active_sftp_local_pane_rect(&ui).is_some());
+        assert!(measure(false) > expanded);
+        assert!(active_sftp_local_pane_rect(&ui).is_none());
+        assert_eq!(measure(true), expanded);
+    }).join().unwrap();
+}

@@ -220,6 +220,10 @@ pub struct ConfigFile {
     /// terminal's cd (OSC 7) unless the user opts out in Interface settings.
     #[serde(default)]
     pub sftp_no_follow_cd: bool,
+    #[serde(default)]
+    pub sftp_disabled: bool,
+    #[serde(default)]
+    pub discard_ssh_history: bool,
     /// Always prompt for the save location on each download instead of using the
     /// preset download dir. Defaults to false (#87).
     #[serde(default)]

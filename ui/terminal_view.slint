@@ -359,6 +359,7 @@ export component TerminalView inherits Rectangle {
     in property <bool> sftp-show-permissions: true;
     in property <bool> sftp-show-owner: true;
     in property <bool> sftp-show-group: true;
+    in property <bool> sftp-disabled: false;
     in property <bool> sftp-available: true;
     in property <[TunnelInfo]> tunnels: [];
 
@@ -839,11 +840,11 @@ export component TerminalView inherits Rectangle {
         // Side-docked SFTP needs enough room for its compact action row and a
         // usable path field. Clamp legacy/saved widths below that floor instead
         // of letting Slint squeeze controls out of alignment.
-        property <length> sf-w: root.focus-mode ? 0px : root.sftp-collapsed ? (root.sftp-external ? 0px : 36px)
+        property <length> sf-w: root.focus-mode || root.sftp-disabled ? 0px : root.sftp-collapsed ? (root.sftp-external ? 0px : 36px)
             : root.sftp-horizontal ? max(300px, root.sftp-panel-width)
             : root.sftp-panel-width;
-        property <length> sf-h: root.focus-mode ? 0px : root.sftp-collapsed ? 36px : root.sftp-panel-height;
-        property <length> sp: root.focus-mode ? 0px : root.sftp-collapsed ? 0px : 4px;
+        property <length> sf-h: root.focus-mode || root.sftp-disabled ? 0px : root.sftp-collapsed ? 36px : root.sftp-panel-height;
+        property <length> sp: root.focus-mode || root.sftp-disabled ? 0px : root.sftp-collapsed ? 0px : 4px;
         // The collapsed bar (sf-h) already reserves the bottom strip now.
         property <length> bottom-strip-h: 0px;
 
@@ -3135,7 +3136,7 @@ export component TerminalView inherits Rectangle {
 
         // Collapsed → a ToolStrip icon bar at the docked edge (M5), filling the
         // 36px slot the panel shrank to; click the icon to re-expand.
-        if !root.focus-mode && root.sftp-collapsed && !root.sftp-external : ToolStrip {
+        if !root.focus-mode && !root.sftp-disabled && root.sftp-collapsed && !root.sftp-external : ToolStrip {
             x: root.sftp-dock == "right"  ? parent.width - parent.sf-w : 0px;
             y: root.sftp-dock == "bottom" ? parent.height - parent.sf-h : 0px;
             width:  root.sftp-horizontal ? parent.sf-w : parent.width;

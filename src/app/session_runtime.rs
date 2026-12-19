@@ -12,16 +12,15 @@ pub(super) fn latest_interrupt_epoch_in_batch(batch: &[SessionEvent], current: u
         .max(current)
 }
 
-/// When a firehose queue contains stale output ahead of its terminal `Closed`
-/// event, keep the close notification and discard the obsolete output. The
-/// disconnected tab is going to be reset anyway; replaying those bytes only
-/// delays cleanup and can temporarily retain hundreds of megabytes.
+/// Keep only output preceding the first close. Never deliver stale events from
+/// the old connection to a reused tab.
 pub(super) fn take_closed_event(events: &mut Vec<SessionEvent>) -> Option<SessionEvent> {
     let index = events
         .iter()
         .position(|event| matches!(event, SessionEvent::Closed(_)))?;
     let closed = events.swap_remove(index);
-    events.clear();
+    events.truncate(index);
+    events.retain(|e| matches!(e, SessionEvent::Output(_)));
     Some(closed)
 }
 
@@ -133,42 +132,8 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
         routes.insert(tab_id.to_string(), route.clone());
     }
 
-    // Separate SFTP connection for the same session (SSH only). It waits for
-    // the interactive PTY to report Connected so a second SSH handshake cannot
-    // contend with terminal startup on the same host/network path.
-    let (sftp_evt_tx, sftp_ready_tx) = if has_sftp {
-        let (sftp_tx, sftp_rx) = tokio::sync::mpsc::unbounded_channel::<SessionEvent>();
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
-        let sftp_runtime = ctx.runtime.clone();
-        let sftp_task_runtime = sftp_runtime.clone();
-        // Read the handle map through the route at insertion time: if the tab
-        // is dragged to another window while we connect, the route already
-        // points at the destination and the handle must land there.
-        let sftp_route = route.clone();
-        let sftp_tab_id = tab_id.to_string();
-        sftp_runtime.spawn(async move {
-            // The interactive PTY may never report Connected (stalled
-            // handshake); bound the wait so this bootstrap task cannot
-            // outlive the tab forever.
-            if !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(30), ready_rx).await,
-                Ok(Ok(()))
-            ) {
-                return;
-            }
-            tokio::task::yield_now().await;
-            let sftp_handle = spawn_sftp(sftp_task_runtime.handle(), session, jump, sftp_tx);
-            let handles = sftp_route.lock().ok().map(|r| r.sftp_handles.clone());
-            if let Some(handles) = handles {
-                if let Ok(mut handles) = handles.lock() {
-                    handles.insert(sftp_tab_id, sftp_handle);
-                }
-            }
-        });
-        (Some(sftp_rx), Some(ready_tx))
-    } else {
-        (None, None)
-    };
+    // Hand SFTP the resolved credentials only after the PTY is ready.
+    let mut pending_sftp = has_sftp.then_some((session, jump));
 
     // --- Shell event pump (dedicated thread) ---
     {
@@ -177,7 +142,6 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
         let tab_id_pump = tab_id.to_string();
         std::thread::spawn(move || {
             let mut shell_rx = rx;
-            let mut sftp_ready_tx = sftp_ready_tx;
             let mut cwd_debounce: Option<tokio::task::JoinHandle<()>> = None;
             // Reusable scratch so a fast firehose doesn't reallocate every batch.
             let mut drained: Vec<SessionEvent> = Vec::new();
@@ -214,16 +178,22 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                     continue;
                 };
 
-                // A close marker can sit behind a large burst of Output events
-                // in the unbounded channel. Handle it before ingesting anything
-                // from this batch.
                 if let Some(closed) = take_closed_event(&mut drained) {
+                    if let Some(task) = cwd_debounce.take() { task.abort(); }
+                    if has_sftp {
+                        for evt in drained.drain(..) {
+                            if let SessionEvent::Output(chunk) = evt {
+                                let _ = ingest_terminal_output(&rt.bufs, &tab_id_pump, chunk.as_bytes());
+                            }
+                        }
+                    }
                     let rt_evt = rt.clone();
                     let tid = tab_id_pump.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let (Some(win), Some(editor)) =
                             (rt_evt.window.upgrade(), rt_evt.editor.upgrade())
                         {
+                            stop_tab_sftp(&rt_evt, &tid);
                             apply_session_event_to_window(
                                 &win,
                                 &editor,
@@ -247,13 +217,10 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                 let mut ui_batch: Vec<SessionEvent> = Vec::with_capacity(drained.len());
                 for evt in drained.drain(..) {
                     match evt {
-                        SessionEvent::Connected => {
-                            if let Some(ready) = sftp_ready_tx.take() {
-                                let _ = ready.send(());
-                            }
-                            ui_batch.push(SessionEvent::Connected);
-                        }
                         SessionEvent::CwdChanged(cwd) => {
+                            if !rt.follow_cd.load(std::sync::atomic::Ordering::Relaxed) {
+                                continue;
+                            }
                             // Shared map (not a thread-local) so manual SFTP
                             // navigation can clear the entry — then the very next
                             // OSC 7, same directory or not, snaps the panel back to
@@ -266,21 +233,24 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                                 }
                                 Err(_) => false,
                             };
-                            // Swallow when follow-cd is off: forwarding it would set
-                            // sftp_loading without any ListDir to clear it (the #59
-                            // stuck-"loading" trap).
-                            if !changed || !rt.follow_cd.load(std::sync::atomic::Ordering::Relaxed)
-                            {
+                            if !changed {
                                 continue;
                             }
                             if let Some(prev) = cwd_debounce.take() {
                                 prev.abort();
                             }
+                            let follow = rt.follow_cd.clone();
+                            let current_cwd = rt.sftp_last_cwd.clone();
                             let cwd_spawn = cwd.clone();
                             let sftp_h = rt.sftp_handles.clone();
                             let tid = tab_id_pump.clone();
                             cwd_debounce = Some(rt_pump.spawn(async move {
                                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                                if !follow.load(std::sync::atomic::Ordering::Relaxed)
+                                    || current_cwd.lock().unwrap().get(&tid) != Some(&cwd_spawn)
+                                {
+                                    return;
+                                }
                                 if let Ok(handles) = sftp_h.lock() {
                                     if let Some(h) = handles.get(&tid) {
                                         h.list_dir(cwd_spawn);
@@ -385,12 +355,20 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                     continue;
                 }
 
+                let bootstrap = if ui_only.iter().any(|e| matches!(e, SessionEvent::Connected)) {
+                    pending_sftp.take().map(|args| (args, route_pump.clone(), rt_pump.clone()))
+                } else { None };
                 let rt_evt = rt.clone();
                 let tid = tab_id_pump.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let (Some(win), Some(editor)) =
                         (rt_evt.window.upgrade(), rt_evt.editor.upgrade())
                     {
+                        if let Some(((session, jump), route, runtime)) = bootstrap {
+                            if win.get_sftp_enabled() && term_buf(&rt_evt.bufs, &tid).is_some() {
+                                start_tab_sftp(&runtime, route, &tid, session, jump);
+                            }
+                        }
                         for evt in ui_only {
                             apply_session_event_to_window(
                                 &win,
@@ -411,56 +389,88 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
         });
     }
 
-    // --- SFTP event pump (separate thread, SSH only) ---
-    if let Some(sftp_evt_tx) = sftp_evt_tx {
-        let route_sftp = route.clone();
-        let tab_id_sftp = tab_id.to_string();
-        std::thread::spawn(move || {
-            let mut sftp_rx = sftp_evt_tx;
-            let mut drained: Vec<SessionEvent> = Vec::new();
-            loop {
-                match sftp_rx.blocking_recv() {
-                    None => break,
-                    Some(first) => drained.push(first),
-                }
-                const SFTP_DRAIN_CAP: usize = 256;
-                while drained.len() < SFTP_DRAIN_CAP {
-                    match sftp_rx.try_recv() {
-                        Ok(evt) => drained.push(evt),
-                        Err(_) => break,
-                    }
-                }
-                let ui_batch: Vec<SessionEvent> = drained.drain(..).collect();
-                if ui_batch.is_empty() {
-                    continue;
-                }
-                let Ok(rt_s) = route_sftp.lock().map(|g| g.clone()) else {
-                    continue;
-                };
-                let tid = tab_id_sftp.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let (Some(win), Some(editor)) =
-                        (rt_s.window.upgrade(), rt_s.editor.upgrade())
-                    {
-                        for sftp_evt in ui_batch {
-                            apply_session_event_to_window(
-                                &win,
-                                &editor,
-                                rt_s.window_id,
-                                &tid,
-                                sftp_evt,
-                                &rt_s.bufs,
-                                &rt_s.gates,
-                                &rt_s.statuses,
-                                &rt_s.local_snap,
-                                &rt_s.net_hist,
-                            );
-                        }
-                    }
-                });
-            }
-        });
+}
+
+pub(super) fn stop_tab_sftp(route: &TabRoute, id: &str) {
+    if let Some(h) = route.sftp_handles.lock().unwrap().remove(id) {
+        h.close();
+        h.join.abort();
     }
+    route.sftp_last_cwd.lock().unwrap().remove(id);
+}
+
+pub(super) fn start_tab_sftp(
+    runtime: &tokio::runtime::Runtime,
+    route_sftp: Arc<Mutex<TabRoute>>,
+    id: &str,
+    session: Session,
+    jump: Vec<Session>,
+) {
+    let (tx, mut sftp_rx) = tokio::sync::mpsc::unbounded_channel();
+    let commands = {
+        let route = route_sftp.lock().unwrap();
+        let mut handles = route.sftp_handles.lock().unwrap();
+        if handles.contains_key(id) { return; }
+        let handle = spawn_sftp(runtime.handle(), session, jump, tx);
+        let commands = handle.commands.clone();
+        handles.insert(id.to_string(), handle);
+        commands
+    };
+    let tab_id_sftp = id.to_string();
+    std::thread::spawn(move || {
+        let mut drained: Vec<SessionEvent> = Vec::new();
+        loop {
+            match sftp_rx.blocking_recv() {
+                None => break,
+                Some(first) => drained.push(first),
+            }
+            const SFTP_DRAIN_CAP: usize = 256;
+            while drained.len() < SFTP_DRAIN_CAP {
+                match sftp_rx.try_recv() {
+                    Ok(evt) => drained.push(evt),
+                    Err(_) => break,
+                }
+            }
+            let ui_batch: Vec<SessionEvent> = drained.drain(..).collect();
+            if ui_batch.is_empty() {
+                continue;
+            }
+            let Ok(rt_s) = route_sftp.lock().map(|g| g.clone()) else {
+                continue;
+            };
+            let tid = tab_id_sftp.clone();
+            let source = commands.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let (Some(win), Some(editor)) =
+                    (rt_s.window.upgrade(), rt_s.editor.upgrade())
+                {
+                    // Ignore queued responses from an earlier file connection.
+                    if !rt_s.sftp_handles.lock().unwrap().get(&tid)
+                        .is_some_and(|h| h.commands.same_channel(&source)) { return; }
+                    for sftp_evt in ui_batch {
+                        // The file transport uses the same SSH dialer as the PTY.
+                        // Its handshake must not overwrite the shell status.
+                        let sftp_evt = match sftp_evt {
+                            SessionEvent::Status(msg) => SessionEvent::SftpStatus(msg),
+                            other => other,
+                        };
+                        apply_session_event_to_window(
+                            &win,
+                            &editor,
+                            rt_s.window_id,
+                            &tid,
+                            sftp_evt,
+                            &rt_s.bufs,
+                            &rt_s.gates,
+                            &rt_s.statuses,
+                            &rt_s.local_snap,
+                            &rt_s.net_hist,
+                        );
+                    }
+                }
+            });
+        }
+    });
 }
 
 #[cfg(test)]

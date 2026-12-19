@@ -41,6 +41,8 @@ pub(crate) struct TabStatus {
     /// True for built-in local shell tabs (system:*). Those should show the
     /// local machine's resource panel, not the (empty) remote stats fields.
     pub(crate) is_local: bool,
+    pub(crate) is_ssh: bool,
+    pub(crate) disconnecting: bool,
     /// True for an RDP tab. A remote desktop carries no CPU, memory or disk
     /// figures — there is nothing on the far side to ask — so the panel shows
     /// the session's own telemetry (`resolution`, `fps`, `net`) instead of

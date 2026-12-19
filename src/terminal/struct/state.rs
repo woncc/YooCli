@@ -45,6 +45,8 @@ pub(crate) struct TermBuffer {
     pub(crate) modify_other_keys: u8,
     /// Key sequences the session's announced `TERM` advertises in terminfo.
     pub(crate) key_caps: Arc<crate::terminal::key_caps::KeyCaps>,
+    /// Rows from earlier connections, outside this parser's resize replay.
+    pub(crate) archived_rows: usize,
     pub(crate) history: VecDeque<HistLine>,
     pub(crate) prev: Vec<Line>,
     pub(crate) view_offset: usize,

@@ -36,6 +36,7 @@ fn make_buf(
         focus_reporting: false,
         modify_other_keys: 0,
         key_caps: crate::terminal::xterm_key_caps(),
+        archived_rows: 0,
         history: history.iter().map(|s| hist_line(s).into()).collect(),
         prev: Vec::new(),
         view_offset,
@@ -932,4 +933,31 @@ fn repeated_alt_screen_refreshes_preserve_ordered_scrollback() {
         let _ = buf.ingest(b"\x1b[H\x1b[2J\x1b[?1049l");
         assert_eq!(history(&buf), expected);
     }
+}
+
+#[test]
+fn ssh_history_is_separate_from_the_new_parser_and_survives_resize() {
+    let mut buf = make_buf(5, 64, &[], &[], 0);
+    for n in 0..24 {
+        let _ = buf.ingest(format!("before-{n:02}\r\n").as_bytes());
+    }
+    let _ = buf.ingest(b"\x1b[?1049h\x1b[?1000halternate");
+    buf.finish_ssh_screen(true);
+    assert!(!buf.parser.screen().alternate_screen() && !buf.mouse_tracked);
+    buf.ingest_local(b"disconnected\r\n");
+    buf.begin_reconnect(true, true);
+    assert!(buf.parser.screen().contents().is_empty() && buf.raw.is_empty());
+    let _ = buf.ingest(b"new-session");
+    buf.reflow(7, 58);
+    let old = buf.history.iter().map(|l| l.plain().to_string()).collect::<Vec<_>>();
+    for n in 0..24 {
+        assert_eq!(old[n].trim_end(), format!("before-{n:02}"));
+    }
+    assert!(old.iter().any(|l| l.contains("disconnected")));
+    assert!(!old.iter().any(|l| l.contains("alternate")));
+    assert!(buf.parser.screen().contents().contains("new-session"));
+    buf.finish_ssh_screen(false);
+    buf.begin_reconnect(false, true);
+    buf.reflow(5, 64);
+    assert!(buf.history.is_empty() && buf.parser.screen().contents().is_empty());
 }

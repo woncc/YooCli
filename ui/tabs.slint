@@ -305,6 +305,9 @@ export component TabBar inherits Rectangle {
     // Split this pane, peeling `tab-id` into a new pane on `dir` (#v0.5).
     callback tab-split(string /* tab-id */, string /* dir */);
     // Open another connection to the same session as `tab-id` (#v0.5).
+    callback ssh-tab-state(string) -> int;
+    callback ssh-tab-action(string, int);
+    property <int> menu-ssh-state;
     callback tab-duplicate(string /* tab-id */);
     // Rename an open session's tab (display name only).
     callback tab-rename-request(string /* tab-id */);
@@ -549,6 +552,7 @@ export component TabBar inherits Rectangle {
                         duplicated => { root.tab-duplicate(tab.id); }
                         context-requested(ax, ay) => {
                             root.menu-target = tab.id;
+                            root.menu-ssh-state = root.ssh-tab-state(tab.id);
                             root.menu-target-kind = tab.kind;
                             root.menu-target-local = tab.local;
                             root.menu-target-logging = tab.kind == "terminal" && root.tab-log-active(tab.id);
@@ -701,6 +705,10 @@ export component TabBar inherits Rectangle {
             tab-menu-list := VerticalLayout {
                 padding: 4px;
                 spacing: 1px;
+                if root.menu-ssh-state == 1 || root.menu-ssh-state == 2 : TabMenuItem {
+                    label: root.menu-ssh-state == 1 ? @tr("Disconnect") : @tr("Reconnect");
+                    clicked => { root.ssh-tab-action(root.menu-target, root.menu-ssh-state); }
+                }
                 TabMenuItem {
                     label: @tr("Duplicate connection");
                     enabled: root.menu-target-kind == "terminal";

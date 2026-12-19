@@ -133,15 +133,76 @@ pub(super) fn wire_interface_toggles(
         window,
         ..
     } = ctx;
-    window.set_sftp_follow_cd(store.borrow().sftp_follow_cd());
+    window.set_keep_ssh_history(store.borrow().keep_ssh_history());
     {
         let store = store.clone();
-        let flag = sftp_follow_cd.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_keep_ssh_history(move |keep| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            s.set_keep_ssh_history(keep);
+            let _ = s.save();
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_keep_ssh_history(keep);
+            }
+        });
+    }
+    window.set_sftp_enabled(store.borrow().sftp_enabled());
+    window.set_sftp_follow_cd(store.borrow().sftp_follow_cd());
+    sftp_follow_cd.store(window.get_sftp_enabled() && window.get_sftp_follow_cd(), std::sync::atomic::Ordering::Relaxed);
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_sftp_enabled(move |enabled| {
+            let Some(core) = core.upgrade() else { return };
+            {
+                let mut s = store.borrow_mut();
+                if s.sftp_enabled() == enabled { return; }
+                s.set_sftp_enabled(enabled);
+                let _ = s.save();
+            }
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_sftp_enabled(enabled);
+                state.follow_cd.store(enabled && store.borrow().sftp_follow_cd(), std::sync::atomic::Ordering::Relaxed);
+                state.main_win.invoke_dock_layout_changed();
+            }
+            let routes = core.tab_routes.lock().unwrap().clone();
+            for (id, route) in routes {
+                let rt = route.lock().unwrap().clone();
+                if !enabled {
+                    stop_tab_sftp(&rt, &id);
+                    if let Some(win) = rt.window.upgrade() {
+                        set_terminal_row(&win, &id, |t| {
+                            if t.sftp_available { clear_remote_files(t); }
+                        });
+                    }
+                    continue;
+                }
+                let session = rt.statuses.lock().unwrap().get(&id)
+                    .filter(|st| st.state == 1)
+                    .and_then(|st| store.borrow().get(&st.session_id).cloned())
+                    .filter(should_start_sftp);
+                if let Some(session) = session {
+                    if let Ok(jump) = resolve_jump(&store, &session) {
+                        start_tab_sftp(&core.runtime, route, &id, session, jump);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
         window.on_set_sftp_follow_cd(move |follow| {
-            flag.store(follow, std::sync::atomic::Ordering::Relaxed);
+            let Some(core) = core.upgrade() else { return };
             let mut s = store.borrow_mut();
             s.set_sftp_follow_cd(follow);
             let _ = s.save();
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_sftp_follow_cd(follow);
+                state.follow_cd.store(follow && s.sftp_enabled(), std::sync::atomic::Ordering::Relaxed);
+                state.sftp_last_cwd.lock().unwrap().clear();
+            }
         });
     }
 

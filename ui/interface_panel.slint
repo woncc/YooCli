@@ -486,6 +486,7 @@ component SettingRow inherits Rectangle {
 // binding-break-on-self-assign gotcha).
 component Switch inherits Rectangle {
     in property <bool> on;
+    in property <bool> enabled: true;
     callback toggled(bool);
     width: 38px;
     height: 22px;
@@ -503,6 +504,7 @@ component Switch inherits Rectangle {
     }
     TouchArea {
         mouse-cursor: pointer;
+        enabled: root.enabled;
         clicked => { root.toggled(!root.on); }
     }
 }
@@ -892,6 +894,10 @@ export component InterfacePanel inherits Rectangle {
     in property <[OutputRuleItem]> output-highlight-rules;
     in-out property <string> output-highlight-rule-status;
     in property <float> ui-scale;
+    in property <bool> keep-ssh-history: true;
+    callback set-keep-ssh-history(bool);
+    in-out property <bool> sftp-enabled: true;
+    callback set-sftp-enabled(bool);
     in-out property <bool> sftp-follow-cd;
     in-out property <bool> editor-embedded;
     // Settings › SFTP › External editor (#553); empty = OS default app.
@@ -2518,6 +2524,16 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
 
+                SectionHeader { text: root.lang-en ? "SSH HISTORY" : "SSH 历史"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Keep history on disconnect" : "断线后保留终端历史";
+                    desc: root.lang-en ? "Keep up to 100,000 lines in memory per tab. Reconnect on a fresh screen. When off, disconnect clears the tab."
+                        : "每个标签仅在内存保留最多 10 万行，重连另起一屏。关闭后，断线时清空该标签的输出。";
+                    Switch {
+                        on: root.keep-ssh-history;
+                        toggled(v) => { root.set-keep-ssh-history(v); }
+                    }
+                }
                 SectionHeader { text: root.lang-en ? "SSH KEEPALIVE" : "SSH 保活"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Send keepalives" : "发送保活包";
@@ -2733,12 +2749,23 @@ export component InterfacePanel inherits Rectangle {
                 alignment: start;
                 SectionHeader { text: "SFTP"; height: 24px; }
                 SettingRow {
+                    label: root.lang-en ? "Enable SFTP" : "启用 SFTP";
+                    desc: root.lang-en ? "Turning this off closes file connections across all tabs. SSH stays connected."
+                        : "关闭后断开所有标签的文件连接，保留 SSH 终端。";
+                    Switch {
+                        on: root.sftp-enabled;
+                        toggled(v) => { root.set-sftp-enabled(v); }
+                    }
+                }
+                SettingRow {
+                    opacity: root.sftp-enabled ? 1 : 0.45;
                     label: root.lang-en ? "SFTP follows terminal cd" : "SFTP 跟随 cd 更新";
                     desc: root.lang-en
                         ? "A cd in the terminal switches the SFTP panel to the same directory."
                         : "终端里执行 cd 时,SFTP 面板自动切到相同目录。";
                     Switch {
-                        on: root.sftp-follow-cd;
+                        enabled: root.sftp-enabled;
+                        on: root.sftp-enabled && root.sftp-follow-cd;
                         toggled(v) => { root.sftp-follow-cd = v; root.set-sftp-follow-cd(v); }
                     }
                 }

@@ -1519,6 +1519,22 @@ impl ConfigStore {
         self.cache.wallpaper = id.into();
     }
 
+    pub fn keep_ssh_history(&self) -> bool {
+        !self.cache.discard_ssh_history
+    }
+
+    pub fn set_keep_ssh_history(&mut self, keep: bool) {
+        self.cache.discard_ssh_history = !keep;
+    }
+
+    pub fn sftp_enabled(&self) -> bool {
+        !self.cache.sftp_disabled
+    }
+
+    pub fn set_sftp_enabled(&mut self, enabled: bool) {
+        self.cache.sftp_disabled = !enabled;
+    }
+
     /// Whether the SFTP panel follows the terminal's cd (default true).
     pub fn sftp_follow_cd(&self) -> bool {
         !self.cache.sftp_no_follow_cd

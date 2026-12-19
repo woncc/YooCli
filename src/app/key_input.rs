@@ -63,6 +63,33 @@ pub(super) fn wire_key_input(
     store: Rc<RefCell<ConfigStore>>,
     ctx: ConnectCtx,
 ) {
+    {
+        let statuses = ctx.tab_statuses.clone();
+        window.on_ssh_tab_state(move |id| {
+            statuses.lock().unwrap().get(id.as_str())
+                .filter(|st| st.is_ssh && !st.disconnecting)
+                .map_or(0, |st| i32::from(st.state))
+        });
+        let statuses = ctx.tab_statuses.clone();
+        let handles = handles.clone();
+        let weak = window.as_weak();
+        window.on_ssh_tab_action(move |id, expected| {
+            let Some(win) = weak.upgrade() else { return };
+            if win.invoke_ssh_tab_state(id.clone()) != expected { return; }
+            match expected {
+                1 => {
+                    if let Some(handle) = handles.borrow().get(id.as_str()) {
+                        if let Some(st) = statuses.lock().unwrap().get_mut(id.as_str()) {
+                            st.disconnecting = true;
+                        }
+                        handle.close();
+                    }
+                }
+                2 => win.invoke_send_key(id, "\n".into(), false, false, false),
+                _ => {}
+            }
+        });
+    }
     // For pasting images / copied files (#605); taken before `ctx` moves.
     let paste_sftp_handles = ctx.sftp_handles.clone();
     let paste_tab_statuses = ctx.tab_statuses.clone();
@@ -578,48 +605,12 @@ pub(super) fn wire_key_input(
                     {
                         h.close();
                     }
-                    // Fresh screen: new parser, cleared history/selection.
-                    {
-                        if let Some(h) = term_buf(&ctx.bufs, tab_id.as_str()) {
-                            let mut b = h.lock().unwrap();
-
-                            let is_alt = b.parser.screen().alternate_screen();
-
-                            if is_alt {
-                                b.ingest_local(b"\x1b[?1049l");
-                            }
-
-                            let (rows, cols) = b.parser.screen().dims();
-                            let cursor_row = b.parser.screen().cursor_position().0;
-
-                            let curr: Vec<crate::terminal::Line> = {
-                                let s = b.parser.screen();
-                                (0..rows).map(|r| crate::terminal::build_row(s, r, cols)).collect()
-                            };
-
-                            let k = cursor_row as usize;
-                            for line in curr.iter().take(k) {
-                                b.history.push_back(crate::terminal::HistLine::from(line));
-                            }
-                            while b.history.len() > crate::terminal::MAX_HISTORY {
-                                b.history.pop_front();
-                            }
-                            b.view_offset = 0;
-
-                            b.prev = Vec::new();
-                            b.displayed_text = Vec::new();
-                            b.csi_state = CsiState::Normal;
-                            b.csi_pending = Vec::new();
-                            b.charset = crate::terminal::CharsetTracker::default();
-                            b.mouse_tracked = false;
-                            b.focus_reporting = false;
-                            b.modify_other_keys = 0;
-
-                            b.parser = crate::terminal::vt_parser(rows, cols, 5000);
-
-                            if let Some(log) = b.session_log.as_mut() {
-                                log.note("reconnecting");
-                            }
+                    if let Some(h) = term_buf(&ctx.bufs, tab_id.as_str()) {
+                        let mut b = h.lock().unwrap();
+                        let ssh = session.kind == SessionKind::Ssh;
+                        b.begin_reconnect(!ssh || store.borrow().keep_ssh_history(), ssh);
+                        if let Some(log) = b.session_log.as_mut() {
+                            log.note("reconnecting");
                         }
                     }
                     if let Some(st) =
@@ -630,7 +621,15 @@ pub(super) fn wire_key_input(
                     // Fresh session: the first OSC 7 after reconnect follows.
                     ctx.sftp_last_cwd.lock().unwrap().remove(tab_id.as_str());
                     if let Some(w) = ctx.weak.upgrade() {
+                        if w.get_active_tab_id() == tab_id {
+                            w.invoke_refresh_sidebar();
+                        }
+                        rebuild_tab_display(&w, &ctx.bufs, tab_id.as_str());
                         set_terminal_row(&w, tab_id.as_str(), |t| {
+                            if t.sftp_available && w.get_sftp_enabled() {
+                                t.sftp_loading = true;
+                                t.sftp_status = crate::i18n::t("SFTP 连接中...", "SFTP connecting...").into();
+                            }
                             t.status =
                                 crate::i18n::t("重连中...", "Reconnecting...").into();
                         });

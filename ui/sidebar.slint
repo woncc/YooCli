@@ -465,7 +465,7 @@ component NetBlock inherits VerticalLayout {
     if root.net-top-label != "" : Text {
         text: root.net-top-label; color: Theme.text-muted; font-size: Theme.fs-xs;
     }
-    NetGraph {
+    if root.net-top-up != "" : NetGraph {
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
@@ -645,8 +645,8 @@ export component Sidebar inherits Rectangle {
                 collapse() => { root.toggle-collapse(); }
                 copy-host(h) => { root.copy-host(h); }
             }
-            Rectangle { height: 1px; background: Theme.border-subtle; }
-            StatsBlock {
+            if root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
+            if root.resource-title != "" : StatsBlock {
                 resource-title: root.resource-title;
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
@@ -666,8 +666,8 @@ export component Sidebar inherits Rectangle {
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
-            if !root.remote-session : Rectangle { height: 1px; background: Theme.border-subtle; }
-            if !root.remote-session : DiskBlock { vertical-stretch: 1; disks: root.disks; }
+            if !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
+            if !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; }
             // A desktop has no disk list, so the slack sits here — empty —
             // instead of being spread through the graphs above.
             if root.remote-session : Rectangle { vertical-stretch: 1; background: transparent; }
@@ -709,7 +709,7 @@ export component Sidebar inherits Rectangle {
                     dock-drag-end() => { root.dock-drag-end(); }
                     collapse() => { root.toggle-collapse(); }
                 }
-                StatsBlock {
+                if root.resource-title != "" : StatsBlock {
                     resource-title: root.resource-title;
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
@@ -731,8 +731,8 @@ export component Sidebar inherits Rectangle {
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
-            if !root.remote-session : Rectangle { width: 1px; background: Theme.border-subtle; }
-            if !root.remote-session : DiskBlock { horizontal-stretch: 1; disks: root.disks; }
+            if !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }
+            if !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; }
             if root.remote-session : Rectangle { horizontal-stretch: 1; background: transparent; }
         }
     }

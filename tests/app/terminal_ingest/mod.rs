@@ -67,7 +67,7 @@ fn routine_shell_metadata_does_not_disable_tail_pacing() {
 }
 
 #[test]
-fn closed_event_discards_stale_output_backlog() {
+fn closed_event_keeps_only_output_before_disconnect() {
     let mut events = vec![
         SessionEvent::Output("old-1".into()),
         SessionEvent::Output("old-2".into()),
@@ -78,5 +78,5 @@ fn closed_event_discards_stale_output_backlog() {
     let closed = take_closed_event(&mut events);
 
     assert!(matches!(closed, Some(SessionEvent::Closed(reason)) if reason == "connection closed"));
-    assert!(events.is_empty());
+    assert!(matches!(events.as_slice(), [SessionEvent::Output(a), SessionEvent::Output(b)] if a == "old-1" && b == "old-2"));
 }

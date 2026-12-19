@@ -187,6 +187,44 @@ impl TermBuffer {
         text
     }
 
+    pub(crate) fn finish_ssh_screen(&mut self, keep: bool) {
+        if !keep {
+            self.release_scrollback();
+        } else {
+            if self.parser.screen().alternate_screen() {
+                self.ingest_local(b"\x1b[?1049l");
+            }
+            self.ingest_local(b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[0m");
+        }
+    }
+
+    pub(crate) fn begin_reconnect(&mut self, keep: bool, ssh: bool) {
+        let mut old = if keep {
+            if self.parser.screen().alternate_screen() {
+                self.ingest_local(b"\x1b[?1049l");
+            }
+            let (lines, used) = self.live_rows();
+            self.history.extend(lines.iter().take(used).map(HistLine::from));
+            std::mem::take(&mut self.history)
+        } else {
+            Default::default()
+        };
+        self.release_scrollback();
+        self.scroll_accum = 0.;
+        self.modify_other_keys = 0;
+        self.osc52_clipboard = None;
+        if ssh && keep {
+            let marker = crate::i18n::t("── 重新连接 ──", "── Reconnect ──");
+            self.ingest_local(marker.as_bytes());
+            let (lines, used) = self.live_rows();
+            old.extend(lines.iter().take(used).map(HistLine::from));
+            self.release_scrollback();
+        }
+        old.drain(..old.len().saturating_sub(MAX_HISTORY));
+        self.archived_rows = old.len();
+        self.history = old;
+    }
+
     pub(crate) fn release_scrollback(&mut self) {
         let (rows, cols) = self.parser.screen().dims();
         self.parser = crate::terminal::vt_parser(rows, cols, 5000);
@@ -213,6 +251,7 @@ impl TermBuffer {
     fn reset_light_state(&mut self) {
         self.find_query.clear();
         self.find_cursor = None;
+        self.archived_rows = 0;
         self.history = std::collections::VecDeque::new();
         self.prev = Vec::new();
         self.view_offset = 0;
@@ -915,6 +954,7 @@ impl TermBuffer {
                 self.sel_ranges.clear();
                 self.find_cursor = None;
             }
+            self.archived_rows = 0;
             self.history.clear();
             self.prev.clear();
             self.view_offset = 0;
@@ -984,7 +1024,7 @@ impl TermBuffer {
     pub(crate) fn reflow(&mut self, new_rows: u16, new_cols: u16) {
         let stream: Vec<u8> = self.raw.iter().copied().collect();
         self.parser = crate::terminal::vt_parser(new_rows, new_cols, 5000);
-        self.history.clear();
+        self.history.truncate(self.archived_rows);
         self.prev.clear();
         self.view_offset = 0;
         // Scrollback line count changes, so absolute selection coords no longer map.
@@ -1064,6 +1104,7 @@ impl TermBuffer {
                 evicted += 1;
             }
             if evicted > 0 {
+                self.archived_rows = self.archived_rows.saturating_sub(evicted);
                 self.shift_marks_after_eviction(evicted);
             }
             // `view_offset` is measured backwards from the live bottom.  If

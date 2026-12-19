@@ -1583,6 +1583,7 @@ pub(super) fn wire_session_callbacks(
                     session_id: id.clone(),
                     state: 0,
                     is_local: session.kind == SessionKind::Local,
+                    is_ssh: session.kind == SessionKind::Ssh,
                     ..Default::default()
                 },
             );
@@ -1672,7 +1673,7 @@ pub(super) fn wire_session_callbacks(
                     )
                     .into()
                 },
-                sftp_loading: has_sftp,
+                sftp_loading: has_sftp && store.borrow().sftp_enabled(),
                 sftp_tree_nodes: ModelRc::from(std::rc::Rc::new(
                     VecModel::<SftpTreeNode>::default(),
                 )),
@@ -1743,7 +1744,7 @@ pub(super) fn wire_session_callbacks(
             });
             // A restored split view lists its remembered folder right away —
             // the pane would otherwise stay blank until it is toggled (#532).
-            if has_sftp && split_default {
+            if has_sftp && split_default && store.borrow().sftp_enabled() {
                 if let Some(w) = weak.upgrade() {
                     let start = if local_dir.is_empty() {
                         home_dir()
@@ -1788,6 +1789,7 @@ pub(super) fn wire_session_callbacks(
                     focus_reporting: false,
                     modify_other_keys: 0,
                     key_caps: crate::terminal::terminal_key_caps(session.effective_term_type()),
+                    archived_rows: 0,
                     history: VecDeque::new(),
                     prev: Vec::new(),
                     view_offset: 0,

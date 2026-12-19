@@ -1,5 +1,17 @@
 use super::*;
 
+pub(super) fn clear_remote_files(t: &mut TerminalState) {
+    t.sftp_loading = false;
+    t.sftp_path = "".into();
+    t.sftp_entries = Default::default();
+    t.sftp_all_entries = Default::default();
+    t.sftp_tree_nodes = Default::default();
+    t.sftp_selected_count = 0;
+    t.picker_open = false;
+    t.picker_entries = Default::default();
+    t.sftp_status = "".into();
+}
+
 pub(super) fn apply_session_event_to_window(
     win: &AppWindow,
     editor: &EditorWindow,
@@ -91,20 +103,19 @@ pub(super) fn apply_session_event_to_window(
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 1;
             }
-            if win.get_active_tab_id().as_str() == tab_id
-                && (sidebar_updates_visible(win) || win.get_system_info_window_open())
-            {
+            // State transitions must reach an unfocused window too. Only
+            // periodic sampling updates depend on window visibility.
+            if win.get_active_tab_id().as_str() == tab_id {
                 refresh_sidebar(win, statuses, local, local_net_hist);
             }
         }
         SessionEvent::Closed(reason) => {
-            // A disconnected tab remains open for Enter-to-reconnect, but it
-            // must not retain the old firehose scrollback while idle. Keep the
-            // tab, its status, and the currently visible screen; only release
-            // the raw replay stream and deep history, then append the
-            // reconnect hint below onto what was already on screen (#451).
+            let ssh = statuses.lock().unwrap().get(tab_id).is_some_and(|st| st.is_ssh);
             if let Some(h) = crate::app::term_buf(bufs, tab_id) {
                 let mut b = h.lock().unwrap();
+                if ssh {
+                    b.finish_ssh_screen(win.get_keep_ssh_history());
+                }
                 if let Some(log) = b.session_log.as_mut() {
                     log.note(&format!("disconnected: {reason}"));
                 }
@@ -131,14 +142,28 @@ pub(super) fn apply_session_event_to_window(
             );
             update_tab(&|t| t.connected = false);
             update_terminal(&|t| {
+                if ssh {
+                    clear_remote_files(t);
+                    t.tunnels = Default::default();
+                    t.sftp_status = crate::i18n::t("SFTP 已断开", "SFTP disconnected").into();
+                }
                 t.status = format!("{} — {reason}", crate::i18n::t("已断开", "Disconnected")).into()
             });
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 2;
+                if !st.is_local && !st.is_rdp {
+                    *st = TabStatus {
+                        state: 2,
+                        is_ssh: st.is_ssh,
+                        host: std::mem::take(&mut st.host),
+                        session_id: std::mem::take(&mut st.session_id),
+                        user: std::mem::take(&mut st.user),
+                        selected_iface: std::mem::take(&mut st.selected_iface),
+                        ..Default::default()
+                    };
+                }
             }
-            if win.get_active_tab_id().as_str() == tab_id
-                && (sidebar_updates_visible(win) || win.get_system_info_window_open())
-            {
+            if win.get_active_tab_id().as_str() == tab_id {
                 refresh_sidebar(win, statuses, local, local_net_hist);
             }
         }
@@ -155,6 +180,7 @@ pub(super) fn apply_session_event_to_window(
             sys,
         } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if st.state == 2 { return; }
                 st.cpu = cpu_percent;
                 st.mem_used_kib = mem_used_kib;
                 st.mem_total_kib = mem_total_kib;
@@ -184,6 +210,7 @@ pub(super) fn apply_session_event_to_window(
             procs,
         } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if st.state == 2 { return; }
                 if !current_user.is_empty() {
                     st.user = current_user;
                 }
@@ -195,6 +222,7 @@ pub(super) fn apply_session_event_to_window(
         }
         SessionEvent::GpuStats { gpus } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if st.state == 2 { return; }
                 st.gpus = gpus;
             }
             if win.get_active_tab_id().as_str() == tab_id
@@ -229,6 +257,9 @@ pub(super) fn apply_session_event_to_window(
 
         // --- SFTP events ---------------------------------------------------
         SessionEvent::CwdChanged(path) => {
+            if !win.get_sftp_enabled() || !win.get_sftp_follow_cd() {
+                return;
+            }
             // Just update the displayed path; the pump thread already sent
             // SftpCommand::ListDir so a SftpEntries event is inbound.
             update_terminal(&|t| {

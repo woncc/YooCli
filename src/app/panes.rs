@@ -308,7 +308,7 @@ fn active_sftp_state(window: &AppWindow) -> Option<(bool, bool)> {
 /// Returns the shared edge and whether the SFTP panel is folded. `None` means
 /// the ordinary nested layout applies.
 pub(super) fn sftp_merge_state(window: &AppWindow) -> Option<(&'static str, bool)> {
-    if window.get_zen_mode() || window.get_term_fullscreen() {
+    if !window.get_sftp_enabled() || window.get_zen_mode() || window.get_term_fullscreen() {
         return None;
     }
     sftp_merge_decision(

@@ -413,35 +413,26 @@ pub(super) fn refresh_sidebar(
                 &st.gpus,
             );
         }
-        // Disconnected / timed-out session.
-        Some(st) if st.state == 2 => {
-            win.set_conn_state(2);
-            win.set_connection_state(format!("{} {}", st.host, t("已断开", "disconnected")).into());
-            win.set_conn_host(conn_ip(&st.host).into());
-            win.set_resource_title(t("服务器资源", "Server resources").into());
-            clear_stats(win);
-            set_top_local(win);
-            set_system_models(
-                win,
-                0.0,
-                0.0,
-                0.0,
-                "".into(),
-                "".into(),
-                Vec::new(),
-                Vec::new(),
-                SystemDetails::default(),
-                &[],
-            );
-        }
-        // Still connecting.
+        // Until SSH is live, only the explicitly labelled local graph applies.
         Some(st) => {
-            win.set_conn_state(0);
-            win.set_connection_state(format!("{} {}", t("连接中", "Connecting"), st.host).into());
+            if st.state == 2 {
+                win.set_conn_state(2);
+                win.set_connection_state(format!("{} {}", st.host, t("已断开", "disconnected")).into());
+            } else {
+                win.set_conn_state(0);
+                win.set_connection_state(format!("{} {}", t("连接中", "Connecting"), st.host).into());
+            }
             win.set_conn_host(conn_ip(&st.host).into());
-            win.set_resource_title(t("服务器资源", "Server resources").into());
+            win.set_resource_title("".into());
             clear_stats(win);
-            set_top_local(win);
+            win.set_net_top_up("".into());
+            win.set_net_top_down("".into());
+            win.set_net_top_path("".into());
+            win.set_net_top_history(Default::default());
+            win.set_net_show_selector(false);
+            win.set_net_selected("".into());
+            win.set_net_ifaces(Default::default());
+            win.set_disks(Default::default());
             set_system_models(
                 win,
                 0.0,
