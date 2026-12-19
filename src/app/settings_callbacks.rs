@@ -1061,6 +1061,7 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
         let weak = window.as_weak();
         let store = store.clone();
         let bufs = bufs.clone();
+        let registry = registry.clone();
         window.on_set_term_font(move |family: SharedString| {
             {
                 let mut s = store.borrow_mut();
@@ -1070,8 +1071,12 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
             if let Some(w) = weak.upgrade() {
                 // The new font covers a different glyph set (#461).
                 refresh_glyph_fallback(family.as_str(), &w, &bufs);
-                w.set_term_font_family(family);
             }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_term_font_family(family.clone());
+                }
+            });
         });
     }
     // Output highlighting: persist the switch/preset and immediately rebuild
@@ -1162,15 +1167,26 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
     {
         let weak = window.as_weak();
         let store = store.clone();
+        let registry = registry.clone();
         window.on_save_terminal_metrics(move || {
             let Some(w) = weak.upgrade() else { return };
-            let mut s = store.borrow_mut();
-            s.cache.terminal_layout = saved_metrics(w.get_terminal_metrics());
-            let _ = s.save();
+            let metrics = w.get_terminal_metrics();
+            {
+                let mut s = store.borrow_mut();
+                s.cache.terminal_layout = saved_metrics(metrics.clone());
+                let _ = s.save();
+            }
+            // Keep the whole layout together so editing a second window
+            // cannot overwrite earlier changes with stale edge values.
+            registry.for_each(|weak| {
+                if let Some(other) = weak.upgrade() {
+                    other.set_terminal_metrics(metrics.clone());
+                }
+            });
         });
     }
     {
-        let weak = window.as_weak();
+        let registry = registry.clone();
         let store = store.clone();
         window.on_set_terminal_line_spacing(move |spacing: f32| {
             let normalized = {
@@ -1180,13 +1196,15 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
                 let _ = s.save();
                 normalized
             };
-            if let Some(w) = weak.upgrade() {
-                w.set_terminal_line_spacing(normalized);
-            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_terminal_line_spacing(normalized);
+                }
+            });
         });
     }
     {
-        let weak = window.as_weak();
+        let registry = registry.clone();
         let store = store.clone();
         window.on_set_term_font_bold(move |bold: bool| {
             {
@@ -1194,9 +1212,11 @@ pub(super) fn wire_terminal_settings(ctx: &WinCtx) {
                 s.set_terminal_bold(bold);
                 let _ = s.save();
             }
-            if let Some(w) = weak.upgrade() {
-                w.set_term_font_bold(bold);
-            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_term_font_bold(bold);
+                }
+            });
         });
     }
     {
