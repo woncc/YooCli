@@ -1,18 +1,31 @@
 use super::*;
 
-pub(super) fn push_ring(buf: &mut Vec<f32>, val: f32) {
-    if buf.len() != NET_HISTORY_LEN {
-        *buf = vec![0.0; NET_HISTORY_LEN];
+/// The sidebar ranges from 160 to 520 logical pixels. Wide views group
+/// adjacent seconds into peak bars; missing intervals stay transparent.
+pub(super) fn chart_minutes(width: f32) -> usize {
+    match width as usize {
+        0..=269 => 1,
+        270..=359 => 2,
+        360..=459 => 5,
+        _ => 10,
     }
-    buf.remove(0);
-    buf.push(val);
+}
+
+fn peak_bars(buf: &[f32]) -> Vec<f32> {
+    let stride = buf.len().div_ceil(150).max(1);
+    buf.chunks(stride)
+        .map(|group| group.iter().copied().fold(-1.0, f32::max))
+        .collect()
 }
 
 /// Auto-scale a raw bytes/sec history to 0..1 against its own window peak so the
 /// sparkline always uses the full height (like FinalShell's relative graph).
 pub(super) fn normalized_model(buf: &[f32]) -> ModelRc<f32> {
     let max = buf.iter().cloned().fold(1.0_f32, f32::max);
-    let scaled: Vec<f32> = buf.iter().map(|v| (v / max).clamp(0.0, 1.0)).collect();
+    let scaled: Vec<f32> = peak_bars(buf)
+        .into_iter()
+        .map(|v| if v < 0.0 { -1.0 } else { (v / max).clamp(0.0, 1.0) })
+        .collect();
     ModelRc::from(Rc::new(VecModel::from(scaled)))
 }
 
@@ -103,9 +116,10 @@ pub(super) fn trace_path(buf: &[f32]) -> String {
     let mut path = String::with_capacity(n * 16 + 16);
     for (i, v) in buf.iter().enumerate() {
         let x = i as f32 / (n - 1).max(1) as f32 * 1000.0;
+        if *v < 0.0 { continue; }
         let t = (v / max).clamp(0.0, 1.0).powf(0.6);
         let y = 15.5 - t * 12.5;
-        if i == 0 {
+        if i == 0 || buf[i - 1] < 0.0 {
             path.push_str(&format!("M {x:.1} {y:.1}"));
         } else {
             path.push_str(&format!(" L {x:.1} {y:.1}"));

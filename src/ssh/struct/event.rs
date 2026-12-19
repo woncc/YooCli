@@ -60,9 +60,12 @@ pub enum SessionEvent {
         echo: bool,
         responder: MfaResponder,
     },
+    /// Round trip over the tab's established SSH transport, including jumps.
+    SshRtt { sampled_at: std::time::Instant, millis: f32 },
     /// Remote machine resource sample (from the monitor channel).
     /// Memory/swap are in KiB (as reported by /proc/meminfo).
     ResourceStats {
+        sampled_at: std::time::Instant,
         cpu_percent: f32,
         mem_used_kib: u64,
         mem_total_kib: u64,
@@ -178,12 +181,6 @@ impl SessionHandle {
 
     pub fn resize(&self, cols: u32, rows: u32) {
         let _ = self.commands.send(SessionCommand::Resize(cols, rows));
-    }
-
-    pub fn set_resource_monitoring(&self, enabled: bool) {
-        let _ = self
-            .commands
-            .send(SessionCommand::SetResourceMonitoring(enabled));
     }
 
     pub fn set_process_detail(&self, enabled: bool) {

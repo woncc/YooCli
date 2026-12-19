@@ -570,6 +570,9 @@ export component AppWindow inherits Window {
     in property <bool> remote-session: false;
     in property <string> session-resolution;   // e.g. "1374 × 1040"
     in property <string> session-fps;          // e.g. "58 fps"
+    in property <int> chart-minutes: 1;
+    in property <string> ssh-rtt;
+    in property <[float]> rtt-history;
     in property <string> net-top-label;        // names the top graph when it is not the server NIC
     callback select-net-iface(string);
 
@@ -588,8 +591,7 @@ export component AppWindow inherits Window {
     // traffic-light buttons + a clean drag strip (0 elsewhere). See setup_macos_platform.
     property <length> titlebar-inset: root.is-mac && !root.term-fullscreen ? 28px : 0px;
     in-out property <bool> window-maximized: false;
-    // Rust disables live model updates while the native window is unfocused,
-    // minimized or occluded. Cached samples are applied when it becomes active.
+    // Unfocused windows remain live. Only hidden windows skip redraws.
     in-out property <bool> dynamic-ui-active: true;
     callback win-minimize();
     callback win-maximize-toggle();
@@ -2489,6 +2491,9 @@ export component AppWindow inherits Window {
                 net-ifaces: root.net-ifaces;
                 net-selected: root.net-selected;
                 net-show-selector: root.net-show-selector;
+                chart-minutes: root.chart-minutes;
+                ssh-rtt: root.ssh-rtt;
+                rtt-history: root.rtt-history;
                 net-top-label: root.net-top-label;
                 remote-session: root.remote-session;
                 session-resolution: root.session-resolution;
@@ -3394,6 +3399,9 @@ export component AppWindow inherits Window {
                     net-ifaces: root.net-ifaces;
                     net-selected: root.net-selected;
                     net-show-selector: root.net-show-selector;
+                    chart-minutes: root.chart-minutes;
+                    ssh-rtt: root.ssh-rtt;
+                    rtt-history: root.rtt-history;
                     net-top-label: root.net-top-label;
                     remote-session: root.remote-session;
                     session-resolution: root.session-resolution;

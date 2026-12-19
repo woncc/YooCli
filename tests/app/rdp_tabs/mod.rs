@@ -162,7 +162,7 @@ fn an_rdp_tab_reports_the_session_instead_of_empty_system_figures() {
         },
     );
     let local: LocalSnap = Arc::new(Mutex::new(SystemSnapshot::default()));
-    let hist: NetHist = Arc::new(Mutex::new(vec![0.0; NET_HISTORY_LEN]));
+    let hist: NetHist = NetHist::default();
     ui.set_active_tab_id("rdp-1".into());
     sidebar::refresh_sidebar(&ui, &statuses, &local, &hist);
 
@@ -215,7 +215,7 @@ fn leaving_the_desktop_restores_the_resource_panel() {
         );
     }
     let local: LocalSnap = Arc::new(Mutex::new(SystemSnapshot::default()));
-    let hist: NetHist = Arc::new(Mutex::new(vec![0.0; NET_HISTORY_LEN]));
+    let hist: NetHist = NetHist::default();
 
     ui.set_active_tab_id("rdp-1".into());
     sidebar::refresh_sidebar(&ui, &statuses, &local, &hist);

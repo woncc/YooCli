@@ -364,7 +364,6 @@ pub(super) fn sync_external_editor(window: &AppWindow, store: &ConfigStore) {
 pub(super) fn wire_session_log_settings(ctx: &WinCtx) {
     let WinCtx {
         store,
-        handles,
         bufs,
         window,
         ..
@@ -480,19 +479,10 @@ pub(super) fn wire_session_log_settings(ctx: &WinCtx) {
     }
     {
         let store = store.clone();
-        let handles = handles.clone();
-        let weak = window.as_weak();
         window.on_set_zen_mode(move |enabled| {
             let mut s = store.borrow_mut();
             s.set_zen_mode(enabled);
             let _ = s.save();
-            let sidebar_visible = weak
-                .upgrade()
-                .map(|window| !window.get_sidebar_collapsed())
-                .unwrap_or(false);
-            for handle in handles.borrow().values() {
-                handle.set_resource_monitoring(!enabled && sidebar_visible);
-            }
         });
     }
 }
@@ -501,7 +491,6 @@ pub(super) fn wire_session_log_settings(ctx: &WinCtx) {
 pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
     let WinCtx {
         store,
-        handles,
         window,
         proc_win,
         sys_win,
@@ -639,19 +628,10 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
     }
     {
         let store = store.clone();
-        let handles = handles.clone();
-        let weak = window.as_weak();
         window.on_set_sidebar_collapsed(move |v| {
             let mut s = store.borrow_mut();
             s.set_sidebar_collapsed(v);
             let _ = s.save();
-            let zen = weak
-                .upgrade()
-                .map(|window| window.get_zen_mode())
-                .unwrap_or(false);
-            for handle in handles.borrow().values() {
-                handle.set_resource_monitoring(!v && !zen);
-            }
         });
     }
     {

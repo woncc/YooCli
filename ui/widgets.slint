@@ -228,6 +228,7 @@ export component Sparkline inherits Rectangle {
     clip: true;
 
     for v[i] in values : Rectangle {
+        visible: v >= 0;
         property <length> slot: parent.width / max(1, values.length);
         x: i * self.slot;
         y: parent.height - (parent.height * clamp(v, 0.0, 1.0));

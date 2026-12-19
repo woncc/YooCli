@@ -10,8 +10,6 @@ pub enum SessionCommand {
     TerminalReply { bytes: Vec<u8>, epoch: u64 },
     /// Notify the remote PTY of a terminal resize.
     Resize(u32, u32),
-    /// Start or pause periodic local/remote resource monitoring for this session.
-    SetResourceMonitoring(bool),
     /// Switch the process sampler between the lightweight list (default, used
     /// while the process window is closed) and the detailed list (extra rows +
     /// listening ports, used while it is open). Idempotent.

@@ -172,7 +172,9 @@ pub(super) fn wire_tab_callbacks(
             }
             bufs.lock().unwrap().remove(&id);
             if let Ok(mut routes) = tab_routes.lock() {
-                routes.remove(&id);
+                if let Some(route) = routes.remove(&id) {
+                    route.lock().unwrap().statuses.lock().unwrap().remove(&id);
+                }
             }
 
             // Remove from tabs + terminals models.

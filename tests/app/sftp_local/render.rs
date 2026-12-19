@@ -1419,3 +1419,76 @@ fn ssh_offline_has_no_remote_graph_and_sftp_off_reclaims_space() {
         assert_eq!(measure(true), expanded);
     }).join().unwrap();
 }
+
+#[test]
+fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
+    use crate::app::{apply_session_event_to_window, refresh_sidebar};
+    use crate::resource::{LocalSnap, NetHist, TabStatus, TabStatuses};
+    use crate::ssh::SessionEvent;
+    use std::time::Instant;
+
+    std::thread::spawn(|| {
+        let (ui, _window) = build_ui(false, 300.0, 0.0, 1200, 800, "right");
+        let editor = crate::ui::EditorWindow::new().unwrap();
+        let statuses = TabStatuses::default();
+        let local = LocalSnap::default();
+        let history = NetHist::default();
+        for id in ["t1", "t2"] {
+            statuses.lock().unwrap().insert(id.into(), TabStatus {
+                state: 1,
+                is_ssh: true,
+                host: "same-host".into(),
+                ..Default::default()
+            });
+        }
+        let send = |id, event| {
+            apply_session_event_to_window(
+                &ui, &editor, 0, id, event, &Default::default(), &Default::default(),
+                &statuses, &local, &history,
+            );
+        };
+        let sample = |rate: u64, detail: bool| SessionEvent::ResourceStats {
+            sampled_at: Instant::now(),
+            cpu_percent: 0.5,
+            mem_used_kib: rate,
+            mem_total_kib: 100,
+            swap_used_kib: 0,
+            swap_total_kib: 0,
+            net: vec![("eth0".into(), rate, 0)],
+            disks: vec![(format!("/disk-{rate}"), 25, 100)],
+            current_user: String::new(),
+            procs: Vec::new(),
+            sys: detail.then(Default::default),
+        };
+        let ping = |millis| SessionEvent::SshRtt { sampled_at: Instant::now(), millis };
+        ui.set_sidebar_collapsed(false);
+        ui.set_window_focused(false);
+        ui.set_dynamic_ui_active(true);
+        send("t1", ping(10.0));
+        send("t1", sample(10, false));
+        send("t2", ping(20.0));
+        send("t2", sample(20, false));
+        send("t1", sample(99, true));
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
+        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  10.0 ms");
+        ui.set_dynamic_ui_active(false);
+        send("t1", sample(30, false));
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
+        ui.set_dynamic_ui_active(true);
+        ui.set_active_tab_id("t2".into());
+        ui.set_sidebar_width(520.0);
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_chart_minutes(), 10);
+        assert_eq!(ui.get_net_top_history().row_count(), 150);
+        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
+        send("t1", SessionEvent::Closed("end".into()));
+        send("t1", ping(99.0));
+        send("t1", sample(90, false));
+        let tabs = statuses.lock().unwrap();
+        assert_eq!(tabs["t1"].net_hist.len(), 0);
+        assert_eq!(tabs["t1"].rtt_hist.len(), 0);
+        assert_eq!(tabs["t2"].net_hist.len(), 1);
+        assert_eq!(tabs["t2"].rtt_hist.len(), 1);
+    }).join().unwrap();
+}

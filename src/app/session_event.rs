@@ -167,7 +167,15 @@ pub(super) fn apply_session_event_to_window(
                 refresh_sidebar(win, statuses, local, local_net_hist);
             }
         }
+        SessionEvent::SshRtt { sampled_at, millis } => {
+            if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if st.is_ssh && st.state == 1 && !st.disconnecting {
+                    st.rtt_hist.push(sampled_at, millis);
+                }
+            }
+        }
         SessionEvent::ResourceStats {
+            sampled_at,
             cpu_percent,
             mem_used_kib,
             mem_total_kib,
@@ -180,24 +188,26 @@ pub(super) fn apply_session_event_to_window(
             sys,
         } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
-                if st.state == 2 { return; }
-                st.cpu = cpu_percent;
-                st.mem_used_kib = mem_used_kib;
-                st.mem_total_kib = mem_total_kib;
-                st.swap_used_kib = swap_used_kib;
-                st.swap_total_kib = swap_total_kib;
-                st.net = net;
-                st.disks = disks;
+                if st.state != 1 || st.disconnecting { return; }
+                // The slow, one-shot system probe also reads /proc. It must
+                // never replace live rates or append a second empty sample.
                 if let Some(sys) = sys {
                     st.sys = sys;
+                } else {
+                    st.cpu = cpu_percent;
+                    st.mem_used_kib = mem_used_kib;
+                    st.mem_total_kib = mem_total_kib;
+                    st.swap_used_kib = swap_used_kib;
+                    st.swap_total_kib = swap_total_kib;
+                    st.net = net;
+                    st.disks = disks;
+                    if !st.net.is_empty() {
+                        let (_, rx, tx) = selected_iface(st);
+                        st.net_hist.push(sampled_at, rx.saturating_add(tx) as f32);
+                    }
+                    tracing::debug!(target: "hicli_monitor", tab_id, speed = st.net_hist.len(),
+                        rtt = st.rtt_hist.len(), oldest_ms = st.net_hist.age_ms(), "sample");
                 }
-                // A sample means the channel is alive → treat as connected.
-                if st.state != 1 {
-                    st.state = 1;
-                }
-                // Append the selected interface's total rate to its sparkline.
-                let (_, rx, tx) = selected_iface(st);
-                push_ring(&mut st.net_hist, (rx + tx) as f32);
             }
             if win.get_active_tab_id().as_str() == tab_id
                 && (sidebar_updates_visible(win) || win.get_system_info_window_open())

@@ -2741,7 +2741,7 @@ async fn run_session(
     // pid/user/pcpu/pmem/args, each line clipped to 200 chars so a giant command
     // line can't bloat the stream. A host whose `ps` lacks `--sort`/`-o` simply
     // yields nothing (2>/dev/null), degrading to an empty process list.
-    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 2; done\n";
+    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 1; done\n";
     // Detailed system information is intentionally one-shot and last priority.
     // It includes commands such as lspci/hostname that may be slow on some hosts
     // and must never delay either the terminal or the lightweight sidebar sample.
@@ -2811,7 +2811,6 @@ async fn run_session(
     let mut auxiliary_deadline = auxiliary_startup
         .pending()
         .map(|kind| auxiliary_started_at + kind.delay());
-    let mut resource_monitoring = true;
     // Detailed process sampling (extra rows + listening ports) is opt-in and
     // driven by the process window, which is the only consumer of that data.
     let mut process_detail = initial_process_detail;
@@ -2850,6 +2849,30 @@ async fn run_session(
     let mut trigger_engine = TriggerEngine::new(&session.triggers);
     let mut cwd_tracker = CwdTracker::new(prompt_setup_supported);
     let mut interrupt_epoch = 0u64;
+
+    // A scoped task, not a new network connection. Normal shell input never
+    // waits for a ping, and dropping this JoinSet cancels any pending sample.
+    let mut probes = tokio::task::JoinSet::new();
+    let transport = handle.clone();
+    let samples = events.clone();
+    probes.spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            let Ok(client) = transport.try_lock() else { continue };
+            let start = std::time::Instant::now();
+            let reply = tokio::time::timeout(std::time::Duration::from_secs(1), client.send_ping()).await;
+            if client.is_closed() || samples.is_closed() { break; }
+            if matches!(reply, Ok(Ok(()))) {
+                let sampled_at = std::time::Instant::now();
+                let _ = samples.send(SessionEvent::SshRtt {
+                    sampled_at,
+                    millis: sampled_at.duration_since(start).as_secs_f32() * 1000.0,
+                });
+            }
+        }
+    });
 
     // --- Main pump ------------------------------------------------------
     loop {
@@ -2923,19 +2946,18 @@ async fn run_session(
             } => {
                 if let Some(kind) = auxiliary_startup.begin() {
                     let auxiliary_channel = match kind {
-                        AuxiliaryChannelKind::Resources if resource_monitoring => {
+                        AuxiliaryChannelKind::Resources => {
                             open_auxiliary_channel(&handle, MON_CMD, "monitor").await
                         }
-                        AuxiliaryChannelKind::Processes if resource_monitoring => {
+                        AuxiliaryChannelKind::Processes => {
                             open_auxiliary_channel(&handle, proc_command(process_detail), "process monitor").await
                         }
-                        AuxiliaryChannelKind::Gpu if resource_monitoring => {
+                        AuxiliaryChannelKind::Gpu => {
                             open_auxiliary_channel(&handle, GPU_CMD, "gpu monitor").await
                         }
                         AuxiliaryChannelKind::SystemInfo => {
                             open_auxiliary_channel(&handle, SYS_CMD, "system-info").await
                         }
-                        _ => None,
                     };
                     let auxiliary_available = auxiliary_channel.is_some();
 
@@ -3011,64 +3033,12 @@ async fn run_session(
                     Some(SessionCommand::Resize(cols, rows)) => {
                         let _ = channel.window_change(cols, rows, 0, 0).await;
                     }
-                    Some(SessionCommand::SetResourceMonitoring(enabled)) => {
-                        if enabled == resource_monitoring || session.disable_shell_integration {
-                            continue;
-                        }
-                        resource_monitoring = enabled;
-                        if !enabled {
-                            if let Some(monitor) = mon_channel.take() {
-                                let _ = monitor.close().await;
-                            }
-                            if let Some(processes) = proc_channel.take() {
-                                let _ = processes.close().await;
-                            }
-                            if let Some(gpu) = gpu_channel.take() {
-                                let _ = gpu.close().await;
-                            }
-                            mon_buf.clear();
-                            proc_buf.clear();
-                            gpu_buf.clear();
-                            gpu_empty_frames = 0;
-                            gpu_retry_deadline = None;
-                            // Hide the row immediately instead of leaving the
-                            // last sample on screen.
-                            let _ = events.send(SessionEvent::GpuStats { gpus: Vec::new() });
-                        } else {
-                            match handle.lock().await.channel_open_session().await {
-                                Ok(monitor) => {
-                                    if monitor.exec(true, MON_CMD).await.is_ok() {
-                                        mon_channel = Some(monitor);
-                                    }
-                                }
-                                Err(error) => tracing::warn!("monitor resume failed: {error}"),
-                            }
-                            match handle.lock().await.channel_open_session().await {
-                                Ok(processes) => {
-                                    if processes.exec(true, proc_command(process_detail)).await.is_ok() {
-                                        proc_channel = Some(processes);
-                                    }
-                                }
-                                Err(error) => tracing::warn!("process monitor resume failed: {error}"),
-                            }
-                            gpu_channel =
-                                open_auxiliary_channel(&handle, GPU_CMD, "gpu monitor").await;
-                            gpu_empty_frames = 0;
-                            gpu_retry_deadline = None;
-                            prev_cpu = None;
-                            prev_net.clear();
-                            prev_net_at = std::time::Instant::now();
-                        }
-                    }
                     Some(SessionCommand::SetProcessDetail(detail)) => {
                         if detail == process_detail || session.disable_shell_integration {
                             continue;
                         }
                         process_detail = detail;
-                        // The flag alone is enough while monitoring is paused
-                        // or the auxiliary startup has not opened the process
-                        // channel yet (it builds its command from the flag).
-                        if !resource_monitoring || proc_channel.is_none() {
+                        if proc_channel.is_none() {
                             continue;
                         }
                         if let Some(processes) = proc_channel.take() {
@@ -3541,16 +3511,14 @@ async fn run_session(
                 }
             } => {
                 gpu_retry_deadline = None;
-                if resource_monitoring {
-                    gpu_channel =
-                        open_auxiliary_channel(&handle, GPU_CMD, "gpu monitor").await;
-                    gpu_empty_frames = 0;
-                    tracing::debug!("[GPU] retrying nvidia-smi channel");
-                }
+                gpu_channel = open_auxiliary_channel(&handle, GPU_CMD, "gpu monitor").await;
+                gpu_empty_frames = 0;
+                tracing::debug!("[GPU] retrying nvidia-smi channel");
             }
         }
     }
 
+    probes.abort_all();
     // Tear down any port-forward listeners (#56); -R forwards die with the
     // session's disconnect below.
     for f in runtime_forwards.into_values() {
@@ -3891,6 +3859,7 @@ fn parse_monitor_block(
     });
 
     Some(SessionEvent::ResourceStats {
+        sampled_at: now,
         cpu_percent,
         mem_used_kib: mem_total.saturating_sub(mem_avail),
         mem_total_kib: mem_total,

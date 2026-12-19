@@ -50,16 +50,16 @@ component StatRow inherits HorizontalLayout {
     in property <string> detail;
     in property <brush> bar-color: Theme.accent;
 
-    spacing: 6px;
-    padding-left: 8px;
-    padding-right: 8px;
+    spacing: 4px;
+    padding-left: 3px;
+    padding-right: 3px;
     height: 22px;
 
     Text {
         text: label;
         color: Theme.text-secondary;
         font-size: Theme.fs-sm;
-        width: 52px;          // fits English "Memory" as well as 中文 "内存"
+        min-width: 30px; preferred-width: 52px; max-width: 52px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -69,7 +69,7 @@ component StatRow inherits HorizontalLayout {
         background: Theme.bg-root;
         border-radius: 2px;
         horizontal-stretch: 2;
-        min-width: 60px;
+        min-width: 38px;
 
         Rectangle {
             x: 0;
@@ -78,7 +78,7 @@ component StatRow inherits HorizontalLayout {
             width: parent.width * (root.percent-na ? 0.0 : clamp(percent, 0.0, 1.0));
             background: bar-color;
             border-radius: 2px;
-            animate width { duration: 500ms; easing: ease-out; }
+            animate width { duration: Theme.window-focused ? 150ms : 0ms; easing: ease-out; }
         }
 
         Text {
@@ -97,7 +97,9 @@ component StatRow inherits HorizontalLayout {
         color: Theme.text-muted;
         font-size: Theme.fs-xs;
         horizontal-stretch: 1;
-        min-width: 64px;
+        min-width: 0px;
+        preferred-width: 74px;
+        overflow: elide;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -452,6 +454,9 @@ component NetBlock inherits VerticalLayout {
     in property <string> net-selected;
     // Names the top graph when it is not the remote NIC — on an RDP tab it is
     // the session's own stream, which is a different thing entirely.
+    in property <int> chart-minutes: 1;
+    in property <string> ssh-rtt;
+    in property <[float]> rtt-history;
     in property <string> net-top-label;
     in property <string> net-bot-up;
     in property <string> net-bot-down;
@@ -465,7 +470,46 @@ component NetBlock inherits VerticalLayout {
     if root.net-top-label != "" : Text {
         text: root.net-top-label; color: Theme.text-muted; font-size: Theme.fs-xs;
     }
-    if root.net-top-up != "" : NetGraph {
+    property <bool> show-rtt: false;
+    if root.ssh-rtt != "" : Rectangle {
+        height: 20px;
+        border-radius: 3px;
+        background: switch-graph.has-hover ? Theme.bg-hover : transparent;
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: root.ssh-rtt;
+                color: root.show-rtt ? Theme.accent : Theme.text-secondary;
+                font-size: Theme.fs-xs;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.chart-minutes + " min";
+                font-size: Theme.fs-xs;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "\u{E8D4}";
+                font-family: "Material Icons";
+                font-size: Theme.fs-sm;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+        switch-graph := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.show-rtt = !root.show-rtt; }
+        }
+    }
+    if root.ssh-rtt != "" && root.show-rtt : Sparkline {
+        height: 48px;
+        values: root.rtt-history;
+        line-color: Theme.accent;
+    }
+    if root.net-top-up != "" && (root.ssh-rtt == "" || !root.show-rtt) : NetGraph {
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
@@ -568,6 +612,9 @@ export component Sidebar inherits Rectangle {
     in property <bool> remote-session: false;
     in property <string> session-resolution;
     in property <string> session-fps;
+    in property <int> chart-minutes: 1;
+    in property <string> ssh-rtt;
+    in property <[float]> rtt-history;
     in property <string> net-top-label;
     // App version string, injected from Rust (env!("CARGO_PKG_VERSION")) so it
     // always matches Cargo.toml without hand-editing this file.
@@ -662,6 +709,9 @@ export component Sidebar inherits Rectangle {
             NetBlock {
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
+                chart-minutes: root.chart-minutes;
+                ssh-rtt: root.ssh-rtt;
+                rtt-history: root.rtt-history;
                 net-top-label: root.net-top-label;
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
                 select-net-iface(i) => { root.select-net-iface(i); }
@@ -727,6 +777,9 @@ export component Sidebar inherits Rectangle {
                 min-width: 220px;
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
+                chart-minutes: root.chart-minutes;
+                ssh-rtt: root.ssh-rtt;
+                rtt-history: root.rtt-history;
                 net-top-label: root.net-top-label;
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
                 select-net-iface(i) => { root.select-net-iface(i); }

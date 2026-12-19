@@ -59,7 +59,8 @@ pub(crate) struct TabStatus {
     pub(crate) swap_total_kib: u64,
     pub(crate) net: Vec<(String, u64, u64)>,
     pub(crate) selected_iface: String,
-    pub(crate) net_hist: Vec<f32>,
+    pub(crate) net_hist: SampleHistory,
+    pub(crate) rtt_hist: SampleHistory,
     pub(crate) disks: Vec<(String, u64, u64)>,
     pub(crate) procs: Vec<ProcInfo>,
     /// Per-GPU samples from the dedicated GPU channel; empty when unavailable.
@@ -69,4 +70,116 @@ pub(crate) struct TabStatus {
 
 pub(crate) type TabStatuses = Arc<Mutex<HashMap<String, TabStatus>>>;
 pub(crate) type LocalSnap = Arc<Mutex<SystemSnapshot>>;
-pub(crate) type NetHist = Arc<Mutex<Vec<f32>>>;
+pub(crate) type NetHist = Arc<Mutex<SampleHistory>>;
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// Timestamps belong to acquisition, not UI delivery. Each connection has
+/// independent series; a gap is never a zero-valued observation.
+#[derive(Clone, Default)]
+pub(crate) struct SampleHistory(VecDeque<(Instant, f32)>);
+
+impl SampleHistory {
+    pub(crate) const SECONDS: usize = 600;
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn age_ms(&self) -> u64 {
+        self.0.front().map_or(0, |(t, _)| t.elapsed().as_millis() as u64)
+    }
+
+    pub(crate) fn expire(&mut self, now: Instant) {
+        while self.0.front().is_some_and(|(at, _)| {
+            now.saturating_duration_since(*at).as_secs() >= Self::SECONDS as u64
+        }) {
+            self.0.pop_front();
+        }
+    }
+
+    pub(crate) fn push(&mut self, at: Instant, value: f32) {
+        if !value.is_finite() || value < 0.0 || self.0.back().is_some_and(|(last, _)| at < *last) {
+            return;
+        }
+        self.expire(at);
+        if self.0.len() == Self::SECONDS {
+            self.0.pop_front();
+        }
+        self.0.push_back((at, value));
+    }
+
+    pub(crate) fn latest(&self, now: Instant) -> Option<f32> {
+        self.0.back().filter(|(at, _)| now.saturating_duration_since(*at) < Duration::from_secs(3))
+            .map(|(_, v)| *v)
+    }
+
+    /// Work backwards from one shared render instant, leaving gaps transparent.
+    pub(crate) fn window(&self, now: Instant, seconds: usize) -> Vec<f32> {
+        let n = seconds.clamp(1, Self::SECONDS);
+        let mut slots = vec![-1.0; n];
+        for &(at, value) in self.0.iter().rev() {
+            let age = now.saturating_duration_since(at).as_secs() as usize;
+            if age >= n { break; }
+            let slot = &mut slots[n - age - 1];
+            if *slot < 0.0 { *slot = value; }
+        }
+        slots
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn samples_expire_by_time_even_after_a_long_gap() {
+        let start = Instant::now();
+        let mut history = SampleHistory::default();
+        history.push(start, 40.0);
+        history.push(start + Duration::from_secs(599), 5.0);
+        history.expire(start + Duration::from_secs(600));
+        assert_eq!(history.len(), 1);
+        history.expire(start + Duration::from_secs(1199));
+        assert_eq!(history.len(), 0);
+    }
+
+    #[test]
+    fn chart_width_does_not_change_storage_or_fill_missing_samples() {
+        let start = Instant::now();
+        let mut history = SampleHistory::default();
+        for i in 0..=1200 {
+            if i != 1199 {
+                history.push(start + Duration::from_secs(i), i as f32);
+            }
+        }
+        let end = start + Duration::from_secs(1200);
+        assert_eq!(history.window(end, 3), [1198.0, -1.0, 1200.0]);
+        assert_eq!(history.window(end, 900)[0], 601.0);
+        assert_eq!(history.len(), 599);
+        assert_eq!(history.latest(end + Duration::from_secs(3)), None);
+    }
+
+    #[test]
+    fn burst_is_bounded_and_independent_between_tabs_and_series() {
+        let now = Instant::now();
+        let mut a = TabStatus::default();
+        let mut b = TabStatus::default();
+        for i in 0..5000 {
+            a.net_hist.push(now, i as f32);
+        }
+        a.rtt_hist.push(now, 0.0);
+        b.net_hist.push(now, 5.0);
+        assert_eq!(a.net_hist.len(), 600);
+        assert_eq!(a.net_hist.window(now, 1), [4999.0]);
+        assert_eq!(a.rtt_hist.window(now, 2), [-1.0, 0.0]);
+        a.net_hist.clear();
+        assert_eq!(b.net_hist.window(now, 2), [-1.0, 5.0]);
+        assert!(b.rtt_hist.latest(now).is_none());
+    }
+}

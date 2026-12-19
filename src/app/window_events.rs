@@ -88,7 +88,10 @@ pub(super) fn install_window_event_hook(
                     ev_activity.set(act);
                     if let Some(win) = weak.upgrade() {
                         win.set_window_focused(act == WinActivity::Active);
-                        win.set_dynamic_ui_active(act == WinActivity::Active);
+                        win.set_dynamic_ui_active(act != WinActivity::Hidden);
+                        if prev != act {
+                            tracing::debug!(target: "hicli_monitor", focused, minimized, occluded, "visibility");
+                        }
                         if prev == WinActivity::Hidden && act != WinActivity::Hidden {
                             win.set_terminal_restore_cover(true);
                             let weak2 = weak.clone();

@@ -851,7 +851,7 @@ pub(super) fn sample_sessions(host: &Arc<Mutex<RdpHost>>) {
             status.fps = fps;
             // One stream: the graph has a single series, on both directions.
             status.net = vec![(String::new(), rx as u64, tx as u64)];
-            push_ring(&mut status.net_hist, rx + tx);
+            status.net_hist.push(at, rx + tx);
         });
     }
 }

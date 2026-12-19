@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WinActivity {
     Active,     // focused & visible → full rate
-    Background, // visible but unfocused → throttled
+    Background, // visible but unfocused → full rate, no cursor blink
     Hidden,     // minimized / occluded → paused
 }
 
@@ -502,7 +502,7 @@ pub(super) fn open_window(
     // throughput); the panel reads it like any other tab's figures.
     super::rdp_tabs::attach_statuses(&rdp_host, tab_statuses.clone());
     let local_snap: LocalSnap = Arc::new(Mutex::new(SystemSnapshot::default()));
-    let local_net_hist: NetHist = Arc::new(Mutex::new(vec![0.0; NET_HISTORY_LEN]));
+    let local_net_hist: NetHist = NetHist::default();
 
     // Per-tab display-name overrides set via "Rename session" (tab context
     // menu). Display only — the saved session keeps its own name.
@@ -788,11 +788,7 @@ pub(super) fn open_window(
     );
 
     // --- Window activity, for idle-CPU throttling (#127) ----------------
-    // Idle terminals shouldn't burn CPU: pause the sampler when the window is
-    // minimized / occluded, throttle it when it's merely unfocused, and stop the
-    // cursor blink whenever the window isn't focused (mirrors what Tabby / Windows
-    // Terminal do). The winit event handler below updates this; the blink reads
-    // Theme.window-focused.
+    // Window visibility controls local sampling, focus controls the cursor.
     let activity = Rc::new(std::cell::Cell::new(WinActivity::Active));
     // Once the user confirms shutdown, every subsequent native/custom close
     // request must pass through without reopening the modal. Windows Installer
@@ -809,27 +805,21 @@ pub(super) fn open_window(
     let tick_net = local_net_hist.clone();
     let tick_activity = activity.clone();
     let tick_rdp = rdp_host.clone();
-    let mut bg_tick = 0u32;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         SystemSampler::recommended_interval(),
         move || {
             let Some(window) = weak.upgrade() else { return };
-            if window.get_sidebar_collapsed() || window.get_zen_mode() {
-                return;
+            // Expire silent streams as well as streams receiving new samples.
+            let now = std::time::Instant::now();
+            tick_net.lock().unwrap().expire(now);
+            for tab in tick_statuses.lock().unwrap().values_mut() {
+                tab.net_hist.expire(now);
+                tab.rtt_hist.expire(now);
             }
-            // Skip the (non-trivial) sysinfo refresh + sidebar repaint when no one
-            // is looking, and back off to ~5 s when the window is in the background.
-            match tick_activity.get() {
-                WinActivity::Hidden => return,
-                WinActivity::Background => {
-                    bg_tick = bg_tick.wrapping_add(1);
-                    if bg_tick % 5 != 0 {
-                        return;
-                    }
-                }
-                WinActivity::Active => {}
+            if tick_activity.get() == WinActivity::Hidden || !window.window().is_visible() {
+                return;
             }
             let snap = {
                 let mut s = tick_sampler.lock().expect("sampler poisoned");
@@ -837,7 +827,9 @@ pub(super) fn open_window(
             };
             // Append the raw local throughput to the bottom-graph ring buffer
             // (normalisation happens at display time so the graph auto-scales).
-            push_ring(&mut tick_net.lock().unwrap(), snap.net_bytes_per_sec as f32);
+            tick_net.lock().unwrap().push(std::time::Instant::now(), snap.net_bytes_per_sec as f32);
+            tracing::debug!(target: "hicli_monitor", focused = tick_activity.get() == WinActivity::Active,
+                points = tick_net.lock().unwrap().len(), disks = snap.disks.len(), "local");
             // Stash the local sample; the sidebar shows it on the welcome tab
             // and in the bottom network graph.
             *tick_local.lock().unwrap() = snap.clone();

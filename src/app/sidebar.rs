@@ -1,11 +1,14 @@
 use super::*;
 
-fn dynamic_sidebar_visible(active: bool, collapsed: bool) -> bool {
-    active && !collapsed
+fn dynamic_sidebar_visible(visible: bool, collapsed: bool) -> bool {
+    visible && !collapsed
 }
 
 pub(super) fn sidebar_updates_visible(win: &AppWindow) -> bool {
-    dynamic_sidebar_visible(win.get_dynamic_ui_active(), win.get_sidebar_collapsed())
+    dynamic_sidebar_visible(
+        win.get_dynamic_ui_active() && win.window().is_visible(),
+        win.get_sidebar_collapsed() || win.get_zen_mode() || win.get_term_fullscreen(),
+    )
 }
 
 /// Tell the active tab's session whether the detailed process sampler is needed.
@@ -66,7 +69,7 @@ mod activity_tests {
     use super::dynamic_sidebar_visible;
 
     #[test]
-    fn dynamic_sidebar_updates_only_while_active_and_expanded() {
+    fn dynamic_sidebar_updates_while_visible_and_expanded() {
         assert!(dynamic_sidebar_visible(true, false));
         assert!(!dynamic_sidebar_visible(false, false));
         assert!(!dynamic_sidebar_visible(true, true));
@@ -88,6 +91,12 @@ pub(super) fn refresh_sidebar(
         }
     };
     let snap = local.lock().unwrap().clone();
+    let now = std::time::Instant::now();
+    let minutes = chart_minutes(win.get_sidebar_width());
+    win.set_chart_minutes(minutes as i32);
+    let seconds = minutes * 60;
+    let local_series = local_net_hist.lock().unwrap().window(now, seconds);
+
 
     // The session panel belongs to RDP tabs only; every other branch below
     // fills the ordinary resource panel, so these start cleared.
@@ -99,14 +108,13 @@ pub(super) fn refresh_sidebar(
     // --- Bottom network graph: always the local machine --------------------
     win.set_net_bot_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
     win.set_net_bot_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
-    win.set_net_bot_history(normalized_model(&local_net_hist.lock().unwrap()));
+    win.set_net_bot_history(normalized_model(&local_series));
 
     let set_top_local = |win: &AppWindow| {
         win.set_net_top_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
         win.set_net_top_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
-        let hist = local_net_hist.lock().unwrap();
-        win.set_net_top_history(normalized_model(&hist));
-        win.set_net_top_path(super::resource_ui::trace_path(&hist).into());
+        win.set_net_top_history(normalized_model(&local_series));
+        win.set_net_top_path(super::resource_ui::trace_path(&local_series).into());
         win.set_net_show_selector(false);
         win.set_net_selected("".into());
         win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::<SharedString>::default())));
@@ -283,6 +291,10 @@ pub(super) fn refresh_sidebar(
         statuses.lock().unwrap().get(&active).cloned()
     };
 
+    if !status.as_ref().is_some_and(|st| st.is_ssh && st.state == 1) {
+        win.set_ssh_rtt("".into());
+        win.set_rtt_history(Default::default());
+    }
     match status {
         // Local shell tabs: keep the connection status line, but show the local
         // machine's resources (their TabStatus carries no remote CPU/mem stats).
@@ -352,8 +364,9 @@ pub(super) fn refresh_sidebar(
             let (rx, tx) = st.net.first().map_or((0, 0), |entry| (entry.1, entry.2));
             win.set_net_top_up(format_bytes_per_sec(tx).into());
             win.set_net_top_down(format_bytes_per_sec(rx).into());
-            win.set_net_top_history(normalized_model(&st.net_hist));
-            win.set_net_top_path(super::resource_ui::trace_path(&st.net_hist).into());
+            let rates = st.net_hist.window(now, seconds);
+            win.set_net_top_history(normalized_model(&rates));
+            win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_top_label(t("会话带宽", "Session traffic").into());
             win.set_net_show_selector(false);
             win.set_net_selected("".into());
@@ -387,11 +400,20 @@ pub(super) fn refresh_sidebar(
                 win.set_gpu_percent_na(false);
                 win.set_gpu_detail("".into());
             }
+            if st.is_ssh {
+                let latency = st.rtt_hist.latest(now).map_or_else(
+                    || "SSH RTT  —".to_string(),
+                    |ms| format!("SSH RTT  {ms:.1} ms"),
+                );
+                win.set_ssh_rtt(latency.into());
+                win.set_rtt_history(normalized_model(&st.rtt_hist.window(now, seconds)));
+            }
             let (name, rx, tx) = selected_iface(&st);
             win.set_net_top_up(format_bytes_per_sec(tx).into());
             win.set_net_top_down(format_bytes_per_sec(rx).into());
-            win.set_net_top_history(normalized_model(&st.net_hist));
-            win.set_net_top_path(super::resource_ui::trace_path(&st.net_hist).into());
+            let rates = st.net_hist.window(now, seconds);
+            win.set_net_top_history(normalized_model(&rates));
+            win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_show_selector(!st.net.is_empty());
             win.set_net_selected(name.into());
             let ifaces: Vec<SharedString> = st.net.iter().map(|e| e.0.clone().into()).collect();
