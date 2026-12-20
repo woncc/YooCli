@@ -10,6 +10,9 @@
 
 extern crate alloc;
 
+#[cfg(feature = "renderer-software")]
+pub use i_slint_renderer_software::set_small_text_contrast;
+
 use event_loop::{CustomEvent, EventLoopState};
 use i_slint_core::api::EventLoopError;
 use i_slint_core::graphics::RequestedGraphicsAPI;
@@ -77,6 +80,7 @@ mod renderer {
     use winit::event_loop::ActiveEventLoop;
 
     pub trait WinitCompatibleRenderer: std::any::Any {
+        fn display_name(&self) -> &'static str { "Other" }
         fn render(&self, window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError>;
 
         fn as_core_renderer(&self) -> &dyn i_slint_core::renderer::Renderer;
@@ -1114,6 +1118,9 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
     /// Returns true if a [`winit::window::Window`] exists for this window. This is the case if the window is
     /// backed by this winit backend.
     fn has_winit_window(&self) -> bool;
+
+    /// The renderer actually created for this window, including fallback.
+    fn active_renderer_name(&self) -> Option<&'static str>;
     /// Invokes the specified callback with a reference to the [`winit::window::Window`] that exists for this Slint window
     /// and returns `Some(T)`; otherwise `None`.
     fn with_winit_window<T>(&self, callback: impl FnOnce(&winit::window::Window) -> T)
@@ -1182,6 +1189,14 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
 }
 
 impl WinitWindowAccessor for i_slint_core::api::Window {
+    fn active_renderer_name(&self) -> Option<&'static str> {
+        i_slint_core::window::WindowInner::from_pub(self)
+            .window_adapter()
+            .internal(i_slint_core::InternalToken)
+            .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<WinitWindowAdapter>())
+            .map(|adapter| adapter.renderer().display_name())
+    }
+
     fn has_winit_window(&self) -> bool {
         i_slint_core::window::WindowInner::from_pub(self)
             .window_adapter()

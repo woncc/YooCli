@@ -247,7 +247,16 @@ impl VectorFont {
                     .render(&mut scaler, glyph_id.get())?;
 
                 let placement = image.placement;
-                let alpha_map: Rc<[u8]> = image.data.into();
+                let mut coverage = image.data;
+                if self.pixel_size.get() <= 24 && *crate::SMALL_TEXT_CONTRAST.get_or_init(|| false) {
+                    // Lift partial coverage by up to 32/255, preserving both
+                    // endpoints. This runs on cache misses only, never on images.
+                    for a in &mut coverage {
+                        let v = u16::from(*a);
+                        *a = (v + (v * (255 - v) + 255) / 510) as u8;
+                    }
+                }
+                let alpha_map: Rc<[u8]> = coverage.into();
 
                 Some(RenderableVectorGlyph {
                     x: Fixed::from_integer(placement.left),

@@ -272,7 +272,10 @@ pub fn run(_intent: crate::app::launch::LaunchIntent) -> Result<()> {
     // window is created; doing it afterwards leaves some Win10 machines with an
     // invisible frame that shifts mouse hit testing (#193).
     #[cfg(windows)]
-    setup_windows_platform(config.renderer_mode());
+    {
+        i_slint_backend_winit::set_small_text_contrast(config.cache.small_text_contrast);
+        setup_windows_platform(config.renderer_mode());
+    }
 
     #[cfg(target_os = "linux")]
     setup_linux_platform(config.renderer_mode());

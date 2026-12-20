@@ -85,3 +85,63 @@ fn missing_bold_face_increases_ink_without_changing_regular() {
         }
     }
 }
+
+/// Opt-in comparison with the face and sizes reported in #32. The font files
+/// are local test inputs, never installed or bundled with the application.
+#[test]
+fn sarasa_small_text() {
+    let Some(dir) = std::env::var_os("YOOCLI_SARASA_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let out = std::path::PathBuf::from(std::env::var_os("YOOCLI_FONT_SAMPLE_DIR").unwrap());
+    std::fs::create_dir_all(&out).unwrap();
+    let enhanced = std::env::var_os("YOOCLI_TEST_CONTRAST").is_some();
+    i_slint_backend_winit::set_small_text_contrast(enhanced);
+    slint::slint! {
+        export component Rows inherits Window {
+            background: #000;
+            in property <float> spacing;
+            in property <int> weight;
+            in property <bool> gray;
+            for i in 5 : Text {
+                text: "Aa0O1Il 0123456789 中文测试 日本語 한글";
+                x: 0px;
+                y: i * self.preferred-height * root.spacing;
+                font-size: 12px;
+                font-family: "Sarasa Fixed SC";
+                color: root.gray ? #c0c0c0 : #fff;
+                font-weight: root.weight;
+            }
+        }
+    }
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
+    let sample = Rows::new().unwrap();
+    for face in ["Regular", "Bold"] {
+        window.renderer().register_font_from_path(&dir.join(format!("SarasaFixedSC-{face}.ttf"))).unwrap();
+    }
+    sample.show().unwrap();
+    for scale_factor in [1.0, 1.25] {
+        window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+        window.set_size(slint::PhysicalSize::new(360, 130));
+        let mut sheet = Vec::new();
+        for spacing in [1.0, 0.9] {
+            sample.set_spacing(spacing);
+            for weight in [400, 700] {
+                sample.set_weight(weight);
+                for gray in [false, true] {
+                    sample.set_gray(gray);
+                    window.request_redraw();
+                    let mut pixels = vec![Rgb8Pixel::default(); 360 * 130];
+                    window.draw_if_needed(|r| { r.render(&mut pixels, 360); });
+                    let ink: u32 = pixels.iter().map(|p| u32::from(p.r)).sum();
+                    assert!(ink > 0);
+                    eprintln!("{scale_factor} {spacing} {weight} {gray} ink={ink}");
+                    sheet.extend(pixels.iter().flat_map(|p| [p.r, p.g, p.b]));
+                }
+            }
+        }
+        image::save_buffer(out.join(format!("sarasa-{scale_factor}-{enhanced}.png")),
+                           &sheet, 360, 1040, image::ExtendedColorType::Rgb8).unwrap();
+    }
+}

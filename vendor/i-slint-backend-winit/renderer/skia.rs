@@ -154,6 +154,8 @@ impl WinitSkiaRenderer {
 }
 
 impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
+    fn display_name(&self) -> &'static str { "Skia" }
+
     fn render(&self, _window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
         self.renderer.render()
     }

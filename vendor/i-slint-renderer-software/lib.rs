@@ -20,6 +20,16 @@ mod fixed;
 mod fonts;
 #[cfg(feature = "systemfonts")]
 mod font_trace;
+
+/// Set once before creating windows. Glyph coverage is cached for the process.
+#[cfg(feature = "std")]
+static SMALL_TEXT_CONTRAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Opt into stronger grayscale coverage without changing advances or outlines.
+#[cfg(feature = "std")]
+pub fn set_small_text_contrast(enabled: bool) {
+    let _ = SMALL_TEXT_CONTRAST.set(enabled);
+}
 mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;

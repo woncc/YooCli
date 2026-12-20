@@ -99,6 +99,9 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
         window.set_ui_scale(s.ui_scale() as f32 / 100.0); // global UI zoom (#100)
         window.set_panel_font(s.panel_font() as f32 / 100.0); // settings-panel font scale
         window.set_renderer_mode(s.renderer_mode().into());
+        window.set_small_text_contrast(s.cache.small_text_contrast);
+        use i_slint_backend_winit::WinitWindowAccessor;
+        window.set_active_renderer(window.window().active_renderer_name().unwrap_or_default().into());
         window.set_mcp_enabled(s.mcp_enabled());
         window.set_mcp_use_saved_credentials(s.mcp_use_saved_credentials());
         window.set_mcp_allow_commands(s.mcp_allow_commands());
@@ -757,6 +760,21 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
             let mut s = store.borrow_mut();
             s.set_update_check_enabled(v);
             let _ = s.save();
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_small_text_contrast(move |enabled| {
+            let mut settings = store.borrow_mut();
+            settings.cache.small_text_contrast = enabled;
+            let _ = settings.save();
+            drop(settings);
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_small_text_contrast(enabled);
+                }
+            });
         });
     }
     {

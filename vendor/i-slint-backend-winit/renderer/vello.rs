@@ -38,6 +38,8 @@ impl WinitVelloRenderer {
 }
 
 impl WinitCompatibleRenderer for WinitVelloRenderer {
+    fn display_name(&self) -> &'static str { "Vello" }
+
     fn render(&self, _window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
         self.renderer.render()
     }

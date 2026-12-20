@@ -156,6 +156,8 @@ pub struct ConfigFile {
     /// software/femtovg/skia. Missing or foreign-platform values use the platform default.
     #[serde(default)]
     pub renderer_mode: String,
+    #[serde(default)]
+    pub small_text_contrast: bool,
     /// Terminal font family. Empty = the built-in default ("Meatshell Mono").
     #[serde(default)]
     pub font_family: String,

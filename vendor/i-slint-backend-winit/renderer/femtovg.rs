@@ -53,6 +53,8 @@ impl GlutinFemtoVGRenderer {
 
 #[cfg(supports_opengl)]
 impl super::WinitCompatibleRenderer for GlutinFemtoVGRenderer {
+    fn display_name(&self) -> &'static str { "FemtoVG" }
+
     fn render(&self, _window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
         self.renderer.render().map(|()| DrawOutcome::Success)
     }
@@ -217,6 +219,8 @@ impl WGPUFemtoVGRenderer {
 
 #[cfg(feature = "renderer-femtovg-wgpu")]
 impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
+    fn display_name(&self) -> &'static str { "FemtoVG" }
+
     #[cfg(target_os = "macos")]
     fn set_transparent(&self, transparent: bool) -> Result<(), PlatformError> {
         self.renderer.set_transparent(transparent);

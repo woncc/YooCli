@@ -880,6 +880,9 @@ export component InterfacePanel inherits Rectangle {
     // "light" / "dark" pin one.
     in-out property <string> theme-pref: "system";
     callback set-theme-pref(string);
+    in property <string> active-renderer;
+    in-out property <bool> small-text-contrast;
+    callback set-small-text-contrast(bool);
     in-out property <string> renderer-mode: "software";
     in property <[string]> term-fonts;
     in property <string> term-font-family;
@@ -2641,6 +2644,10 @@ export component InterfacePanel inherits Rectangle {
                 alignment: start;
 
                 SectionHeader { text: root.lang-en ? "RENDERING" : "渲染"; height: 24px; }
+                if root.active-renderer != "" : SettingRow {
+                    label: root.lang-en ? "Active renderer" : "当前实际渲染器";
+                    Text { text: root.active-renderer; color: Theme.text-primary; font-size: Theme.fs-md; }
+                }
                 SettingRow {
                     label: root.lang-en ? "Renderer" : "渲染器";
                     desc: Theme.is-mac
@@ -2699,6 +2706,15 @@ export component InterfacePanel inherits Rectangle {
                                 root.renderer-restart-required = true;
                             }
                         }
+                    }
+                }
+                if root.is-windows : SettingRow {
+                    label: root.lang-en ? "Enhance small text contrast" : "增强小字号文字对比度";
+                    desc: root.lang-en ? "Software only. Strengthens fine strokes up to 24 physical pixels. Restart to apply."
+                                       : "仅软件渲染生效。增强不超过 24 物理像素的细笔画，重启后应用。";
+                    Switch {
+                        on: root.small-text-contrast;
+                        toggled(v) => { root.small-text-contrast = v; root.set-small-text-contrast(v); }
                     }
                 }
                 Rectangle { height: 10px; }

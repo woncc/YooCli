@@ -848,6 +848,9 @@ export component AppWindow inherits Window {
     // macOS flag — Rust sets it so shortcuts switch to Cmd (⌘) there (#158).
     in-out property <bool> is-mac <=> Theme.is-mac;
     in property <bool> is-windows: false;
+    in property <string> active-renderer;
+    in-out property <bool> small-text-contrast;
+    callback set-small-text-contrast(bool);
     in-out property <string> renderer-mode: "software";
     callback set-renderer-mode(string);                    // applies next launch (#280)
     // Wallpaper / immersive theming — Rust drives these from the wallpaper module.
@@ -6481,6 +6484,9 @@ export component AppWindow inherits Window {
                     is-windows: root.is-windows;
                     theme-pref: root.theme-pref;
                     set-theme-pref(v) => { root.set-theme-pref(v); }
+                    active-renderer: root.active-renderer;
+                    small-text-contrast <=> root.small-text-contrast;
+                    set-small-text-contrast(v) => { root.set-small-text-contrast(v); }
                     renderer-mode <=> root.renderer-mode;
                     term-fonts: root.term-fonts;
                     term-font-family: root.term-font-family;
