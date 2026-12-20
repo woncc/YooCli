@@ -497,6 +497,26 @@ component EditableShortcutRow inherits Rectangle {
     }
 }
 
+export struct FocusGrid { rows: int, cols: int, row: int, col: int }
+
+component GridReading inherits Rectangle {
+    in property <string> icon;
+    in property <string> value;
+    in property <string> hint;
+    width: 86px;
+    Text {
+        x: 0px; width: 18px; height: parent.height;
+        text: root.icon; font-family: "Material Icons"; font-size: 15px;
+        vertical-alignment: center; color: Theme.text-secondary;
+    }
+    Text {
+        x: 19px; width: parent.width - self.x; height: parent.height;
+        text: root.value; font-family: Theme.data-family; font-size: 12px;
+        vertical-alignment: center; color: Theme.text-primary;
+    }
+    HintArea { hint: root.hint; }
+}
+
 component FocusButton inherits Rectangle {
     in property <string> label;
     in property <bool> marked;
@@ -661,12 +681,12 @@ export component AppWindow inherits Window {
     property <length> toolbar-y:
         (root.custom-titlebar
             ? 6px
-            : root.central-inset-top + 5px + root.titlebar-inset + Theme.signal-band-h) + root.toolbar-y-off;
+            : root.central-inset-top + (Theme.tab-height - 26px) / 2 + root.titlebar-inset + Theme.signal-band-h) + root.toolbar-y-off;
     // Top edge of the Settings / Transfers popups anchored under the icons.
     property <length> toolbar-popup-y:
         (root.custom-titlebar
             ? 40px
-            : root.central-inset-top + 40px + root.titlebar-inset + Theme.signal-band-h) + root.toolbar-y-off;
+            : root.central-inset-top + Theme.tab-height + 4px + root.titlebar-inset + Theme.signal-band-h) + root.toolbar-y-off;
     in-out property <bool> about-open: false;     // centered About dialog
     callback open-repo();                          // open the project's GitHub page
     in-out property <bool> shortcuts-open: false; // centered keyboard-shortcuts dialog (#103)
@@ -893,6 +913,13 @@ export component AppWindow inherits Window {
     // Panel layout style (Settings › Wallpaper & theme): rounded floating
     // cards separated by gaps, or square panels divided by 1px lines.
     in-out property <bool> flat-panels <=> Theme.flat-panels;
+    in-out property <bool> launch-menu-enabled <=> Theme.launch-menu-enabled;
+    in-out property <bool> launch-ssh-enabled <=> Theme.launch-ssh-enabled;
+    in-out property <bool> launch-shells-enabled <=> Theme.launch-shells-enabled;
+    in-out property <bool> launch-agents-enabled <=> Theme.launch-agents-enabled;
+    in-out property <int> tab-density <=> Theme.tab-density;
+    out property <length> tab-height: Theme.tab-height;
+    callback set-tab-density(int);
     in-out property <int> panel-density <=> Theme.panel-density;
     in-out property <int> panel-border <=> Theme.panel-border;
     out property <length> effective-panel-gap: Theme.card-gap;
@@ -1198,6 +1225,8 @@ export component AppWindow inherits Window {
     in-out property <bool> hide-focus-status;
     in-out property <bool> focus-command;
     in-out property <string> focus-id;
+    in-out property <FocusGrid> focus-grid;
+    property <bool> show-grid: root.zen-mode && !root.sync-hint && root.focus-id == root.active-tab-id && root.focus-grid.rows > 0;
     in-out property <string> focus-info;
     in-out property <string> focus-target;
     property <string> sync-scope: root.sync-all-tabs ? (root.lang-en ? "All tabs" : "本窗全部标签") : (root.lang-en ? "Visible" : "可见窗格");
@@ -1352,6 +1381,8 @@ export component AppWindow inherits Window {
     // --- Session list ------------------------------------------------------
     in property <[SessionInfo]> sessions;
     // New-tab launch menu (#427): local shells and the agent CLIs found here.
+    callback saved-ssh-items() -> [LaunchItem];
+    callback change-launch-options(bool, bool, bool, bool);
     in property <[LaunchItem]> launch-shells;
     in property <[LaunchItem]> agents;
     // Settings → AI agents: user-defined launchers for undetected agents.
@@ -1746,6 +1777,7 @@ export component AppWindow inherits Window {
     // is now active.  Fired on every active-tab change, UI- or code-driven.
     callback refresh-sidebar();
     changed active-tab-id => {
+        if root.focus-height > 0px { root.refresh-workspace(); }
         HoverHint.label = "";
         root.refresh-sidebar();
         // The newly active tab may carry its own SFTP panel / collapsed state,
@@ -2762,7 +2794,17 @@ export component AppWindow inherits Window {
                             text: root.focus-id == root.active-tab-id ? root.focus-info : "";
                             color: Theme.text-primary; font-size: 12px; vertical-alignment: center;
                         }
-                        if central-card.width > 840px && !root.sync-hint : Text {
+                        if root.show-grid && central-card.width > 770px : GridReading {
+                            icon: "\u{E3EC}";
+                            value: root.focus-grid.cols + "×" + root.focus-grid.rows;
+                            hint: root.lang-en ? "Terminal size (columns × rows)" : "终端尺寸（列 × 行）";
+                        }
+                        if root.show-grid && central-card.width > 860px : GridReading {
+                            icon: "\u{E3B4}";
+                            value: root.focus-grid.row + "," + root.focus-grid.col;
+                            hint: root.lang-en ? "Cursor position (row, column)" : "光标位置（行，列）";
+                        }
+                        if central-card.width > 990px && !root.sync-hint : Text {
                             text: root.panes.length + (root.lang-en ? " panes · " : " 窗格 · ") + root.terminals.length + (root.lang-en ? " sessions" : " 会话");
                             color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                         }
@@ -2804,6 +2846,12 @@ export component AppWindow inherits Window {
                         // this row so tabs don't slide underneath them (#122).
                         reserve-right: pane.reserve-right;
                         show-new-tab: !root.welcome-as-sidebar;
+                        lang-en: root.lang-en;
+                        saved-ssh-items => { return root.saved-ssh-items(); }
+                        open-saved(id, force) => {
+                            root.pane-focus(pane.id);
+                            root.select-session(id, force);
+                        }
                         launch-shells: root.launch-shells;
                         launch-agents: root.agents;
                         can-merge-pane: root.panes.length > 1;
@@ -2813,8 +2861,7 @@ export component AppWindow inherits Window {
                             && root.tab-drag-px >= pane.x
                             && root.tab-drag-px <= pane.x + pane.w
                             && root.tab-drag-py >= pane.y
-                            // The strip row is the TabBar's own 36px.
-                            && root.tab-drag-py <= pane.y + 36px;
+                            && root.tab-drag-py < pane.y + Theme.tab-height;
                         ext-drag-x: root.tab-drag-px - pane.x;
                         tab-selected(id) => { root.pane-tab-selected(pane.id, id); }
                         tab-closed(id) => { root.pane-tab-closed(pane.id, id); }
@@ -6740,6 +6787,8 @@ export component AppWindow inherits Window {
                     confirm-busy-tab: root.confirm-busy-tab;
                     set-tab-options(a,b) => { root.set-tab-options(a,b); }
                     set-exit-options(a,b) => { root.set-exit-options(a,b); }
+                    change-launch-options(a,b,c,d) => { root.change-launch-options(a,b,c,d); }
+                    set-tab-density(i) => { root.set-tab-density(i); }
                     panel-density: root.panel-density;
                     panel-border: root.panel-border;
                     set-panel-geometry(d,b) => { root.set-panel-geometry(d,b); }

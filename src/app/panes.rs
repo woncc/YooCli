@@ -568,25 +568,25 @@ fn set_central_insets(w: &AppWindow, [left, top, right, bottom]: [f32; 4]) {
 /// outside every pane. The 30% edge bands trigger a split; the tab strip and
 /// middle drop into the pane's tab group.
 pub(super) fn drag_target(
+    strip: f32,
     layout: &crate::layout::Layout,
     content: (f32, f32),
     x: f32,
     y: f32,
 ) -> Option<(u64, &'static str, (f32, f32, f32, f32))> {
-    const STRIP: f32 = 36.0;
     const EDGE: f32 = 0.30;
     let (cw, ch) = (content.0.max(1.0), content.1.max(1.0));
     let (panes, _) = layout.flatten(0.0, 0.0, cw, ch);
     let p = panes
         .iter()
         .find(|p| x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?;
-    let body_top = p.y + STRIP;
+    let body_top = p.y + strip;
     if y < body_top {
         let ix = x.clamp(p.x + 3.0, p.x + p.w - 3.0) - 3.0;
-        return Some((p.id, "tabstrip", (ix, p.y + 4.0, 6.0, STRIP - 8.0)));
+        return Some((p.id, "tabstrip", (ix, p.y + 4.0, 6.0, strip - 8.0)));
     }
     let bw = p.w.max(1.0);
-    let bh = (p.h - STRIP).max(1.0);
+    let bh = (p.h - strip).max(1.0);
     let rx = (x - p.x) / bw;
     let ry = (y - body_top) / bh;
     let (dl, dr, dt, db) = (rx, 1.0 - rx, ry, 1.0 - ry);

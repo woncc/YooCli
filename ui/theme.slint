@@ -537,6 +537,12 @@ export global Theme {
     // terminal and telemetry share their edges and are divided by a 1px rule,
     // with no gap and no rounding inside the window. Only classic keeps the
     // floating-card geometry (and flat-panels still zeroes it on demand).
+    in-out property <bool> launch-menu-enabled: true;
+    in-out property <bool> launch-ssh-enabled: true;
+    in-out property <bool> launch-shells-enabled: true;
+    in-out property <bool> launch-agents-enabled: true;
+    in-out property <int> tab-density: 0;
+    out property <length> tab-height: root.tab-density == 2 ? 26px : root.tab-density == 1 ? 30px : 36px;
     in-out property <int> panel-density: 0;
     in-out property <int> panel-border: 1;
     out property <length> panel-stroke: root.panel-border * 1px;
@@ -578,8 +584,18 @@ export component TerminalMeasure inherits Rectangle {
         font-weight: Theme.asian-bold ? 700 : 400;
         opacity: 0; y: -200px; width: 0px; height: 0px;
     }
+    // A shared baseline leaves room for the taller ascender and deeper
+    // descender. Distribute line spacing evenly above and below the text.
+    property <length> primary-ascent: cell-probe.font-metrics.ascent;
+    property <length> asian-ascent: asian-probe.font-metrics.ascent;
+    property <bool> align-faces: Theme.custom-asian && primary-ascent > 0px && asian-ascent > 0px;
+    property <length> ascent: max(primary-ascent, asian-ascent);
+    property <length> descent: max(-cell-probe.font-metrics.descent, -asian-probe.font-metrics.descent);
+    property <length> baseline: ascent + (cell-h - ascent - descent) / 2;
+    out property <length> primary-y: align-faces ? baseline - primary-ascent : 0px;
+    out property <length> asian-y: align-faces ? baseline - asian-ascent : 0px;
     property <length> primary-advance: cell-probe.preferred-width / 50;
     out property <length> cell-w: max(1px, max(primary-advance, Theme.custom-asian ? asian-probe.preferred-width / 2 : 0px) + Theme.tracking);
     out property <length> extra-advance: cell-w - primary-advance;
-    out property <length> cell-h: max(1px, max(cell-probe.preferred-height, Theme.custom-asian ? asian-probe.preferred-height : 0px) * root.terminal-line-spacing);
+    out property <length> cell-h: max(1px, max(cell-probe.preferred-height, Theme.custom-asian ? asian-probe.preferred-height : 0px, align-faces ? ascent + descent : 0px) * root.terminal-line-spacing);
 }

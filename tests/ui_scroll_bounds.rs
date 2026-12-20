@@ -33,6 +33,7 @@ slint::slint! {
             start-page: root.page;
             lang-en: root.lang-en;
             is-windows: true;
+            term-font-size: 13px;
             update-china-tz: true;
             update-mirrors: root.mirrors;
             update-status: root.long-status;

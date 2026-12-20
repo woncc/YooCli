@@ -1143,8 +1143,8 @@ export component TerminalView inherits Rectangle {
                             // Auto-sized Text (no width/height bindings) so its
                             // layout never re-enters parley's FontContext.
                             if !span.emoji : Text {
-                                x: 0px;
-                                y: 0px;
+                                x: parent.asian && span.cells == 2 ? (parent.width - self.preferred-width) / 2 : 0px;
+                                y: parent.asian ? measurement.asian-y : measurement.primary-y;
                                 text: span.text;
                                 color: span.fg;
                                 // CJK spans use the CJK-capable UI font: the mono

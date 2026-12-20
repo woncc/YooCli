@@ -1461,6 +1461,20 @@ pub(super) fn wire_session_callbacks(
         let statuses = tab_statuses.clone();
         let layout = layout.clone();
         let guard = repeat_guard.clone();
+        // Query on open so a sidebar search never limits the available hosts.
+        let saved = store.clone();
+        window.on_saved_ssh_items(move || {
+            let store = saved.borrow();
+            let mut sessions: Vec<_> = store.sessions().iter()
+                .filter(|s| s.kind == SessionKind::Ssh).collect();
+            sessions.sort_by_key(|s| (&s.group, &s.name));
+            let items = sessions.into_iter().map(|s| LaunchItem {
+                id: s.id.clone().into(),
+                name: if s.group.is_empty() { s.name.clone() }
+                      else { format!("{} / {}", s.group, s.name) }.into(),
+            }).collect::<Vec<_>>();
+            ModelRc::from(Rc::new(VecModel::from(items)))
+        });
         window.on_select_session(move |session, force| {
             let Some(w) = weak.upgrade() else { return };
             if !force && w.get_reuse_session_tab() {

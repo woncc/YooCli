@@ -9,7 +9,7 @@ fn wrapped_hist_line(s: &str) -> Line {
     (s.to_string(), Vec::new(), true)
 }
 
-fn make_buf(
+pub(super) fn make_buf(
     rows: u16,
     cols: u16,
     history: &[&str],

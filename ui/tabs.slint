@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconButton } from "widgets.slint";
 
@@ -50,9 +51,9 @@ component SingleTab inherits Rectangle {
     // The dragged original (dimmed in place) and its ghost share the lifted look.
     property <bool> lifted: root.dragging || root.ghost;
 
-    height: 30px;
+    height: Theme.tab-height - 6px;
     width: self.preferred-width;
-    border-radius: Theme.radius-sm;
+    border-radius: min(Theme.radius-sm, Theme.tab-height / 6);
     // Styled skins drop the 2px outline: a boxed tab reads as a button, while
     // the design wants a surface with a light line under the label.
     border-width: Theme.skin-styled ? 0px : (active ? 2px : 0px);
@@ -145,7 +146,7 @@ component SingleTab inherits Rectangle {
 
         // Status indicator
         Rectangle {
-            width: 8px; height: 8px;
+            width: Theme.tab-density == 2 ? 6px : 8px; height: self.width;
             y: (parent.height - self.height) / 2;
             border-radius: 4px;
             // Editor tabs (#494): accent while there are unsaved edits.
@@ -287,9 +288,10 @@ export component TabBar inherits Rectangle {
     in property <[TabInfo]> tabs;
     in property <string> active-id;
     in property <bool> show-new-tab: true;
-    // Warp-style launch menu next to "+" (#427): local shells, then the agent
-    // CLIs installed on this machine. Shown even when "+" is hidden (welcome
-    // page docked as a sidebar), since it is the only way to start them there.
+    in property <bool> lang-en;
+    callback saved-ssh-items() -> [LaunchItem];
+    callback open-saved(string, bool);
+    property <[LaunchItem]> saved-items;
     in property <[LaunchItem]> launch-shells;
     in property <[LaunchItem]> launch-agents;
     in property <bool> can-merge-pane: false;
@@ -353,7 +355,7 @@ export component TabBar inherits Rectangle {
     property <bool> menu-target-local;
     property <bool> menu-target-logging;
 
-    height: 36px;
+    height: Theme.tab-height;
     // The board's strip is the rail's own surface (#0c0f13); only the active
     // tab steps up to #14181e. Using bg-panel-alt here made the strip and the
     // active tab the same colour, which erased the step.
@@ -585,22 +587,23 @@ export component TabBar inherits Rectangle {
                 }
                 if root.show-new-tab : IconButton {
                     glyph: "+";
-                    size: 28px;
+                    size: Theme.tab-height - 8px;
                     y: (parent.height - self.height) / 2;
                     clicked => { root.new-tab(); }
                 }
-                IconButton {
+                if Theme.launch-menu-enabled && (Theme.launch-ssh-enabled || Theme.launch-shells-enabled || Theme.launch-agents-enabled) : IconButton {
                     glyph: "\u{E5CF}";   // expand_more
                     font-family: "Material Icons";
                     width: 20px;
-                    height: 28px;
+                    height: Theme.tab-height - 8px;
                     y: (parent.height - self.height) / 2;
                     accessible-role: button;
-                    accessible-label: @tr("Open a terminal or AI agent");
+                    accessible-label: @tr("Open a session");
                     clicked => {
                         root.launch-menu-x = self.absolute-position.x - root.absolute-position.x;
                         root.launch-menu-y = self.absolute-position.y - root.absolute-position.y
                             + self.height + 2px;
+                        root.saved-items = Theme.launch-ssh-enabled ? root.saved-ssh-items() : [];
                         launch-menu.show();
                     }
                 }
@@ -617,7 +620,7 @@ export component TabBar inherits Rectangle {
                 x: root.ghost-x;
                 y: 0px;
                 width: root.drag-width;
-                height: 30px;
+                height: Theme.tab-height - 6px;
             }
         }
 
@@ -657,8 +660,9 @@ export component TabBar inherits Rectangle {
     launch-menu := PopupWindow {
         x: root.launch-menu-x;
         y: root.launch-menu-y;
-        width: 220px;
-        height: launch-list.preferred-height;
+        width: 274px;
+        close-policy: close-on-click-outside;
+        height: min(340px, launch-list.preferred-height + 4px);
         Rectangle {
             background: Theme.popup-bg;
             border-radius: Theme.radius-sm;
@@ -666,39 +670,51 @@ export component TabBar inherits Rectangle {
             border-color: Theme.border-strong;
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000060;
-            launch-list := VerticalLayout {
-                padding: 4px;
-                spacing: 1px;
-                if root.launch-shells.length > 0 : LaunchMenuHeading {
-                    text: @tr("Terminal");
-                }
-                for shell in root.launch-shells : LaunchMenuItem {
-                    glyph: "\u{EB8E}";   // terminal
-                    label: shell.name;
-                    clicked => { root.launch(shell.id); }
-                }
-                if root.launch-shells.length > 0 : Rectangle {
-                    height: 9px;
-                    Rectangle {
-                        y: 4px;
-                        height: 1px;
-                        background: Theme.border-subtle;
+            scroll := ScrollView {
+                content-width: self.visible-width;
+                content-height: launch-list.preferred-height;
+                launch-list := VerticalLayout {
+                    width: scroll.visible-width;
+                    padding: 4px;
+                    spacing: 1px;
+                    if Theme.launch-ssh-enabled : LaunchMenuHeading {
+                        text: root.saved-items.length == 0 ? (root.lang-en ? "No saved SSH sessions" : "暂无已保存的 SSH 会话")
+                            : (root.lang-en ? "SSH · + opens a new tab" : "SSH · 点击 ＋ 新开标签页");
                     }
-                }
-                LaunchMenuHeading {
-                    text: @tr("AI agents");
-                }
-                for agent in root.launch-agents : LaunchMenuItem {
-                    glyph: "\u{F06C}";   // smart_toy
-                    label: agent.name;
-                    clicked => { root.launch(agent.id); }
-                }
-                // Always offered, so an agent meatshell does not detect can
-                // be added by hand.
-                LaunchMenuItem {
-                    glyph: "\u{E8B8}";   // settings
-                    label: @tr("Customize…");
-                    clicked => { root.customize-agents(); }
+                    for item[i] in root.saved-items : HorizontalLayout {
+                        height: 30px;
+                        LaunchMenuItem {
+                            horizontal-stretch: 1; min-width: 0px;
+                            glyph: "\u{E30A}";
+                            label: root.mask-list ? "SSH " + (i + 1) + " · ****" : item.name;
+                            clicked => { root.open-saved(item.id, false); launch-menu.close(); }
+                        }
+                        IconButton {
+                            glyph: "+"; size: 26px;
+                            accessible-role: button;
+                            accessible-label: root.lang-en ? "Open in new tab" : "新开标签页";
+                            clicked => { root.open-saved(item.id, true); launch-menu.close(); }
+                        }
+                    }
+                    if Theme.launch-shells-enabled && root.launch-shells.length > 0 : LaunchMenuHeading {
+                        text: @tr("Terminal");
+                    }
+                    for shell in (Theme.launch-shells-enabled ? root.launch-shells : []) : LaunchMenuItem {
+                        glyph: "\u{EB8E}";
+                        label: shell.name;
+                        clicked => { root.launch(shell.id); launch-menu.close(); }
+                    }
+                    if Theme.launch-agents-enabled : LaunchMenuHeading { text: @tr("AI agents"); }
+                    for agent in (Theme.launch-agents-enabled ? root.launch-agents : []) : LaunchMenuItem {
+                        glyph: "\u{F06C}";
+                        label: agent.name;
+                        clicked => { root.launch(agent.id); launch-menu.close(); }
+                    }
+                    if Theme.launch-agents-enabled : LaunchMenuItem {
+                        glyph: "\u{E8B8}";
+                        label: @tr("Customize…");
+                        clicked => { root.customize-agents(); launch-menu.close(); }
+                    }
                 }
             }
         }

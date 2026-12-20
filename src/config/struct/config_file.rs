@@ -457,6 +457,17 @@ pub struct ConfigFile {
     /// 0 = original spacing, 1 = medium, 2 = compact.
     #[serde(default)]
     pub panel_density: u8,
+    #[serde(default)]
+    pub hide_launch_menu: bool,
+    #[serde(default)]
+    pub hide_launch_ssh: bool,
+    #[serde(default)]
+    pub hide_launch_shells: bool,
+    #[serde(default)]
+    pub hide_launch_agents: bool,
+    /// 0 = 36px, 1 = 30px, 2 = 26px.
+    #[serde(default)]
+    pub tab_density: u8,
     /// Extra logical pixels above the original 1px stroke.
     #[serde(default)]
     pub panel_border_extra: u8,

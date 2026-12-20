@@ -730,6 +730,11 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         window.set_confirm_active_exit(s.confirm_active_exit());
         window.set_reuse_session_tab(!s.cache.always_new_session_tab);
         window.set_confirm_busy_tab(s.cache.confirm_busy_tab);
+        window.set_launch_menu_enabled(!s.cache.hide_launch_menu);
+        window.set_launch_ssh_enabled(!s.cache.hide_launch_ssh);
+        window.set_launch_shells_enabled(!s.cache.hide_launch_shells);
+        window.set_launch_agents_enabled(!s.cache.hide_launch_agents);
+        window.set_tab_density(s.cache.tab_density.min(2).into());
         window.set_panel_density(s.panel_density());
         window.set_panel_border(s.panel_border());
         window.set_flat_panels(s.flat_panels());
@@ -862,6 +867,50 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
                     super::resource_ui::sync_editor_theme(&w, &e);
                 }
             }
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_change_launch_options(move |menu, ssh, shells, agents| {
+            {
+                let mut s = store.borrow_mut();
+                s.cache.hide_launch_menu = !menu;
+                s.cache.hide_launch_ssh = !ssh;
+                s.cache.hide_launch_shells = !shells;
+                s.cache.hide_launch_agents = !agents;
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist launch menu: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_launch_menu_enabled(menu);
+                    w.set_launch_ssh_enabled(ssh);
+                    w.set_launch_shells_enabled(shells);
+                    w.set_launch_agents_enabled(agents);
+                }
+            });
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_tab_density(move |value| {
+            let density = value.clamp(0, 2);
+            {
+                let mut s = store.borrow_mut();
+                s.cache.tab_density = density as u8;
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist tab height: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_tab_density(density);
+                    w.invoke_dock_layout_changed();
+                }
+            });
         });
     }
     {

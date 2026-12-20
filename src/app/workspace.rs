@@ -2,6 +2,15 @@
 use super::*;
 use crate::terminal::ScreenDims as _;
 
+// Read the live cursor, not the viewport-relative cursor used for scrollback.
+pub(super) fn grid((rows, cols): (u16, u16), (row, col): (u16, u16)) -> FocusGrid {
+    FocusGrid {
+        rows: rows.into(), cols: cols.into(),
+        row: (i32::from(row) + 1).min(rows.into()),
+        col: (i32::from(col) + 1).min(cols.into()),
+    }
+}
+
 pub(super) fn includes(w: &AppWindow, id: &str) -> bool {
     w.get_sync_input() && w.get_sync_targets().iter().any(|x| x.as_str() == id)
 }
@@ -118,6 +127,7 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
         }
         let id = w.get_active_tab_id();
         let statuses = states.lock().unwrap();
+        let mut reading = FocusGrid::default();
         let mut info = String::new();
         let mut target = String::new();
         if let Some(s) = statuses.get(id.as_str()) {
@@ -135,11 +145,15 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
                 info.push_str(if s.is_rdp { "RDP" } else { "TTY" });
             }
             if let Some(buf) = term_buf(&bufs, &id) {
-                let (rows, cols) = buf.lock().unwrap().parser.screen().dims();
-                info.push_str(&format!("  {cols}×{rows}"));
+                let buf = buf.lock().unwrap();
+                let screen = buf.parser.screen();
+                if !s.is_rdp {
+                    reading = grid(screen.dims(), screen.cursor_position());
+                }
             }
             info.push_str(&format!("  {state}"));
         }
+        if w.get_focus_grid() != reading { w.set_focus_grid(reading); }
         if w.get_focus_id() != id { w.set_focus_id(id); }
         if w.get_focus_info().as_str() != info { w.set_focus_info(info.into()); }
         if w.get_focus_target().as_str() != target { w.set_focus_target(target.into()); }
@@ -149,6 +163,14 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grid_starts_at_one_and_clamps_pending_wrap() {
+        let start = grid((30, 102), (0, 0));
+        assert_eq!((start.row, start.col), (1, 1));
+        let end = grid((30, 102), (29, 102));
+        assert_eq!((end.row, end.col), (30, 102));
+    }
+
     #[test]
     fn broadcast_requires_source_and_every_recipient() {
         let ids = ["a".to_string(), "b".to_string()];
@@ -161,7 +183,18 @@ mod tests {
 
 #[cfg(test)]
 mod layout_tests {
+    use super::drag_target;
     use crate::layout::Layout;
+
+    #[test]
+    fn drag_uses_the_visible_tab_strip_height() {
+        let layout = Layout::new(vec!["a".into()], "a".into());
+        for height in [26., 30., 36.] {
+            let zone = |y| drag_target(height, &layout, (800., 600.), 400., y).unwrap().1;
+            assert_eq!(zone(height - 1.), "tabstrip");
+            assert_eq!(zone(height), "up");
+        }
+    }
 
     #[test]
     fn presets_preserve_focus_and_background_tabs() {
@@ -232,7 +265,16 @@ mod window_tests {
                 });
                 terms.push(TerminalState { id: id.into(), ..Default::default() });
             }
-            wire(&w, &handles, &states, &TermBuffers::default());
+            let buffers = TermBuffers::default();
+            for (id, text) in [("a", "abc"), ("b", "abcdef")] {
+                let buf = crate::app::selection_tests::make_buf(24, 80, &[], &[text], 0);
+                buffers.lock().unwrap().insert(id.into(), Arc::new(Mutex::new(buf)));
+            }
+            wire(&w, &handles, &states, &buffers);
+            for (index, height) in [(0, 36.), (1, 30.), (2, 26.), (0, 36.)] {
+                w.set_tab_density(index);
+                assert_eq!(w.get_tab_height(), height);
+            }
             w.set_dock_central_w(1120.);
             w.set_dock_central_h(602.);
             w.set_central_inset_top(0.);
@@ -250,6 +292,11 @@ mod window_tests {
             w.show().unwrap();
             adapter.set_size(slint::PhysicalSize::new(1120, 640));
             slint::platform::update_timers_and_animations();
+            for (id, col) in [("b", 7), ("welcome", 0), ("a", 4)] {
+                w.set_active_tab_id(id.into());
+                w.invoke_refresh_workspace();
+                assert_eq!(w.get_focus_grid().col, col);
+            }
             w.invoke_set_sync_input(true);
             assert!(w.invoke_validate_sync("a".into()));
             assert!(includes(&w, "b"));

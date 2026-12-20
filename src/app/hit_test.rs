@@ -312,8 +312,8 @@ pub(super) fn active_terminal_panel_rects(
         .filter_map(|i| terms.row_data(i))
         .find(|t| t.id.as_str() == active.as_str())?;
 
-    // Terminal fullscreen hides the 36px tab strip (#495).
-    let top = if win.get_term_fullscreen() { 4.0 } else { 40.0 }
+    // Terminal fullscreen hides the tab strip (#495).
+    let top = 4.0 + if win.get_term_fullscreen() { 0.0 } else { win.get_tab_height() }
         + if super::workspace::includes(win, &active) { 22.0 } else { 0.0 };
     Some((
         active,

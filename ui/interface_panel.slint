@@ -1010,6 +1010,8 @@ export component InterfacePanel inherits Rectangle {
     in property <bool> flat-panels;
     in property <int> panel-density;
     in property <int> panel-border;
+    callback change-launch-options(bool, bool, bool, bool);
+    callback set-tab-density(int);
     callback set-panel-geometry(int, int);
     callback set-flat-panels(bool);
     in property <bool> close-to-tray;
@@ -1775,7 +1777,7 @@ export component InterfacePanel inherits Rectangle {
                         width: max(0px, parent.width - parent.left-pad - parent.right-pad);
                         height: parent.row-h * 3; clip: true;
                         Text {
-                            x: 0px; y: 0px;
+                            x: 0px; y: preview-grid.primary-y;
                             text: "YooCli ~$ echo 0123  ──  AaBb";
                             font-family: Theme.term-font-family; font-size: Theme.term-font-size;
                             font-weight: Theme.term-font-bold ? 700 : 400;
@@ -1785,13 +1787,13 @@ export component InterfacePanel inherits Rectangle {
                             x: index * self.width; y: preview-grid.cell-h;
                             width: preview-grid.cell-w * 2; height: preview-grid.cell-h; clip: true;
                             Text {
-                                x: 0px; y: 0px; text: glyph;
+                                x: (parent.width - self.preferred-width) / 2; y: preview-grid.asian-y; text: glyph;
                                 font-family: Theme.asian-family; font-size: Theme.asian-size(Theme.term-font-size / 1px);
                                 font-weight: Theme.asian-bold ? 700 : 400; color: Theme.term-fg;
                             }
                         }
                         Text {
-                            x: 0px; y: parent.height * 2 / 3;
+                            x: 0px; y: parent.height * 2 / 3 + preview-grid.primary-y;
                             text: "[ANSI] Bold  0O 1Il  # +";
                             font-family: Theme.term-font-family; font-size: Theme.term-font-size;
                             font-weight: 700; color: Theme.term-fg; letter-spacing: preview-grid.extra-advance;
@@ -2582,6 +2584,17 @@ export component InterfacePanel inherits Rectangle {
                 
                 Rectangle { height: 16px; }
                 SectionHeader { text: root.lang-en ? "PANELS" : "面板"; height: 22px; }
+                SettingRow {
+                    label: root.lang-en ? "Tab bar height" : "标签栏高度";
+                    desc: root.lang-en ? "Applies to all windows, including focus mode." : "所有窗口和专注模式共用，选择标准可恢复默认高度。";
+                    ComboBox {
+                        width: 150px;
+                        model: root.lang-en ? ["Default · 36 px", "Compact · 30 px", "Slim · 26 px"]
+                                            : ["标准 · 36 px", "紧凑 · 30 px", "极窄 · 26 px"];
+                        current-index: Theme.tab-density;
+                        selected(v) => { root.set-tab-density(self.current-index); }
+                    }
+                }
                 SettingRow {
                     label: root.lang-en ? "Panel density" : "面板密度";
                     desc: root.lang-en ? "Adjust card gaps and inner spacing. Flush layouts keep their edges joined." : "调整卡片间距和面板留白。扁平布局仍保持贴边。";
@@ -3628,6 +3641,35 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: root.remember-window;
                         toggled(v) => { root.remember-window = v; root.set-remember-window(v); }
+                    }
+                }
+                SectionHeader { text: root.lang-en ? "TAB BAR" : "标签栏"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Show launch menu" : "显示启动菜单";
+                    Switch {
+                        on: Theme.launch-menu-enabled;
+                        toggled(v) => { root.change-launch-options(v, Theme.launch-ssh-enabled, Theme.launch-shells-enabled, Theme.launch-agents-enabled); }
+                    }
+                }
+                if Theme.launch-menu-enabled : SettingRow {
+                    label: root.lang-en ? "Saved SSH sessions" : "已保存的 SSH 会话";
+                    Switch {
+                        on: Theme.launch-ssh-enabled;
+                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, v, Theme.launch-shells-enabled, Theme.launch-agents-enabled); }
+                    }
+                }
+                if Theme.launch-menu-enabled : SettingRow {
+                    label: root.lang-en ? "Local terminals" : "本地终端";
+                    Switch {
+                        on: Theme.launch-shells-enabled;
+                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, Theme.launch-ssh-enabled, v, Theme.launch-agents-enabled); }
+                    }
+                }
+                if Theme.launch-menu-enabled : SettingRow {
+                    label: root.lang-en ? "AI agents" : "AI 智能体";
+                    Switch {
+                        on: Theme.launch-agents-enabled;
+                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, Theme.launch-ssh-enabled, Theme.launch-shells-enabled, v); }
                     }
                 }
                 SectionHeader { text: root.lang-en ? "SIDEBARS" : "侧栏"; height: 24px; }

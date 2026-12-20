@@ -527,7 +527,7 @@ pub(super) fn wire_tab_callbacks(
                         w.set_drag_active(false);
                         return;
                     }
-                    match drag_target(&layout.borrow(), content_size.get(), x, y) {
+                    match drag_target(w.get_tab_height(), &layout.borrow(), content_size.get(), x, y) {
                         Some((_, _, (hx, hy, hw, hh))) => {
                             w.set_drag_active(true);
                             w.set_drag_hl_x(hx);
@@ -576,7 +576,8 @@ pub(super) fn wire_tab_callbacks(
             if handle_global_tab_drag_drop(&core, window_id, &tab_id, x, y) {
                 return;
             }
-            let target = drag_target(&layout.borrow(), content_size.get(), x, y);
+            let Some(window) = weak.upgrade() else { return };
+            let target = drag_target(window.get_tab_height(), &layout.borrow(), content_size.get(), x, y);
             if let Some((pane, zone, _)) = target {
                 let mut lay = layout.borrow_mut();
                 let src = lay.leaf_of_tab(&tab_id);
