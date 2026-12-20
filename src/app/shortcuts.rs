@@ -68,6 +68,8 @@ impl ActionDef {
 
 /// Every rebindable action, in dialog order.
 pub(crate) const ACTIONS: &[ActionDef] = &[
+    ActionDef { id: "new-tab", section: Section::Tabs, en: "New tab", zh: "新建标签页",
+        default_pc: "Ctrl+Shift+T", default_mac: "Cmd+Shift+T" },
     ActionDef { id: "next-tab", section: Section::Tabs, en: "Next tab", zh: "下一个标签页",
         default_pc: "Ctrl+Tab", default_mac: "Ctrl+Tab" },
     ActionDef { id: "prev-tab", section: Section::Tabs, en: "Previous tab", zh: "上一个标签页",

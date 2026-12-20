@@ -157,6 +157,7 @@ fn build_ui(
     )]))));
     ui.set_tabs(ModelRc::from(Rc::new(VecModel::from(vec![tab("t1")]))));
     ui.set_panes(ModelRc::from(Rc::new(VecModel::from(vec![PaneInfo {
+        picker: false,
         id: 0,
         x: 0.0,
         y: 0.0,

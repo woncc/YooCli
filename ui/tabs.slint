@@ -6,18 +6,11 @@ export struct TabInfo {
     id: string,
     title: string,
     title_len: int,
-    kind: string,   // "welcome" | "terminal" | "editor" (#494)
+    kind: string,   // welcome, picker, terminal, rdp or editor
     // terminal: session connected. editor: no unsaved edits.
     connected: bool,
     // terminal: a local shell, which can save the ssh it runs (#501).
     local: bool,
-}
-
-// One entry of the new-tab launch menu (#427): a local shell ("system:…") or
-// an installed agent CLI ("agent:…"), opened through connect-session.
-export struct LaunchItem {
-    id: string,
-    name: string,
 }
 
 // --- SingleTab -------------------------------------------------------------
@@ -204,8 +197,8 @@ component SingleTab inherits Rectangle {
     }
 }
 
-// --- New-tab launch menu item (#427) ----------------------------------------
-component LaunchMenuItem inherits Rectangle {
+// Open tabs, in pane order.
+component TabSwitchItem inherits Rectangle {
     in property <string> glyph;   // Material Icons codepoint
     in property <string> label;
     callback clicked();
@@ -242,17 +235,26 @@ component LaunchMenuItem inherits Rectangle {
     }
 }
 
-// Muted section heading inside the launch menu.
-component LaunchMenuHeading inherits HorizontalLayout {
-    in property <string> text;
-    height: 24px;
-    padding-left: 10px;
+component ScrollStep inherits Rectangle {
+    in property <string> label;
+    callback step();
+    width: 24px;
+    border-radius: Theme.radius-sm;
+    background: press.has-hover ? Theme.bg-hover : transparent;
     Text {
-        text: root.text;
-        color: Theme.text-muted;
-        font-size: Theme.fs-xs;
-        font-weight: 600;
-        vertical-alignment: center;
+        text: root.label; color: Theme.text-primary;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    press := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.step(); }
+        }
+    }
+    Timer {
+        running: press.pressed && press.has-hover;
+        interval: 100ms;
+        triggered => { root.step(); }
     }
 }
 
@@ -287,13 +289,7 @@ export component TabBar inherits Rectangle {
     in property <bool> mask-list;
     in property <[TabInfo]> tabs;
     in property <string> active-id;
-    in property <bool> show-new-tab: true;
     in property <bool> lang-en;
-    callback saved-ssh-items() -> [LaunchItem];
-    callback open-saved(string, bool);
-    property <[LaunchItem]> saved-items;
-    in property <[LaunchItem]> launch-shells;
-    in property <[LaunchItem]> launch-agents;
     in property <bool> can-merge-pane: false;
     // Keep this much clear on the right so tabs don't slide under the app's
     // top-right toolbar icons, which are positioned over the tab row (#122).
@@ -311,9 +307,6 @@ export component TabBar inherits Rectangle {
     callback tab-selected(string);
     callback tab-closed(string);
     callback new-tab();
-    callback launch(string /* session id */);
-    // "Customize…" in the launch menu: open Settings → AI agents (#427).
-    callback customize-agents();
     // Drag-to-reorder (#408), committed exactly once on drop: move the tab at
     // `from` to `to`, where `to` is the insertion index AFTER `from` has been
     // removed from the list.
@@ -469,12 +462,18 @@ export component TabBar inherits Rectangle {
         }
     }
 
-    // True only when the tabs are wider than the available strip width (#122).
-    // Computed from the TabBar's own width (set by the parent), not flick.width,
-    // so showing the arrows (which shrink the flickable) can't feed back into this
-    // condition and form a binding loop. The 64px allows for the two arrows.
-    property <bool> tab-overflow:
-        strip.preferred-width > root.width - root.reserve-right - 64px;
+    // Padding, four gaps, plus, switcher. Reserve two more slots on overflow.
+    property <length> available: max(0px, root.width - root.reserve-right - 14px - (Theme.tab-height - 8px) - 24px);
+    property <bool> tab-overflow: strip.preferred-width > root.available;
+    function scroll-by(delta: length) {
+        flick.content-x = clamp(flick.content-x + delta, flick.width - flick.content-width, 0px);
+    }
+    property <int> reveal;
+    changed active-id => { root.reveal += 1; }
+    changed width => { root.reveal += 1; }
+    property <int> count: root.tabs.length;
+    changed count => { root.reveal += 1; }
+    out property <length> offset: flick.content-x;
 
     // Drag past either end of an overflowing strip to scroll it (Chrome-style).
     // `!reordering` first, and a single read of `flick.width`, so this stays out of
@@ -493,6 +492,7 @@ export component TabBar inherits Rectangle {
     }
 
     HorizontalLayout {
+        width: root.width;
         padding: 3px;
         spacing: 2px;
 
@@ -502,109 +502,106 @@ export component TabBar inherits Rectangle {
             // Non-interactive on purpose (#408): an interactive Flickable delays
             // the press to its children by 100ms and, once the tabs overflow,
             // steals the gesture as soon as it travels 8px — which cancelled the
-            // tab drag and scrolled the strip instead. Wheel / trackpad scrolling
-            // is unaffected (the Flickable still handles wheel events), and the
-            // arrows below remain.
+            // tab drag and scrolled the strip instead.
             interactive: false;
-            horizontal-stretch: 1;
+            width: max(0px, min(strip.preferred-width, root.available - (root.tab-overflow ? 52px : 0px)));
             content-height: self.height;
             content-width: max(self.width, strip.preferred-width);
-            strip := HorizontalLayout {
-                spacing: 2px;
-                alignment: start;
-                // The slot owns the geometry and never moves during a drag; the
-                // tab inside it is what slides. A layout child cannot have its `x`
-                // set (the layout owns it), hence this wrapper.
-                for tab[i] in tabs : Rectangle {
-                    // The strip lays out slots, not the tab visuals. Give each slot
-                    // the tab's intrinsic width so successive tabs cannot overlap.
-                    width: tab-view.preferred-width;
-                    horizontal-stretch: 0;
-                    // Index in the list with the dragged tab removed.
-                    property <int> shifted-index: i < root.drag-from ? i : i - 1;
-                    // Has the ghost's leading edge passed this slot's midpoint in
-                    // the "dragged tab removed" layout? That layout depends only on
-                    // `drag-from`, never on `drag-to`, so the decision can never
-                    // feed back into the let-in animation and oscillate. `self.x` is
-                    // the slot's offset inside the strip, i.e. content space.
-                    property <bool> passed: root.reordering && i != root.drag-from
-                        && root.ghost-x > self.x + self.width / 2
-                            - (i > root.drag-from ? root.drag-width + 2px : 0px);
-                    // Exactly the leading run of slots is "passed", so pushing the
-                    // max/min of the crossed boundaries converges on the insertion
-                    // index however many slots a single move event skipped over.
-                    changed passed => {
-                        if (i != root.drag-from) {
-                            if (self.passed) {
-                                root.drag-to = max(root.drag-to, self.shifted-index + 1);
-                            } else {
-                                root.drag-to = min(root.drag-to, self.shifted-index);
+            TouchArea {
+                width: flick.content-width; height: flick.height;
+                scroll-event(e) => {
+                    root.scroll-by(e.delta-y == 0px ? e.delta-x : e.delta-y > 0px ? 220px : -220px);
+                    accept
+                }
+                strip := HorizontalLayout {
+                    spacing: 2px;
+                    alignment: start;
+                    // The slot owns the geometry and never moves during a drag; the
+                    // tab inside it is what slides. A layout child cannot have its `x`
+                    // set (the layout owns it), hence this wrapper.
+                    for tab[i] in tabs : Rectangle {
+                        property <int> request: root.reveal;
+                        property <bool> pending: true;
+                        changed request => { self.pending = true; }
+                        // Defer geometry reads until after layout. Manual scrolling
+                        // never changes the selection or requests another reveal.
+                        Timer {
+                            running: parent.pending && tab.id == root.active-id;
+                            interval: 1ms;
+                            triggered => {
+                                parent.pending = false;
+                                let left = parent.x + flick.content-x;
+                                root.scroll-by(left < 0px ? -left : min(0px, flick.width - left - parent.width));
                             }
                         }
-                    }
-                    // Same rule for a tab dragged in from another pane, minus the
-                    // removal (nothing leaves this strip).
-                    property <bool> ext-passed:
-                        root.ext-hover && root.ext-content-x > self.x + self.width / 2;
-                    changed ext-passed => {
-                        if (self.ext-passed) {
-                            root.ext-index = max(root.ext-index, i + 1);
-                        } else {
-                            root.ext-index = min(root.ext-index, i);
+                        // The strip lays out slots, not the tab visuals. Give each slot
+                        // the tab's intrinsic width so successive tabs cannot overlap.
+                        width: tab-view.preferred-width;
+                        horizontal-stretch: 0;
+                        // Index in the list with the dragged tab removed.
+                        property <int> shifted-index: i < root.drag-from ? i : i - 1;
+                        // Has the ghost's leading edge passed this slot's midpoint in
+                        // the "dragged tab removed" layout? That layout depends only on
+                        // `drag-from`, never on `drag-to`, so the decision can never
+                        // feed back into the let-in animation and oscillate. `self.x` is
+                        // the slot's offset inside the strip, i.e. content space.
+                        property <bool> passed: root.reordering && i != root.drag-from
+                            && root.ghost-x > self.x + self.width / 2
+                                - (i > root.drag-from ? root.drag-width + 2px : 0px);
+                        // Exactly the leading run of slots is "passed", so pushing the
+                        // max/min of the crossed boundaries converges on the insertion
+                        // index however many slots a single move event skipped over.
+                        changed passed => {
+                            if (i != root.drag-from) {
+                                if (self.passed) {
+                                    root.drag-to = max(root.drag-to, self.shifted-index + 1);
+                                } else {
+                                    root.drag-to = min(root.drag-to, self.shifted-index);
+                                }
+                            }
                         }
-                    }
+                        // Same rule for a tab dragged in from another pane, minus the
+                        // removal (nothing leaves this strip).
+                        property <bool> ext-passed:
+                            root.ext-hover && root.ext-content-x > self.x + self.width / 2;
+                        changed ext-passed => {
+                            if (self.ext-passed) {
+                                root.ext-index = max(root.ext-index, i + 1);
+                            } else {
+                                root.ext-index = min(root.ext-index, i);
+                            }
+                        }
 
-                    tab-view := SingleTab {
-                        x: root.slot-shift(i, parent.passed);
-                        width: parent.width;
-                        height: parent.height;
-                        // The dragged tab leaves a hole; the ghost carries it.
-                        opacity: root.reordering && i == root.drag-from ? 0.0 : 1.0;
-                        animate x { duration: 120ms; easing: ease-out; }
-                        info: tab; mask-list: root.mask-list;
-                        active: tab.id == root.active-id;
-                        selected => { root.tab-selected(tab.id); }
-                        closed => { root.tab-closed(tab.id); }
-                        duplicated => { root.tab-duplicate(tab.id); }
-                        context-requested(ax, ay) => {
-                            root.menu-target = tab.id;
-                            root.menu-ssh-state = root.ssh-tab-state(tab.id);
-                            root.menu-target-kind = tab.kind;
-                            root.menu-target-local = tab.local;
-                            root.menu-target-logging = tab.kind == "terminal" && root.tab-log-active(tab.id);
-                            root.menu-x = ax - root.absolute-position.x;
-                            root.menu-y = ay - root.absolute-position.y;
-                            tab-menu.show();
+                        tab-view := SingleTab {
+                            x: root.slot-shift(i, parent.passed);
+                            width: parent.width;
+                            height: parent.height;
+                            // The dragged tab leaves a hole; the ghost carries it.
+                            opacity: root.reordering && i == root.drag-from ? 0.0 : 1.0;
+                            animate x { duration: 120ms; easing: ease-out; }
+                            info: tab; mask-list: root.mask-list;
+                            active: tab.id == root.active-id;
+                            selected => { root.tab-selected(tab.id); }
+                            closed => { root.tab-closed(tab.id); }
+                            duplicated => { root.tab-duplicate(tab.id); }
+                            context-requested(ax, ay) => {
+                                root.menu-target = tab.id;
+                                root.menu-ssh-state = root.ssh-tab-state(tab.id);
+                                root.menu-target-kind = tab.kind;
+                                root.menu-target-local = tab.local;
+                                root.menu-target-logging = tab.kind == "terminal" && root.tab-log-active(tab.id);
+                                root.menu-x = ax - root.absolute-position.x;
+                                root.menu-y = ay - root.absolute-position.y;
+                                tab-menu.show();
+                            }
+                            drag-begun(offset) => { root.begin-drag(i, offset, parent.width); }
+                            drag-moved(ax, ay) => { root.drag-move(tab.id, ax, ay); }
+                            drag-dropped(ax, ay) => { root.drag-drop(tab.id, ax, ay); }
+                            drag-cancelled => {
+                                root.end-drag();
+                                root.tab-drag-cancel();
+                            }
                         }
-                        drag-begun(offset) => { root.begin-drag(i, offset, parent.width); }
-                        drag-moved(ax, ay) => { root.drag-move(tab.id, ax, ay); }
-                        drag-dropped(ax, ay) => { root.drag-drop(tab.id, ax, ay); }
-                        drag-cancelled => {
-                            root.end-drag();
-                            root.tab-drag-cancel();
-                        }
-                    }
-                }
-                if root.show-new-tab : IconButton {
-                    glyph: "+";
-                    size: Theme.tab-height - 8px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { root.new-tab(); }
-                }
-                if Theme.launch-menu-enabled && (Theme.launch-ssh-enabled || Theme.launch-shells-enabled || Theme.launch-agents-enabled) : IconButton {
-                    glyph: "\u{E5CF}";   // expand_more
-                    font-family: "Material Icons";
-                    width: 20px;
-                    height: Theme.tab-height - 8px;
-                    y: (parent.height - self.height) / 2;
-                    accessible-role: button;
-                    accessible-label: @tr("Open a session");
-                    clicked => {
-                        root.launch-menu-x = self.absolute-position.x - root.absolute-position.x;
-                        root.launch-menu-y = self.absolute-position.y - root.absolute-position.y
-                            + self.height + 2px;
-                        root.saved-items = Theme.launch-ssh-enabled ? root.saved-ssh-items() : [];
-                        launch-menu.show();
                     }
                 }
             }
@@ -624,45 +621,36 @@ export component TabBar inherits Rectangle {
             }
         }
 
-        // Reserved gap for the external top-right toolbar icons (#122).
+        IconButton {
+            glyph: "+"; size: Theme.tab-height - 8px;
+            accessible-role: button;
+            accessible-label: root.lang-en ? "New tab" : "新建标签页";
+            clicked => { root.new-tab(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.tab-overflow : ScrollStep { label: "<"; step => { root.scroll-by(120px); } }
+        if root.tab-overflow : ScrollStep { label: ">"; step => { root.scroll-by(-120px); } }
+        IconButton {
+            glyph: "\u{E5CF}"; font-family: "Material Icons"; size: 24px;
+            accessible-role: button;
+            accessible-label: root.lang-en ? "Switch tab" : "切换标签页";
+            clicked => {
+                root.switch-menu-x = max(0px, self.absolute-position.x - root.absolute-position.x + self.width - 274px);
+                root.switch-menu-y = Theme.tab-height;
+                switch-menu.show();
+            }
+        }
         Rectangle { width: root.reserve-right; }
     }
 
-    // Scroll arrows are absolute overlays so toggling them can't
-    // change the layout that `tab-overflow` reads (avoids a binding loop). Shown
-    // only on overflow, masking the edge tab beneath them (#122).
-    if root.tab-overflow : Rectangle {
-        x: 3px;
-        y: (parent.height - self.height) / 2;
-        width: 26px; height: 26px;
-        background: Theme.bg-panel-alt;
-        IconButton {
-            glyph: "<"; size: 24px;
-            clicked => { flick.content-x = min(0px, flick.content-x + 120px); }
-        }
-    }
-    if root.tab-overflow : Rectangle {
-        x: root.width - root.reserve-right - 29px;
-        y: (parent.height - self.height) / 2;
-        width: 26px; height: 26px;
-        background: Theme.bg-panel-alt;
-        IconButton {
-            glyph: ">"; size: 24px;
-            clicked => {
-                flick.content-x = max(flick.width - flick.content-width, flick.content-x - 120px);
-            }
-        }
-    }
-    // Right-click context menu (v0.5): split this pane by peeling the clicked tab
-    // into a new pane. Splitting needs at least two tabs so the source pane survives.
-    property <length> launch-menu-x;
-    property <length> launch-menu-y;
-    launch-menu := PopupWindow {
-        x: root.launch-menu-x;
-        y: root.launch-menu-y;
+    property <length> switch-menu-x;
+    property <length> switch-menu-y;
+    switch-menu := PopupWindow {
+        x: root.switch-menu-x;
+        y: root.switch-menu-y;
         width: 274px;
         close-policy: close-on-click-outside;
-        height: min(340px, launch-list.preferred-height + 4px);
+        height: min(340px, switch-list.preferred-height + 4px);
         Rectangle {
             background: Theme.popup-bg;
             border-radius: Theme.radius-sm;
@@ -672,48 +660,20 @@ export component TabBar inherits Rectangle {
             drop-shadow-color: #00000060;
             scroll := ScrollView {
                 content-width: self.visible-width;
-                content-height: launch-list.preferred-height;
-                launch-list := VerticalLayout {
+                content-height: switch-list.preferred-height;
+                switch-list := VerticalLayout {
                     width: scroll.visible-width;
                     padding: 4px;
                     spacing: 1px;
-                    if Theme.launch-ssh-enabled : LaunchMenuHeading {
-                        text: root.saved-items.length == 0 ? (root.lang-en ? "No saved SSH sessions" : "暂无已保存的 SSH 会话")
-                            : (root.lang-en ? "SSH · + opens a new tab" : "SSH · 点击 ＋ 新开标签页");
-                    }
-                    for item[i] in root.saved-items : HorizontalLayout {
-                        height: 30px;
-                        LaunchMenuItem {
-                            horizontal-stretch: 1; min-width: 0px;
-                            glyph: "\u{E30A}";
-                            label: root.mask-list ? "SSH " + (i + 1) + " · ****" : item.name;
-                            clicked => { root.open-saved(item.id, false); launch-menu.close(); }
+                    for tab[i] in root.tabs : TabSwitchItem {
+                        glyph: tab.id == root.active-id ? "\u{E5CA}" : "";
+                        label: root.mask-list && !tab.local && tab.kind != "welcome" && tab.kind != "picker"
+                            ? (i + 1) + " · ****" : tab.title;
+                        clicked => {
+                            root.reveal += 1;
+                            root.tab-selected(tab.id);
+                            switch-menu.close();
                         }
-                        IconButton {
-                            glyph: "+"; size: 26px;
-                            accessible-role: button;
-                            accessible-label: root.lang-en ? "Open in new tab" : "新开标签页";
-                            clicked => { root.open-saved(item.id, true); launch-menu.close(); }
-                        }
-                    }
-                    if Theme.launch-shells-enabled && root.launch-shells.length > 0 : LaunchMenuHeading {
-                        text: @tr("Terminal");
-                    }
-                    for shell in (Theme.launch-shells-enabled ? root.launch-shells : []) : LaunchMenuItem {
-                        glyph: "\u{EB8E}";
-                        label: shell.name;
-                        clicked => { root.launch(shell.id); launch-menu.close(); }
-                    }
-                    if Theme.launch-agents-enabled : LaunchMenuHeading { text: @tr("AI agents"); }
-                    for agent in (Theme.launch-agents-enabled ? root.launch-agents : []) : LaunchMenuItem {
-                        glyph: "\u{F06C}";
-                        label: agent.name;
-                        clicked => { root.launch(agent.id); launch-menu.close(); }
-                    }
-                    if Theme.launch-agents-enabled : LaunchMenuItem {
-                        glyph: "\u{E8B8}";
-                        label: @tr("Customize…");
-                        clicked => { root.customize-agents(); launch-menu.close(); }
                     }
                 }
             }

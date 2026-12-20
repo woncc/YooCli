@@ -515,6 +515,7 @@ export component TerminalView inherits Rectangle {
     callback send-key(string, bool, bool, bool);
     // Temporary on-device diagnostics for #312. Rust redacts printable text.
     callback diagnose-key-event(string, bool, bool, bool, bool);
+    callback new-tab();
     callback cycle-tab(bool /* reverse */);
     // Customisable shortcuts: key event → action id ("" = send to shell).
     callback match-shortcut(string, bool, bool, bool, bool, bool) -> string;
@@ -1687,6 +1688,9 @@ export component TerminalView inherits Rectangle {
                             || act == "zoom-in-all" || act == "zoom-out-all"
                             || act == "zoom-reset-all")) {
                         reject
+                    } else if (act == "new-tab") {
+                        root.new-tab();
+                        accept
                     } else if (act == "next-tab" || act == "prev-tab") {
                         root.cycle-tab(act == "prev-tab");
                         accept
@@ -2112,6 +2116,11 @@ export component TerminalView inherits Rectangle {
                                 // (#140). Esc closes it / returns to terminal. (The
                                 // Ctrl+E/K/U line-editing below stays on Ctrl — those
                                 // are the standard readline bindings on macOS too.)
+                                } else if (root.match-shortcut(e.text, e.modifiers.control,
+                                                e.modifiers.meta, e.modifiers.alt,
+                                                e.modifiers.shift, false) == "new-tab") {
+                                    root.new-tab();
+                                    accept
                                 } else if (root.match-shortcut(e.text, e.modifiers.control,
                                                 e.modifiers.meta, e.modifiers.alt,
                                                 e.modifiers.shift, false) == "next-tab") {

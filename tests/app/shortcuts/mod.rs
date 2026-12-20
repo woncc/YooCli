@@ -242,3 +242,9 @@ fn close_tab_preserves_shell_word_erase() {
     assert_eq!(pc().match_event(&ev(false, "w", true, false, false, true), false, true), Some("close-tab"));
     assert_eq!(mac().match_event(&ev(true, "w", true, false, false, false), false, true), Some("close-tab"));
 }
+
+#[test]
+fn new_tab_uses_the_platform_modifier() {
+    assert_eq!(pc().match_event(&ev(false, "T", true, false, false, true), false, true), Some("new-tab"));
+    assert_eq!(mac().match_event(&ev(true, "T", true, false, false, true), false, true), Some("new-tab"));
+}

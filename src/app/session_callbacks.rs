@@ -68,6 +68,8 @@ pub(super) fn sync_sessions_for_window(
     if !refresh_session_rows_in_place(store, model, &query) {
         window.set_sessions_revision(window.get_sessions_revision() + 1);
     }
+    // The flat home list must also pick up same-length edits and reorders.
+    window.set_quick_revision(window.get_quick_revision() + 1);
     // Renamed or deleted sessions update their recent entries too.
     super::recents::publish(&window, store);
 }
@@ -108,26 +110,8 @@ pub(super) fn wire_session_callbacks(
     // session to it instead of starting a terminal.
     rdp: Arc<Mutex<RdpHost>>,
 ) {
-    {
-        let layout = layout.clone();
-        let content_size = content_size.clone();
-        let tabs = tabs_model.clone();
-        let panes = panes_model.clone();
-        let splits = splitters_model.clone();
-        super::ssh_manager::wire(
-            window, store.clone(), registry.clone(), sessions_model.clone(),
-            move |w, ids| {
-                if !layout.borrow_mut().arrange(ids, false) {
-                    return false;
-                }
-                if !w.get_zen_mode() {
-                    w.invoke_toggle_zen_key();
-                }
-                refresh_panes(w, &layout.borrow(), content_size.get(), &tabs, &panes, &splits);
-                true
-            },
-        );
-    }
+    super::ssh_manager::wire(window, store.clone(), registry.clone(), sessions_model.clone());
+    window.set_quick_revision(window.get_quick_revision() + 1);
     window.global::<crate::ui::JumpSearch>().on_matches(|label, query| {
         super::jump_picker::matches(label.as_str(), query.as_str())
     });
@@ -1461,20 +1445,6 @@ pub(super) fn wire_session_callbacks(
         let statuses = tab_statuses.clone();
         let layout = layout.clone();
         let guard = repeat_guard.clone();
-        // Query on open so a sidebar search never limits the available hosts.
-        let saved = store.clone();
-        window.on_saved_ssh_items(move || {
-            let store = saved.borrow();
-            let mut sessions: Vec<_> = store.sessions().iter()
-                .filter(|s| s.kind == SessionKind::Ssh).collect();
-            sessions.sort_by_key(|s| (&s.group, &s.name));
-            let items = sessions.into_iter().map(|s| LaunchItem {
-                id: s.id.clone().into(),
-                name: if s.group.is_empty() { s.name.clone() }
-                      else { format!("{} / {}", s.group, s.name) }.into(),
-            }).collect::<Vec<_>>();
-            ModelRc::from(Rc::new(VecModel::from(items)))
-        });
         window.on_select_session(move |session, force| {
             let Some(w) = weak.upgrade() else { return };
             if !force && w.get_reuse_session_tab() {
@@ -1648,7 +1618,7 @@ pub(super) fn wire_session_callbacks(
                     connected: true,
                     local: false,
                 });
-                layout.borrow_mut().add_tab(tab_id.clone());
+                attach_session_tab(&mut layout.borrow_mut(), &tabs_model, tab_id.clone());
                 if let Some(w) = weak.upgrade() {
                     refresh_panes(
                         &w,
@@ -1941,7 +1911,7 @@ pub(super) fn wire_session_callbacks(
             sftp_last_cwd.lock().unwrap().remove(&tab_id);
             // Add the new tab to the focused pane and re-flatten (this also sets
             // active-tab-id to the new tab via refresh_panes).
-            layout.borrow_mut().add_tab(tab_id.clone());
+            attach_session_tab(&mut layout.borrow_mut(), &tabs_model, tab_id.clone());
             if let Some(w) = weak.upgrade() {
                 refresh_panes(
                     &w,
@@ -2131,7 +2101,7 @@ pub(super) fn listen_for_config_changes(ctx: &WinCtx, sessions_model: &Rc<VecMod
                 let Some(w) = weak.upgrade() else { return };
                 // Rebuild the list with the window's current search filter.
                 sync_sessions_for_window(&weak, &store.borrow(), &sessions_model);
-                // Custom agents (#427): launch menu and Settings list.
+                // Custom agents (#427): Quick connect and Settings list.
                 w.invoke_refresh_agent_launchers();
                 // Terminal colour schemes, then re-apply the theme to the
                 // chrome AND every open terminal buffer (re-renders them).
@@ -2203,7 +2173,6 @@ pub(super) fn wire_wsl_profiles(ctx: &WinCtx, sessions_model: &Rc<VecModel<Sessi
                 let _ = s.save();
                 if let Some(w) = weak.upgrade() {
                     w.set_wsl_profiles(wsl_profile_model(&s));
-                    w.set_launch_shells(launch_shell_model(&s));
                     sync_sessions_for_window(&weak, &s, &sessions_model);
                 }
             }
@@ -2222,7 +2191,6 @@ pub(super) fn wire_wsl_profiles(ctx: &WinCtx, sessions_model: &Rc<VecModel<Sessi
                 let _ = s.save();
                 if let Some(w) = weak.upgrade() {
                     w.set_wsl_profiles(wsl_profile_model(&s));
-                    w.set_launch_shells(launch_shell_model(&s));
                     sync_sessions_for_window(&weak, &s, &sessions_model);
                 }
             }
@@ -2302,4 +2270,32 @@ pub(super) fn wire_auth_prompts(ctx: &WinCtx) {
             }
         });
     }
+}
+
+/// Only consume a picker once a session actually has a tab. Replacing in
+/// place also keeps a split alive when the picker is its only tab.
+fn attach_session_tab(layout: &mut crate::layout::Layout, tabs: &VecModel<TabInfo>, id: String) {
+    if let Some(leaf) = layout.leaf_mut(layout.focused) {
+        if leaf.active.starts_with("picker-") {
+            if let Some(slot) = leaf.tabs.iter_mut().find(|t| **t == leaf.active) {
+                if let Some(i) = tabs.iter().position(|t| t.id == leaf.active.as_str()) {
+                    tabs.remove(i);
+                }
+                *slot = id.clone();
+                leaf.active = id;
+                return;
+            }
+        }
+    }
+    layout.add_tab(id);
+}
+
+#[test]
+fn picker_is_consumed_once_in_the_focused_pane() {
+    let mut layout = crate::layout::Layout::new(vec!["picker-1".into(), "x".into()], "picker-1".into());
+    let tabs = VecModel::from(vec![TabInfo { id: "picker-1".into(), ..Default::default() }]);
+    attach_session_tab(&mut layout, &tabs, "a".into());
+    attach_session_tab(&mut layout, &tabs, "b".into());
+    assert_eq!(tabs.row_count(), 0);
+    assert_eq!(layout.leaf(layout.focused).unwrap().tabs, ["a", "x", "b"]);
 }

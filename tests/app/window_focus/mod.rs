@@ -106,6 +106,7 @@ fn build_ui() -> (AppWindow, Rc<MinimalSoftwareWindow>) {
     ui.set_terminals(ModelRc::from(Rc::new(VecModel::from(vec![terminal_state()]))));
     ui.set_tabs(ModelRc::from(Rc::new(VecModel::from(vec![tab("t1")]))));
     ui.set_panes(ModelRc::from(Rc::new(VecModel::from(vec![PaneInfo {
+        picker: false,
         id: 0,
         x: 0.0,
         y: 0.0,
@@ -211,4 +212,36 @@ fn deactivation_dispatches_the_pointer_exit() {
         arm.contains("WindowEvent::PointerExited"),
         "losing focus must clear Slint's mouse state (stuck grab after alt+tab)"
     );
+}
+
+#[test]
+fn home_page_opens_a_row_in_the_owning_pane() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+        let (ui, window) = build_ui();
+        ui.on_quick_rows(|_| ModelRc::new(VecModel::from(vec![
+            SessionInfo { id: "z".into(), name: "Zulu".into(), ..Default::default() },
+            SessionInfo { id: "a".into(), name: "Alpha".into(), ..Default::default() },
+        ])));
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let events = opened.clone();
+        ui.on_quick_open(move |pane, rows, i| {
+            events.borrow_mut().push((pane, rows.row_data(i as usize).unwrap().id.to_string()));
+        });
+        ui.set_active_tab_id("picker-1".into());
+        ui.set_panes(ModelRc::new(VecModel::from(vec![PaneInfo {
+            id: 7, picker: true, active_id: "picker-1".into(), focused: true,
+            w: 1400., h: 900., tabs: ModelRc::new(VecModel::from(vec![tab("picker-1")])),
+            ..Default::default()
+        }])));
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1400 * 900];
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1400); });
+        let position = LogicalPosition::new(300., 189.);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(&*opened.borrow(), &[(7, "z".to_string())]);
+    }).unwrap().join().unwrap();
 }

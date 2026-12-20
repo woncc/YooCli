@@ -1020,7 +1020,7 @@ export component InterfacePanel inherits Rectangle {
     in property <bool> flat-panels;
     in property <int> panel-density;
     in property <int> panel-border;
-    callback change-launch-options(bool, bool, bool, bool);
+    callback change-home(bool, int);
     callback set-tab-density(int);
     callback set-panel-geometry(int, int);
     callback set-flat-panels(bool);
@@ -1062,8 +1062,6 @@ export component InterfacePanel inherits Rectangle {
     in-out property <string> wsl-new-distribution;
     in-out property <string> wsl-new-directory: "~";
 
-    // Page shown when the panel opens; "agents" when opened from the tab
-    // bar's launch menu (#427).
     in property <string> app-version;
     callback change-language();
     property <string> last-action;
@@ -3733,33 +3731,24 @@ export component InterfacePanel inherits Rectangle {
                         toggled(v) => { root.remember-window = v; root.set-remember-window(v); }
                     }
                 }
-                SectionHeader { text: root.lang-en ? "TAB BAR" : "标签栏"; height: 24px; }
+                SectionHeader { text: root.lang-en ? "NEW TAB" : "新建标签页"; height: 24px; }
                 SettingRow {
-                    label: root.lang-en ? "Show launch menu" : "显示启动菜单";
-                    Switch {
-                        on: Theme.launch-menu-enabled;
-                        toggled(v) => { root.change-launch-options(v, Theme.launch-ssh-enabled, Theme.launch-shells-enabled, Theme.launch-agents-enabled); }
+                    label: root.lang-en ? "Home page" : "首页内容";
+                    desc: root.lang-en ? "Used at startup and in new windows and tabs." : "启动、新建窗口和新建标签页时显示。";
+                    ComboBox {
+                        width: 150px;
+                        model: root.lang-en ? ["Quick connect", "Recent connections"] : ["快速连接列表", "最近连接列表"];
+                        current-index: Theme.home-recents ? 1 : 0;
+                        selected(v) => { root.change-home(self.current-index == 1, Theme.quick-density); }
                     }
                 }
-                if Theme.launch-menu-enabled : SettingRow {
-                    label: root.lang-en ? "Saved SSH sessions" : "已保存的 SSH 会话";
-                    Switch {
-                        on: Theme.launch-ssh-enabled;
-                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, v, Theme.launch-shells-enabled, Theme.launch-agents-enabled); }
-                    }
-                }
-                if Theme.launch-menu-enabled : SettingRow {
-                    label: root.lang-en ? "Local terminals" : "本地终端";
-                    Switch {
-                        on: Theme.launch-shells-enabled;
-                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, Theme.launch-ssh-enabled, v, Theme.launch-agents-enabled); }
-                    }
-                }
-                if Theme.launch-menu-enabled : SettingRow {
-                    label: root.lang-en ? "AI agents" : "AI 智能体";
-                    Switch {
-                        on: Theme.launch-agents-enabled;
-                        toggled(v) => { root.change-launch-options(Theme.launch-menu-enabled, Theme.launch-ssh-enabled, Theme.launch-shells-enabled, v); }
+                SettingRow {
+                    label: root.lang-en ? "Quick connect row spacing" : "首页快速连接密度";
+                    ComboBox {
+                        width: 150px;
+                        model: root.lang-en ? ["Normal", "Relaxed", "Compact"] : ["普通", "宽松", "紧凑"];
+                        current-index: Theme.quick-density;
+                        selected(v) => { root.change-home(Theme.home-recents, self.current-index); }
                     }
                 }
                 SectionHeader { text: root.lang-en ? "SIDEBARS" : "侧栏"; height: 24px; }
@@ -3813,8 +3802,8 @@ export component InterfacePanel inherits Rectangle {
                 SettingRow {
                     label: root.lang-en ? "Show the welcome page as a sidebar" : "欢迎页设为侧栏";
                     desc: root.lang-en
-                        ? "Dock the session list on the left instead of a \"New tab\" tab; opened sessions fill the center."
-                        : "把会话列表停靠在左侧,不再用「新标签页」标签;打开的会话占据中央区域。";
+                        ? "Dock the session list on the left and keep new tabs available in the center."
+                        : "将会话列表停靠在左侧，仍可在中央区域新建标签页。";
                     Switch {
                         on: root.welcome-as-sidebar;
                         // Applying this binding destroys/recreates the Welcome

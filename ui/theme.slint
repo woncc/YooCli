@@ -538,10 +538,8 @@ export global Theme {
     // terminal and telemetry share their edges and are divided by a 1px rule,
     // with no gap and no rounding inside the window. Only classic keeps the
     // floating-card geometry (and flat-panels still zeroes it on demand).
-    in-out property <bool> launch-menu-enabled: true;
-    in-out property <bool> launch-ssh-enabled: true;
-    in-out property <bool> launch-shells-enabled: true;
-    in-out property <bool> launch-agents-enabled: true;
+    in-out property <bool> home-recents;
+    in-out property <int> quick-density;
     in-out property <int> tab-density: 0;
     out property <length> tab-height: root.tab-density == 2 ? 26px : root.tab-density == 1 ? 30px : 36px;
     in-out property <int> panel-density: 0;

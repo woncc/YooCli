@@ -314,8 +314,7 @@ pub(super) fn wire_tab_callbacks(
         });
     }
 
-    // "+" in a pane's strip: focus the welcome page (there is a single welcome
-    // tab; move focus to whichever pane owns it and make it active).
+    // A picker belongs to its pane and can be closed like any other tab.
     {
         let weak = window.as_weak();
         let layout = layout.clone();
@@ -324,26 +323,17 @@ pub(super) fn wire_tab_callbacks(
         let panes_model = panes_model.clone();
         let splitters_model = splitters_model.clone();
         window.on_pane_new_tab(move |pane_id: i32| {
-            // In welcome-as-sidebar mode there is no welcome tab — the session list
-            // lives in the left panel, so "+" has nothing to open.
-            if weak
-                .upgrade()
-                .map(|w| w.get_welcome_as_sidebar())
-                .unwrap_or(false)
-            {
-                return;
-            }
+            let id = format!("picker-{}", uuid::Uuid::new_v4());
+            let title = t("新建标签页", "New tab");
+            tabs_model.push(TabInfo {
+                id: id.clone().into(), kind: "picker".into(),
+                title_len: tab_title_len(title), title: title.into(),
+                ..Default::default()
+            });
             {
                 let mut lay = layout.borrow_mut();
-                if let Some(owner) = lay.leaf_of_tab("welcome") {
-                    lay.focused = owner;
-                    if let Some(l) = lay.leaf_mut(owner) {
-                        l.active = "welcome".into();
-                    }
-                } else {
-                    lay.focused = pane_id as u64;
-                    lay.add_tab("welcome".into());
-                }
+                if pane_id > 0 { lay.focused = pane_id as u64; }
+                lay.add_tab(id);
             }
             if let Some(w) = weak.upgrade() {
                 refresh_panes(

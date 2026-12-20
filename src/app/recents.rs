@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::{DateTime, Datelike, Local, TimeZone};
+use chrono::{DateTime, Local, TimeZone};
 use slint::{ComponentHandle as _, Model as _, ModelRc, VecModel};
 
 use crate::config::{ConfigStore, RecentConnection, Session, SessionKind};
@@ -182,63 +182,16 @@ fn at_local(at: i64) -> DateTime<Local> {
         .unwrap_or_else(Local::now)
 }
 
-/// When a connection was opened, the way Apple's apps say it: "Just now",
-/// "12 min ago", a time today, "Yesterday", the weekday within a week, then
-/// the date (with the year once it is not this year's).
-fn when_label<Tz: TimeZone>(then: DateTime<Tz>, now: DateTime<Tz>, en: bool) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let seconds = (now.clone() - then.clone()).num_seconds().max(0);
-    if seconds < 60 {
-        return if en { "Just now" } else { "刚刚" }.to_string();
-    }
-    if seconds < 3600 {
-        let minutes = seconds / 60;
-        return if en {
-            format!("{minutes} min ago")
-        } else {
-            format!("{minutes} 分钟前")
-        };
-    }
-    let (then_day, today) = (then.date_naive(), now.date_naive());
-    if then_day == today {
-        return then.format("%H:%M").to_string();
-    }
-    if today.pred_opt() == Some(then_day) {
-        return if en { "Yesterday" } else { "昨天" }.to_string();
-    }
-    let days = (today - then_day).num_days();
-    if (0..7).contains(&days) {
-        return weekday(then.weekday(), en).to_string();
-    }
-    let same_year = then_day.year() == today.year();
-    match (en, same_year) {
-        (true, true) => then.format("%b %-d").to_string(),
-        (true, false) => then.format("%b %-d, %Y").to_string(),
-        (false, true) => format!("{}月{}日", then_day.month(), then_day.day()),
-        (false, false) => format!("{}年{}月{}日", then_day.year(), then_day.month(), then_day.day()),
-    }
-}
-
-fn weekday(day: chrono::Weekday, en: bool) -> &'static str {
-    use chrono::Weekday::*;
-    match (day, en) {
-        (Mon, true) => "Monday",
-        (Tue, true) => "Tuesday",
-        (Wed, true) => "Wednesday",
-        (Thu, true) => "Thursday",
-        (Fri, true) => "Friday",
-        (Sat, true) => "Saturday",
-        (Sun, true) => "Sunday",
-        (Mon, false) => "星期一",
-        (Tue, false) => "星期二",
-        (Wed, false) => "星期三",
-        (Thu, false) => "星期四",
-        (Fri, false) => "星期五",
-        (Sat, false) => "星期六",
-        (Sun, false) => "星期日",
-    }
+/// Elapsed time stays continuous through midnight and timezone changes.
+fn when_label<Tz: TimeZone>(then: DateTime<Tz>, now: DateTime<Tz>, en: bool) -> String {
+    let seconds = (now - then).num_seconds();
+    let (n, unit) = match seconds {
+        ..60 => return if en { "Just now" } else { "刚刚" }.into(),
+        ..3600 => (seconds / 60, if en { "min ago" } else { "分钟前" }),
+        ..172800 => (seconds / 3600, if en { "hr ago" } else { "小时前" }),
+        _ => (seconds / 86400, if en { "days ago" } else { "天前" }),
+    };
+    format!("{n} {unit}")
 }
 
 #[cfg(test)]
@@ -254,24 +207,21 @@ mod tests {
     }
 
     #[test]
-    fn times_read_like_apple_apps() {
-        // Wednesday 18 Nov 2026, 22:30.
-        let now = at(2026, 11, 18, 22, 30);
-        let label = |then, en| when_label(then, now, en);
-        assert_eq!(label(at(2026, 11, 18, 22, 30), true), "Just now");
-        assert_eq!(label(at(2026, 11, 18, 22, 18), true), "12 min ago");
-        assert_eq!(label(at(2026, 11, 18, 22, 18), false), "12 分钟前");
-        assert_eq!(label(at(2026, 11, 18, 9, 5), true), "09:05");
-        assert_eq!(label(at(2026, 11, 17, 23, 50), true), "Yesterday");
-        assert_eq!(label(at(2026, 11, 17, 23, 50), false), "昨天");
-        assert_eq!(label(at(2026, 11, 14, 10, 0), true), "Saturday");
-        assert_eq!(label(at(2026, 11, 14, 10, 0), false), "星期六");
-        assert_eq!(label(at(2026, 11, 3, 10, 0), true), "Nov 3");
-        assert_eq!(label(at(2026, 11, 3, 10, 0), false), "11月3日");
-        assert_eq!(label(at(2025, 12, 24, 10, 0), true), "Dec 24, 2025");
-        assert_eq!(label(at(2025, 12, 24, 10, 0), false), "2025年12月24日");
-        // A clock that moved backwards never shows a negative time.
-        assert_eq!(label(at(2026, 11, 18, 23, 0), true), "Just now");
+    fn elapsed_across_midnight() {
+        let now = at(2026, 11, 18, 0, 18);
+        for (seconds, zh, en) in [
+            (-10, "刚刚", "Just now"), (59, "刚刚", "Just now"),
+            (60, "1 分钟前", "1 min ago"), (2160, "36 分钟前", "36 min ago"),
+            (3599, "59 分钟前", "59 min ago"), (3600, "1 小时前", "1 hr ago"),
+            (4380, "1 小时前", "1 hr ago"), (22680, "6 小时前", "6 hr ago"),
+            (90000, "25 小时前", "25 hr ago"), (172740, "47 小时前", "47 hr ago"),
+            (172799, "47 小时前", "47 hr ago"), (172800, "2 天前", "2 days ago"),
+            (8640000, "100 天前", "100 days ago"),
+        ] {
+            let then = now - chrono::Duration::seconds(seconds);
+            assert_eq!(when_label(then, now, false), zh);
+            assert_eq!(when_label(then, now, true), en);
+        }
     }
 
     #[test]

@@ -241,6 +241,7 @@ fn editor_tab_renders_in_a_split_pane() {
         ]))));
         let pane = |id: i32, x: f32, w: f32, tabs: Vec<super::super::TabInfo>, active: &str| {
             super::super::PaneInfo {
+                picker: false,
                 id,
                 x,
                 y: 0.0,

@@ -514,7 +514,7 @@ fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Wire the agent launchers of one window: the tab bar's launch menu, the
+/// Wire the agent launchers of one window: the
 /// Quick connect "agents" group and the Settings → AI agents page. Detection
 /// touches the filesystem for every PATH entry, so the first window runs it
 /// off the UI thread and never delays startup; later windows reuse the result.
@@ -801,14 +801,6 @@ fn refresh(
     sessions_model: &slint::VecModel<super::SessionInfo>,
 ) {
     let store = store.borrow();
-    let menu: Vec<super::LaunchItem> = agent_sessions(&store)
-        .into_iter()
-        .map(|session| super::LaunchItem {
-            id: session.id.into(),
-            name: session.name.into(),
-        })
-        .collect();
-    w.set_agents(slint::ModelRc::new(slint::VecModel::from(menu)));
     let custom: Vec<super::CustomAgentInfo> = store
         .custom_agents()
         .iter()
@@ -841,8 +833,7 @@ fn refresh(
     w.set_builtin_agents(slint::ModelRc::new(slint::VecModel::from(builtin_agent_rows(&store))));
     w.set_agent_directory(store.agent_directory().into());
     // Detected and user-defined local shells (#533, #538) live in the same
-    // launch menu / Quick connect lists, so refresh them on the same signal.
-    w.set_launch_shells(super::launch_shell_model(&store));
+    // Quick connect lists, so refresh them on the same signal.
     super::local_shells::refresh_settings(w, &store);
     super::credentials::refresh_settings(w, &store);
     super::sync_sessions_for_window(weak, &store, sessions_model);

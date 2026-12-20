@@ -110,7 +110,7 @@ fn inline_shortcuts_record_and_cancel_in_settings() {
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
         settle(&window);
-        assert_eq!(ui.get_shortcut_recording(), "next-tab");
+        assert_eq!(ui.get_shortcut_recording(), "new-tab");
         key(&window, Key::Escape);
         assert!(ui.get_interface_open());
         assert!(ui.get_shortcut_recording().is_empty());

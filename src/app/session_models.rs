@@ -29,18 +29,6 @@ pub(super) fn wsl_profile_model(store: &ConfigStore) -> ModelRc<WslProfileInfo> 
     ModelRc::from(Rc::new(VecModel::from(rows)))
 }
 
-/// Local shells for the tab bar's launch menu (#427), in Quick connect order.
-pub(super) fn launch_shell_model(store: &ConfigStore) -> ModelRc<LaunchItem> {
-    let rows = system_shell_sessions(store)
-        .into_iter()
-        .map(|session| LaunchItem {
-            id: session.id.into(),
-            name: session.name.into(),
-        })
-        .collect::<Vec<_>>();
-    ModelRc::from(Rc::new(VecModel::from(rows)))
-}
-
 /// SFTP privilege mode from the editor (#438): only "sudo" and "custom" are
 /// stored, and "custom" without a command falls back to the default.
 fn normalized_sftp_mode(mode: &str, command: &str) -> String {
@@ -189,9 +177,7 @@ fn build_session_rows(
     builtin_sessions: &[Session],
     query: &str,
 ) -> Vec<SessionInfo> {
-    // Group sessions by their `group` (named groups alphabetically, ungrouped
-    // last), then by name within each group, and tag the first row of every
-    // group with a header so the welcome list can render a folder heading (#41).
+    // Preserve the manual order within each folder.
     let query = normalized_query(query);
     let searching = !query.is_empty();
     let matches = |session: &Session| session_matches_normalized_query(session, &query);
@@ -524,7 +510,7 @@ pub(super) fn builtin_local_sessions(wsl_profiles: &[crate::config::WslProfile])
 }
 
 /// A built-in session by id: the `system:` shells listed in Quick connect or
-/// an `agent:` entry from the tab bar's launch menu (#427).
+/// an `agent:` entry in the agents group.
 pub(super) fn resolve_builtin_session(store: &ConfigStore, id: &str) -> Option<Session> {
     if id.starts_with(super::agents::AGENT_ID_PREFIX) {
         return super::agents::agent_session(store, id);

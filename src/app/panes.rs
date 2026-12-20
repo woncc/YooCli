@@ -177,6 +177,7 @@ pub(super) fn refresh_panes(
                 w: p.w,
                 h: p.h,
                 active_id: p.active.clone().into(),
+                picker: p.active.starts_with("picker-"),
                 focused: p.focused,
                 // Reserve the actual strip used by the top-right pane only.
                 reserve_right: if top_right && toolbar_in_tab_row { toolbar_width } else { 0.0 },

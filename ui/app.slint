@@ -20,7 +20,7 @@ import { SignalBand } from "signal_band.slint";
 import { JumpSearch } from "jump_combo.slint";
 export { JumpSearch }
 import { Sidebar, DiskInfo, ChartAxis } from "sidebar.slint";
-import { TabBar, TabInfo, LaunchItem } from "tabs.slint";
+import { TabBar, TabInfo } from "tabs.slint";
 import { Welcome, SessionInfo } from "welcome.slint";
 import { RecentSession, RecentsCard } from "recents.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
@@ -41,7 +41,7 @@ import { ShortcutBinding, InterfacePanel, OutputRuleItem, WslProfileInfo, AgentF
 export { ProcWindow, SystemInfoWindow, EditorWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 
-export { ShortcutBinding, SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, TerminalMetrics, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
+export { ShortcutBinding, SessionInfo, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, TerminalMetrics, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
 
 // --- TerminalState ---------------------------------------------------------
 // Per-terminal view-model exposed to Rust. A TabInfo has the metadata; the
@@ -153,6 +153,7 @@ export struct PaneInfo {
     w: length,
     h: length,
     active-id: string,
+    picker: bool,
     focused: bool,
     reserve-right: length,
     tabs: [TabInfo],
@@ -527,6 +528,91 @@ component FocusButton inherits Rectangle {
         font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
     }
     hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component QuickList inherits VerticalLayout {
+    in property <bool> lang-en;
+    in property <bool> masked;
+    in property <int> revision;
+    in property <string> page;
+    callback load(string) -> [SessionInfo];
+    callback toggle([SessionInfo], int, int, bool, bool) -> int;
+    callback open([SessionInfo], int);
+    property <[SessionInfo]> rows;
+    property <int> anchor: -1;
+    function reload() {
+        root.anchor = -1;
+        root.rows = root.load(root.masked ? "" : search.text);
+    }
+    init => { root.reload(); }
+    changed revision => { root.reload(); }
+    changed page => { search.text = ""; root.reload(); }
+    changed masked => { search.text = ""; root.reload(); }
+    vertical-stretch: 1;
+    spacing: 8px;
+    HorizontalLayout {
+        height: 32px; spacing: 8px;
+        search := LineEdit {
+            horizontal-stretch: 1; enabled: !root.masked;
+            placeholder-text: root.lang-en ? "Search name or host" : "搜索名称或主机";
+            edited => { root.reload(); }
+        }
+        PrimaryButton {
+            text: root.lang-en ? "Open selected" : "打开所选";
+            clicked => { root.open(root.rows, -1); }
+        }
+    }
+    list := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: items.preferred-height;
+        items := VerticalLayout {
+            width: list.visible-width;
+            alignment: start; spacing: 2px;
+            for item[i] in root.rows : Rectangle {
+                height: Theme.quick-density == 1 ? 48px : Theme.quick-density == 2 ? 30px : 38px;
+                border-radius: Theme.radius-sm;
+                background: item.checked ? Theme.accent.with-alpha(0.16) : hit.has-hover ? Theme.bg-hover : Theme.bg-panel;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Text {
+                        width: 20px; text: item.checked ? "\u{E834}" : "\u{E835}";
+                        font-family: "Material Icons"; font-size: 18px;
+                        color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
+                    }
+                    Text {
+                        width: 22%; text: root.masked ? "****" : item.group;
+                        color: Theme.text-secondary; overflow: elide; vertical-alignment: center; font-size: Theme.fs-sm;
+                    }
+                    Text {
+                        width: 30%; text: root.masked ? "****" : item.name;
+                        color: Theme.text-primary; overflow: elide; vertical-alignment: center; font-size: Theme.fs-md;
+                    }
+                    Text {
+                        font-family: Theme.data-family;
+                        text: root.masked ? "****" : (item.user == "" ? "" : item.user + "@") + item.host
+                            + (item.port > 0 && item.port != 22 ? ":" + item.port : "");
+                        color: Theme.text-secondary; overflow: elide; horizontal-stretch: 1;
+                        min-width: 0px; vertical-alignment: center; font-size: Theme.fs-sm;
+                    }
+                }
+                hit := TouchArea {
+                    mouse-cursor: pointer;
+                    property <bool> picking;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            let add = self.mouse-x < 36px || e.modifiers.control || e.modifiers.meta;
+                            self.picking = add || e.modifiers.shift;
+                            if self.picking {
+                                root.anchor = root.toggle(root.rows,i,root.anchor,add,e.modifiers.shift);
+                            }
+                        }
+                    }
+                    clicked => { if !self.picking { root.open(root.rows,i); } }
+                }
+            }
+        }
+    }
 }
 
 export component AppWindow inherits Window {
@@ -908,10 +994,8 @@ export component AppWindow inherits Window {
     // Panel layout style (Settings › Wallpaper & theme): rounded floating
     // cards separated by gaps, or square panels divided by 1px lines.
     in-out property <bool> flat-panels <=> Theme.flat-panels;
-    in-out property <bool> launch-menu-enabled <=> Theme.launch-menu-enabled;
-    in-out property <bool> launch-ssh-enabled <=> Theme.launch-ssh-enabled;
-    in-out property <bool> launch-shells-enabled <=> Theme.launch-shells-enabled;
-    in-out property <bool> launch-agents-enabled <=> Theme.launch-agents-enabled;
+    in-out property <bool> home-recents <=> Theme.home-recents;
+    in-out property <int> quick-density <=> Theme.quick-density;
     in-out property <int> tab-density <=> Theme.tab-density;
     out property <length> tab-height: Theme.tab-height;
     callback set-tab-density(int);
@@ -1382,11 +1466,12 @@ export component AppWindow inherits Window {
 
     // --- Session list ------------------------------------------------------
     in property <[SessionInfo]> sessions;
-    // New-tab launch menu (#427): local shells and the agent CLIs found here.
-    callback saved-ssh-items() -> [LaunchItem];
-    callback change-launch-options(bool, bool, bool, bool);
-    in property <[LaunchItem]> launch-shells;
-    in property <[LaunchItem]> agents;
+    // Each home page has its own search and selection.
+    callback change-home(bool, int);
+    in property <int> quick-revision;
+    callback quick-rows(string) -> [SessionInfo];
+    callback quick-select([SessionInfo], int, int, bool, bool) -> int;
+    callback quick-open(int, [SessionInfo], int);
     // Settings → AI agents: user-defined launchers for undetected agents.
     in property <[CustomAgentInfo]> custom-agents;
     // Settings → AI agents: the folder every launcher starts in (#629).
@@ -1442,7 +1527,7 @@ export component AppWindow inherits Window {
     callback cancel-credential-edit();
     callback remove-credential(string);
     callback pick-credential-key();
-    // Rebuild the launch menu, the "agents" group and the settings list.
+    // Rebuild the "agents" group and the settings list.
     callback refresh-agent-launchers();
     // Settings page to show when the panel opens (see InterfacePanel).
     in-out property <string> interface-start-page: "input";
@@ -1708,7 +1793,6 @@ export component AppWindow inherits Window {
 
     callback tab-selected(string);
     callback tab-closed(string);
-    callback new-tab-clicked();
     callback new-window-clicked();   // open another application window (#multi-window)
     // Per-pane tab actions (v0.5): the int is the pane (leaf) id.
     callback pane-tab-selected(int /* pane-id */, string /* tab-id */);
@@ -2120,7 +2204,10 @@ export component AppWindow inherits Window {
             // (welcome page, sidebars, a hidden tab's view).
             let act = root.match-shortcut(e.text, e.modifiers.control, e.modifiers.meta,
                                           e.modifiers.alt, e.modifiers.shift, false);
-            if ((act == "next-tab" || act == "prev-tab") && !root.modal-open) {
+            if (act == "new-tab" && !root.modal-open) {
+                root.pane-new-tab(0);
+                accept
+            } else if ((act == "next-tab" || act == "prev-tab") && !root.modal-open) {
                 root.cycle-tab(act == "prev-tab");
                 accept
             } else if (act == "close-tab" && !root.modal-open) {
@@ -2843,24 +2930,12 @@ export component AppWindow inherits Window {
 
                     // Terminal fullscreen hides every tab strip (#495); Ctrl+Tab
                     // still cycles tabs.
-                    if !root.term-fullscreen : HorizontalLayout {
-                    spacing: 0;
-                    // (Collapsed resource panel now reserves its own ToolStrip slot in
-                    // `rest`, so the tab strip no longer needs a spacer for it.)
-                    TabBar {
-                        horizontal-stretch: 1;
+                    if !root.term-fullscreen : TabBar {
+                        width: pane.w;
                         // Reserve room for the top-right toolbar icons that sit over
                         // this row so tabs don't slide underneath them (#122).
                         reserve-right: pane.reserve-right;
-                        show-new-tab: !root.welcome-as-sidebar;
                         lang-en: root.lang-en;
-                        saved-ssh-items => { return root.saved-ssh-items(); }
-                        open-saved(id, force) => {
-                            root.pane-focus(pane.id);
-                            root.select-session(id, force);
-                        }
-                        launch-shells: root.launch-shells;
-                        launch-agents: root.agents;
                         can-merge-pane: root.panes.length > 1;
                         tabs: pane.tabs; mask-list: root.mask-list;
                         active-id: pane.active-id;
@@ -2873,17 +2948,6 @@ export component AppWindow inherits Window {
                         tab-selected(id) => { root.pane-tab-selected(pane.id, id); }
                         tab-closed(id) => { root.pane-tab-closed(pane.id, id); }
                         new-tab() => { root.pane-new-tab(pane.id); }
-                        launch(id) => {
-                            // Open it in this pane: connect-session adds the tab
-                            // to the focused pane.
-                            root.pane-focus(pane.id);
-                            root.connect-session(id);
-                        }
-                        customize-agents => {
-                            root.interface-start-page = "agents";
-                            root.settings-open = false;
-                            root.interface-open = true;
-                        }
                         tab-move(from-index, to-index) => {
                             root.tab-drag-live = false;
                             root.pane-tab-move(pane.id, from-index, to-index);
@@ -2917,7 +2981,6 @@ export component AppWindow inherits Window {
                             root.tab-drag-cancel();
                         }
                     }
-                }
 
                 if root.sync-input && root.sync-member(pane.active-id, root.sync-targets) : Rectangle {
                     height: 22px; background: #a12b17; clip: true;
@@ -2934,100 +2997,118 @@ export component AppWindow inherits Window {
                     }
                 }
                 // Content area swaps based on active tab kind.
-                Rectangle {
+                content-home := Rectangle {
                     vertical-stretch: 1;
                     background: Theme.bg-root;
 
-                    // Empty pane outside welcome-sidebar mode: keep a small hint for
-                    // rare empty panes, but do not cover the wallpaper when the
-                    // session list is already visible as a sidebar.
-                    if pane.tabs.length == 0 && !root.welcome-as-sidebar : Rectangle {
-                        width: parent.width;
-                        height: parent.height;
-                        Text {
-                            text: root.lang-en
-                                ? "Pick a session on the left to begin"
-                                : "从左侧选择一个会话开始";
-                            color: Theme.text-muted;
-                            font-size: Theme.fs-sm;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                    property <bool> home: pane.tabs.length == 0 || pane.picker || pane.active-id == "welcome";
+                    property <bool> managing;
+                    property <string> current: pane.active-id;
+                    changed current => { self.managing = false; }
+                    if self.home && !self.managing : VerticalLayout {
+                        padding: min(16px, parent.width / 20);
+                        spacing: 8px;
+                        HorizontalLayout {
+                            height: 32px; spacing: 8px;
+                            Text {
+                                text: Theme.home-recents ? (root.lang-en ? "Recent connections" : "最近连接")
+                                    : (root.lang-en ? "Quick connect" : "快速连接");
+                                color: Theme.text-primary; font-size: Theme.fs-md; font-weight: 600;
+                                vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                            }
+                            GhostButton {
+                                text: root.lang-en ? "Manage" : "管理连接";
+                                clicked => { content-home.managing = true; }
+                            }
+                            PrimaryButton {
+                                text: root.lang-en ? "New" : "新建连接";
+                                clicked => { root.new-session-clicked(); }
+                            }
+                        }
+                        if !Theme.home-recents : QuickList {
+                            lang-en: root.lang-en; masked: root.mask-list;
+                            revision: root.quick-revision;
+                            page: pane.active-id;
+                            load(query) => { return root.quick-rows(query); }
+                            toggle(rows,i,a,add,range) => { return root.quick-select(rows,i,a,add,range); }
+                            open(rows,i) => { root.quick-open(pane.id,rows,i); }
+                        }
+                        if Theme.home-recents && root.recent-sessions.length == 0 : Text {
+                            text: root.lang-en ? "No recent connections" : "暂无最近连接";
+                            color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        if Theme.home-recents && root.recent-sessions.length > 0 : RecentsCard {
+                            vertical-stretch: 1;
+                            max-rows: max(1, floor((pane.h - Theme.tab-height - 72px - self.chrome-height) / self.row-height));
+                            items: root.recent-sessions; mask-list: root.mask-list;
+                            connect(id) => { root.pane-focus(pane.id); root.select-session(id, true); }
+                            remove(id) => { root.remove-recent(id); }
+                            clear => { root.clear-recents(); }
+                            refresh => { root.refresh-recents(); }
                         }
                     }
-
-                    // Welcome-sidebar layout with nothing open: recent
-                    // connections fill the empty area, as many rows as fit.
-                    if pane.tabs.length == 0 && root.welcome-as-sidebar
-                        && root.recent-sessions.length > 0 : RecentsCard {
-                        width: parent.width;
-                        height: parent.height;
-                        max-rows: max(1, floor((parent.height - self.chrome-height) / self.row-height));
-                        items: root.recent-sessions; mask-list: root.mask-list;
-                        connect(id) => { root.connect-session(id); }
-                        remove(id) => { root.remove-recent(id); }
-                        clear => { root.clear-recents(); }
-                        refresh => { root.refresh-recents(); }
-                    }
-
-                    // Welcome tab — fill the content area explicitly (some renderers
-                    // don't auto-fill, which spread the header/card apart) (#dock).
-                    if pane.active-id == "welcome" : Welcome {
-                        mask-list: root.mask-list;
-                        width: parent.width;
-                        height: parent.height;
-                        sessions: root.sessions;
-                        recents: root.recent-sessions;
-                        remove-recent(id) => { root.remove-recent(id); }
-                        clear-recents => { root.clear-recents(); }
-                        refresh-recents => { root.refresh-recents(); }
-                        import-hint: root.ssh-import-hint;
-                        search-query <=> root.host-search-query;
-                        sessions-revision: root.sessions-revision;
-                        search-changed(query) => { root.host-search-changed(query); }
-                        new-session => { root.new-session-clicked(); }
-                        import-ssh-config => { root.import-ssh-config(); }
-                        connect-session(id) => { root.select-session(id, false); }
-                        new-session-tab(id) => { root.select-session(id, true); }
-                        new-session-window(id) => { root.session-window(id); }
-                        edit-session(id) => { root.edit-session(id); }
-                        duplicate-session(id) => { root.duplicate-session(id); }
-                        drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
-                        move-session(id, group) => { root.move-session(id, group); }
-                        set-session-color(id, c) => { root.set-session-color(id, c); }
-                        set-group-color(g, c) => { root.set-group-color(g, c); }
-                        reorder-session(id, dir) => { return root.reorder-session(id, dir); }
-                        reorder-end => { root.reorder-session-end(); }
-                        toggle-group(group) => { root.toggle-group(group); }
-                        manage-ssh(group, deleting) => { root.manage-ssh(group, deleting); }
-                        new-group => {
-                            root.group-dialog-orig = "";
-                            root.group-dialog-parent = "";
-                            root.group-dialog-name = "";
-                            root.group-dialog-error = "";
-                            root.group-dialog-open = true;
+                    if self.home && self.managing : VerticalLayout {
+                        GhostButton {
+                            height: 30px; text: root.lang-en ? "Back" : "返回首页";
+                            clicked => { content-home.managing = false; }
                         }
-                        new-subgroup(parent) => {
-                            root.group-dialog-orig = "";
-                            root.group-dialog-parent = parent;
-                            root.group-dialog-name = "";
-                            root.group-dialog-error = "";
-                            root.group-dialog-open = true;
-                        }
-                        // Rename edits the folder's own name; it stays where it is (#590).
-                        edit-group(path, own-name) => {
-                            root.group-dialog-orig = path;
-                            root.group-dialog-parent = "";
-                            root.group-dialog-name = own-name;
-                            root.group-dialog-error = "";
-                            root.group-dialog-open = true;
-                        }
-                        lang-en: root.lang-en;
-                        toggle-group-pin(name) => { root.toggle-group-pin(name); }
-                        delete-group(name) => { root.list-delete-group = true; root.list-delete-target = name; root.list-delete-open = true; }
-                        remove-session(id) => { root.list-delete-group = false; root.list-delete-target = id; root.list-delete-open = true; }
-                        cycle-tab(reverse) => { root.cycle-tab(reverse); }
-                        match-shortcut(t, c, m, a, s, alt-screen) => {
-                            return root.match-shortcut(t, c, m, a, s, alt-screen);
+                        Welcome {
+                            vertical-stretch: 1;
+                            mask-list: root.mask-list;
+                            sessions: root.sessions;
+                            recents: root.recent-sessions;
+                            remove-recent(id) => { root.remove-recent(id); }
+                            clear-recents => { root.clear-recents(); }
+                            refresh-recents => { root.refresh-recents(); }
+                            import-hint: root.ssh-import-hint;
+                            search-query <=> root.host-search-query;
+                            sessions-revision: root.sessions-revision;
+                            search-changed(query) => { root.host-search-changed(query); }
+                            new-session => { root.new-session-clicked(); }
+                            import-ssh-config => { root.import-ssh-config(); }
+                            connect-session(id) => { root.select-session(id, false); }
+                            new-session-tab(id) => { root.select-session(id, true); }
+                            new-session-window(id) => { root.session-window(id); }
+                            edit-session(id) => { root.edit-session(id); }
+                            duplicate-session(id) => { root.duplicate-session(id); }
+                            drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
+                            move-session(id, group) => { root.move-session(id, group); }
+                            set-session-color(id, c) => { root.set-session-color(id, c); }
+                            set-group-color(g, c) => { root.set-group-color(g, c); }
+                            reorder-session(id, dir) => { return root.reorder-session(id, dir); }
+                            reorder-end => { root.reorder-session-end(); }
+                            toggle-group(group) => { root.toggle-group(group); }
+                            manage-ssh(group, deleting) => { root.manage-ssh(group, deleting); }
+                            new-group => {
+                                root.group-dialog-orig = "";
+                                root.group-dialog-parent = "";
+                                root.group-dialog-name = "";
+                                root.group-dialog-error = "";
+                                root.group-dialog-open = true;
+                            }
+                            new-subgroup(parent) => {
+                                root.group-dialog-orig = "";
+                                root.group-dialog-parent = parent;
+                                root.group-dialog-name = "";
+                                root.group-dialog-error = "";
+                                root.group-dialog-open = true;
+                            }
+                            // Rename edits the folder's own name; it stays where it is (#590).
+                            edit-group(path, own-name) => {
+                                root.group-dialog-orig = path;
+                                root.group-dialog-parent = "";
+                                root.group-dialog-name = own-name;
+                                root.group-dialog-error = "";
+                                root.group-dialog-open = true;
+                            }
+                            lang-en: root.lang-en;
+                            toggle-group-pin(name) => { root.toggle-group-pin(name); }
+                            delete-group(name) => { root.list-delete-group = true; root.list-delete-target = name; root.list-delete-open = true; }
+                            remove-session(id) => { root.list-delete-group = false; root.list-delete-target = id; root.list-delete-open = true; }
+                            cycle-tab(reverse) => { root.cycle-tab(reverse); }
+                            match-shortcut(t, c, m, a, s, alt-screen) => {
+                                return root.match-shortcut(t, c, m, a, s, alt-screen);
+                            }
                         }
                     }
 
@@ -3242,6 +3323,7 @@ export component AppWindow inherits Window {
                         diagnose-key-event(key, control, meta, alt, shift) => {
                             root.diagnose-key-event(term.id, key, control, meta, alt, shift);
                         }
+                        new-tab => { root.pane-new-tab(pane.id); }
                         cycle-tab(reverse) => { root.cycle-tab(reverse); }
                         match-shortcut(t, c, m, a, s, alt-screen) => {
                             return root.match-shortcut(t, c, m, a, s, alt-screen);
@@ -6086,7 +6168,7 @@ export component AppWindow inherits Window {
     // Batch-import connections from pasted text (#150).
     callback manage-ssh(string, bool);
     callback manager-select(int, bool, bool);
-    callback manager-apply(bool /* delete */, bool /* tile */);
+    callback manager-apply(bool /* delete */);
     in-out property <bool> manager-open;
     in-out property <bool> manager-confirm;
     in property <[SessionInfo]> manager-rows;
@@ -6122,7 +6204,7 @@ export component AppWindow inherits Window {
                 Text {
                     text: root.manager-message != "" ? root.manager-message : root.manager-confirm
                         ? (root.lang-en ? "Delete " + root.manager-count + " saved SSH connections? This cannot be undone." : "确定删除这 " + root.manager-count + " 条 SSH 连接？此操作不可撤销。")
-                        : (root.lang-en ? "Ctrl / Cmd toggles, Shift selects a range. Select 2–4 to open in split view." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。选 2–4 项可在专注模式分屏打开。");
+                        : (root.lang-en ? "Ctrl / Cmd toggles, Shift selects a range." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。");
                     color: root.manager-confirm ? Theme.danger : Theme.text-secondary; font-size: Theme.fs-sm;
                     wrap: word-wrap;
                 }
@@ -6192,16 +6274,12 @@ export component AppWindow inherits Window {
                     if !root.manager-confirm && root.manager-count > 0 : GhostButton {
                         text: @tr("Delete"); clicked => { root.manager-confirm = true; }
                     }
-                    if !root.manager-confirm && root.manager-count >= 2 && root.manager-count <= 4 : GhostButton {
-                        text: root.lang-en ? "Open split" : "分屏打开";
-                        clicked => { root.manager-apply(false, true); }
-                    }
                     if !root.manager-confirm : PrimaryButton {
                         text: root.lang-en ? "Open" : "打开"; disabled: root.manager-count == 0;
-                        clicked => { root.manager-apply(false, false); }
+                        clicked => { root.manager-apply(false); }
                     }
                     if root.manager-confirm : PrimaryButton {
-                        text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true, false); }
+                        text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true); }
                     }
                 }
             }
@@ -6802,7 +6880,7 @@ export component AppWindow inherits Window {
                     confirm-busy-tab: root.confirm-busy-tab;
                     set-tab-options(a,b) => { root.set-tab-options(a,b); }
                     set-exit-options(a,b) => { root.set-exit-options(a,b); }
-                    change-launch-options(a,b,c,d) => { root.change-launch-options(a,b,c,d); }
+                    change-home(a,b) => { root.change-home(a,b); }
                     set-tab-density(i) => { root.set-tab-density(i); }
                     panel-density: root.panel-density;
                     panel-border: root.panel-border;
