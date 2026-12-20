@@ -1,5 +1,33 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.12] - 2026-12-20
+
+**终端与分屏**
+
+- 专注模式切换标签或窗格时，立即刷新底栏的终端尺寸和光标位置。读数改变时会重绘数字所在区域。
+- 切到其他应用后，当前窗格的光标保持常亮。可在「设置 → 外观 → 字体」关闭光标闪烁，聚焦时也保持常亮。
+- Ctrl+Tab 和 Ctrl+Shift+Tab 先按窗格从上到下、同一排从左到右的顺序切换标签，再按创建顺序切换窗口。跳过隐藏、最小化和显示模态对话框的窗口。
+
+**同步输入与快捷键**
+
+- 普通模式分屏时，底栏可以直接选择「可见窗格」或「本窗全部标签」并启动同步。单窗格时可通过工具栏的会话同步按钮展开控制条。切换专注模式会保留同步范围及排除列表，目标离线或移出可见范围时仍会停止相应的同步。
+- 「快捷键」已移至设置左侧一级导航。可搜索操作名称，点击按键修改，按 Esc 取消，也可单独重置或全部恢复默认。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.12</summary>
+
+- Focus mode refreshes the terminal size and cursor position when switching tabs or panes.
+- The active pane keeps a steady cursor when the window loses focus. Turn off blinking in Appearance → Fonts to keep it steady while focused too.
+- Ctrl+Tab and Ctrl+Shift+Tab cycle through panes in visual order and windows in creation order. Hidden, minimized and modal windows are skipped.
+- Choose visible panes or all tabs in the current window before starting synchronized input in normal mode. Switching focus mode preserves the group and exclusions.
+- Search for actions and edit or reset bindings directly on the new top-level Shortcuts page in Settings.
+
+Available for Windows x64 and Apple silicon Macs.
+
+</details>
+
 ## [0.8.11] - 2026-12-20
 
 **专注模式与会话启动**
