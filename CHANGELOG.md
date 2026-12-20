@@ -1,5 +1,30 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.13] - 2026-12-21
+
+**标签栏和新建标签页**
+
+- 点击「+」或按 Ctrl+Shift+T（Mac 上按 ⌘⇧T）在当前窗格新建标签页。可以在「设置 → 快捷键」修改组合键。
+- 标签过多时，点击或按住左右箭头、在标签上滚动滚轮即可浏览，当前会话保持不变。右侧下拉按钮按标签顺序列出当前窗格的会话，勾号标记当前项。原启动菜单及其四个开关已移除。
+- 启动、新窗口和新标签页默认显示快速连接。可在「设置 → 侧栏 → 新建标签页」切换到最近连接，或选择普通、宽松、紧凑三种列表密度。
+- 快速连接首页保留已有分组和排序，支持搜索。点击行可再次新开同一会话。勾选多项或用 Ctrl / ⌘ 点选、Shift 连选，再点击「打开所选」。管理 SSH 的批量打开也只新建标签，保留当前分屏和专注模式。
+
+**最近连接**
+
+- 相对时间按实际经过的时长显示。跨过午夜仍显示分钟前或小时前，满 48 小时后显示天数。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.13</summary>
+
+- Use + or Ctrl+Shift+T (⌘⇧T on Mac) to open a new tab. Scroll overflowing tabs with the wheel or hold the arrows. The dropdown switches between open tabs in the current pane.
+- Choose Quick connect or Recent connections for startup, new windows and new tabs. Quick connect supports three row densities, search, duplicate sessions and batch selection in saved order.
+- Opening multiple SSH sessions preserves the current pane layout and focus mode.
+- Recent connections show elapsed hours across midnight and switch to days after 48 hours.
+
+</details>
+
 ## [0.8.12] - 2026-12-20
 
 **终端与分屏**
