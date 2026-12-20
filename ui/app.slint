@@ -2960,7 +2960,11 @@ export component AppWindow inherits Window {
                     // visibility instead and rely on the layout to overlap them.
                     for term[i] in root.terminals : TerminalView {
                         visible: term.id == pane.active-id;
-                        active: term.id == root.active-tab-id;
+                        active: term.id == root.active-tab-id && term.id == pane.active-id;
+                        activate-pane => {
+                            root.pane-focus(pane.id);
+                            if root.focus-height > 0px { root.refresh-workspace(); }
+                        }
                         // Fullscreen also hides the status strip (#495).
                         zen-mode: root.hide-panels;
                         focus-mode: root.zen-mode;
@@ -5995,7 +5999,7 @@ export component AppWindow inherits Window {
     // Batch-import connections from pasted text (#150).
     callback manage-ssh(string, bool);
     callback manager-select(int, bool, bool);
-    callback manager-apply(bool);
+    callback manager-apply(bool /* delete */, bool /* tile */);
     in-out property <bool> manager-open;
     in-out property <bool> manager-confirm;
     in property <[SessionInfo]> manager-rows;
@@ -6031,7 +6035,7 @@ export component AppWindow inherits Window {
                 Text {
                     text: root.manager-message != "" ? root.manager-message : root.manager-confirm
                         ? (root.lang-en ? "Delete " + root.manager-count + " saved SSH connections? This cannot be undone." : "确定删除这 " + root.manager-count + " 条 SSH 连接？此操作不可撤销。")
-                        : (root.lang-en ? "Use checkboxes, Ctrl / Cmd to toggle, or Shift to select a range." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。");
+                        : (root.lang-en ? "Ctrl / Cmd toggles, Shift selects a range. Select 2–4 to open in split view." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。选 2–4 项可在专注模式分屏打开。");
                     color: root.manager-confirm ? Theme.danger : Theme.text-secondary; font-size: Theme.fs-sm;
                     wrap: word-wrap;
                 }
@@ -6101,12 +6105,16 @@ export component AppWindow inherits Window {
                     if !root.manager-confirm && root.manager-count > 0 : GhostButton {
                         text: @tr("Delete"); clicked => { root.manager-confirm = true; }
                     }
+                    if !root.manager-confirm && root.manager-count >= 2 && root.manager-count <= 4 : GhostButton {
+                        text: root.lang-en ? "Open split" : "分屏打开";
+                        clicked => { root.manager-apply(false, true); }
+                    }
                     if !root.manager-confirm : PrimaryButton {
                         text: root.lang-en ? "Open" : "打开"; disabled: root.manager-count == 0;
-                        clicked => { root.manager-apply(false); }
+                        clicked => { root.manager-apply(false, false); }
                     }
                     if root.manager-confirm : PrimaryButton {
-                        text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true); }
+                        text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true, false); }
                     }
                 }
             }

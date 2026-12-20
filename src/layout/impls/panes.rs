@@ -36,7 +36,7 @@ impl Layout {
     pub fn arrange(&mut self, ids: &[String], stacked: bool) -> bool {
         let (panes, _) = self.flatten(0., 0., 1000., 800.);
         let tabs: Vec<_> = panes.into_iter().flat_map(|p| p.tabs).collect();
-        if !matches!(ids.len(), 1 | 2 | 4)
+        if !(1..=4).contains(&ids.len())
             || ids.iter().enumerate().any(|(i, id)| !tabs.contains(id) || ids[..i].contains(id))
         {
             return false;
@@ -46,7 +46,12 @@ impl Layout {
         if ids.len() > 1 {
             let dir = if stacked { Dir::Vertical } else { Dir::Horizontal };
             let Some(right) = next.split(1, dir, &ids[1], false) else { return false };
-            if ids.len() == 4 {
+            if ids.len() == 3 {
+                // Give the first terminal full height and stack the other two.
+                if next.split(right, Dir::Vertical, &ids[2], false).is_none() {
+                    return false;
+                }
+            } else if ids.len() == 4 {
                 if next.split(1, Dir::Vertical, &ids[2], false).is_none()
                     || next.split(right, Dir::Vertical, &ids[3], false).is_none()
                 {

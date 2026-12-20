@@ -167,7 +167,7 @@ mod layout_tests {
     fn presets_preserve_focus_and_background_tabs() {
         let ids = ["a", "b", "c", "d", "extra", "welcome"].map(String::from);
         let mut layout = Layout::new(ids.to_vec(), ids[0].clone());
-        for (count, stacked) in [(2, true), (2, false), (4, false), (1, false)] {
+        for (count, stacked) in [(2, true), (2, false), (3, false), (4, false), (1, false)] {
             assert!(layout.arrange(&ids[..count], stacked));
             let (panes, _) = layout.flatten(0., 0., 1000., 800.);
             assert_eq!(panes.len(), count);
@@ -179,6 +179,12 @@ mod layout_tests {
             if count == 2 {
                 assert_eq!(panes[1].y > 0., stacked);
                 assert_eq!(panes[1].x > 0., !stacked);
+            }
+            if count == 3 {
+                assert_eq!(panes[0].h, 800.);
+                assert_eq!(panes[1].x, panes[2].x);
+                assert!(panes[2].y > panes[1].y);
+                assert_eq!(panes[2].active, "c");
             }
             if count == 4 {
                 assert!(panes[3].x > 0. && panes[3].y > 0.);
@@ -268,6 +274,25 @@ mod window_tests {
             }
             assert!(pixels[616 * 1120..].iter().filter(|p| warning(p)).count() > 150);
             w.invoke_set_sync_input(false);
+            // Simultaneously mounted panes used to let the last IME anchor
+            // steal the first character from the terminal named in the footer.
+            let typed = Rc::new(RefCell::new(Vec::new()));
+            let log = typed.clone();
+            w.on_send_key(move |id, key, _, _, _| {
+                log.borrow_mut().push((id.to_string(), key.to_string()));
+            });
+            for id in ["a", "b"] {
+                w.set_active_tab_id(id.into());
+                for _ in 0..3 {
+                    slint::platform::update_timers_and_animations();
+                    adapter.request_redraw();
+                    adapter.draw_if_needed(|r| { r.render(&mut pixels, 1120); });
+                }
+                adapter.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: "x".into() });
+                adapter.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "x".into() });
+                assert_eq!(typed.borrow_mut().pop(), Some((id.to_owned(), "x".to_owned())));
+            }
+            w.set_active_tab_id("a".into());
             w.set_sync_all_tabs(true);
             w.invoke_set_sync_input(true);
             assert!(includes(&w, "hidden"));

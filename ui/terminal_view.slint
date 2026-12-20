@@ -283,6 +283,12 @@ export component QuickDockPanel inherits Rectangle {
 
 export component TerminalView inherits Rectangle {
     in property <bool> active: true;
+    callback activate-pane();
+    changed active => {
+        if root.active && root.visible && !cmd-input.has-focus && !ime-input.has-focus {
+            root.focus-pending = true;
+        }
+    }
     in property <bool> zen-mode: false; // shared status strip policy, including fullscreen
     in property <bool> focus-mode: false; // user-selected focus mode only
     changed focus-mode => {
@@ -768,7 +774,9 @@ export component TerminalView inherits Rectangle {
         running: root.focus-pending;
         triggered => {
             if (root.focus-pending) {
-                ime-input.focus();
+                // Multiple panes can become visible on one tick. Only the
+                // selected terminal in the focused pane may take the keyboard.
+                if root.visible && root.active { ime-input.focus(); }
                 root.focus-pending = false;
             }
         }
@@ -930,6 +938,7 @@ export component TerminalView inherits Rectangle {
                             pointer-event(ev) => {
                                 if (ev.kind == PointerEventKind.down) {
                                     // Any button press re-takes keyboard focus.
+                                    if !root.active { root.activate-pane(); }
                                     ime-input.focus();
                                     if (ev.button == PointerEventButton.right) {
                                         if (root.mouse-tracked && !ev.modifiers.shift) {
@@ -1222,6 +1231,7 @@ export component TerminalView inherits Rectangle {
                             changed has-hover => { root.output-hover(self.has-hover); }
                             pointer-event(ev) => {
                                 if (ev.kind == PointerEventKind.down) {
+                                    if !root.active { root.activate-pane(); }
                                     ime-input.focus();
                                     if (ev.button == PointerEventButton.right) {
                                         if (root.mouse-tracked && !ev.modifiers.shift) {
@@ -2038,6 +2048,9 @@ export component TerminalView inherits Rectangle {
                         content-width: self.visible-width;
                         content-height: max(self.visible-height, cmd-input.preferred-height);
                         cmd-input := TextInput {
+                            changed has-focus => {
+                                if self.has-focus && root.visible && !root.active { root.activate-pane(); }
+                            }
                             x: 8px;
                             width: max(1px, command-scroll.visible-width - 16px);
                             y: 0px;

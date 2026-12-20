@@ -27,6 +27,7 @@ pub(super) fn wire(
     store: Rc<RefCell<ConfigStore>>,
     registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>,
     sessions: Rc<VecModel<SessionInfo>>,
+    arrange: impl Fn(&AppWindow, &[String]) -> bool + 'static,
 ) {
     let weak = window.as_weak();
     let source = store.clone();
@@ -73,7 +74,7 @@ pub(super) fn wire(
     });
 
     let weak = window.as_weak();
-    window.on_manager_apply(move |delete| {
+    window.on_manager_apply(move |delete, tile| {
         let Some(w) = weak.upgrade() else { return };
         if !w.get_manager_open() || w.get_manager_confirm() != delete { return; }
         let targets: Vec<_> = w.get_manager_rows().iter().filter(|r| r.checked).collect();
@@ -87,7 +88,31 @@ pub(super) fn wire(
                     && (if item.group.is_empty() { "default" } else { &item.group }) == r.group.as_str()
             })).map(|r| r.id.to_string()).collect()
         };
-        if delete {
+        if tile {
+            if delete || !(2..=4).contains(&targets.len()) { return; }
+            if valid.len() != targets.len() {
+                w.set_manager_message(t("清单已变更，请关闭后重新选择。", "List changed. Reopen and select again.").into());
+                return;
+            }
+            w.set_manager_open(false);
+            w.invoke_set_sync_input(false);
+            // connect-session appends a terminal synchronously before starting
+            // the worker. A suppressed click or cancelled prompt adds none.
+            let terms = w.get_terminals();
+            let mut opened = Vec::new();
+            for id in valid {
+                let before = terms.row_count();
+                w.invoke_connect_session(id.into());
+                if terms.row_count() == before + 1 {
+                    if let Some(term) = terms.row_data(before) {
+                        opened.push(term.id.to_string());
+                    }
+                }
+            }
+            if opened.len() != targets.len() || !arrange(&w, &opened) {
+                w.set_ssh_import_hint(format!("{} {}/{}", t("未分屏，已发起连接", "Split skipped, started"), opened.len(), targets.len()).into());
+            }
+        } else if delete {
             if valid.len() != targets.len() {
                 w.set_manager_message(t("清单已变更，未删除。请关闭后重新选择。", "List changed. Nothing deleted. Reopen and select again.").into());
                 return;

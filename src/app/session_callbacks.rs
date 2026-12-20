@@ -108,7 +108,26 @@ pub(super) fn wire_session_callbacks(
     // session to it instead of starting a terminal.
     rdp: Arc<Mutex<RdpHost>>,
 ) {
-    super::ssh_manager::wire(window, store.clone(), registry.clone(), sessions_model.clone());
+    {
+        let layout = layout.clone();
+        let content_size = content_size.clone();
+        let tabs = tabs_model.clone();
+        let panes = panes_model.clone();
+        let splits = splitters_model.clone();
+        super::ssh_manager::wire(
+            window, store.clone(), registry.clone(), sessions_model.clone(),
+            move |w, ids| {
+                if !layout.borrow_mut().arrange(ids, false) {
+                    return false;
+                }
+                if !w.get_zen_mode() {
+                    w.invoke_toggle_zen_key();
+                }
+                refresh_panes(w, &layout.borrow(), content_size.get(), &tabs, &panes, &splits);
+                true
+            },
+        );
+    }
     window.global::<crate::ui::JumpSearch>().on_matches(|label, query| {
         super::jump_picker::matches(label.as_str(), query.as_str())
     });
