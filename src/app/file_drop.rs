@@ -202,9 +202,9 @@ pub(super) fn handle_file_drop_at(
         return;
     }
     // Session-sync (#sync): when both toggles are on, also mirror the drop to
-    // every other online session — each into *its own* current SFTP dir. This
+    // the selected sync recipients — each into *its own* current SFTP dir. This
     // matches the upload button's behaviour (drag-and-drop is a separate path).
-    let sync = win.get_sync_input() && win.get_sync_upload_enabled();
+    let sync = win.get_sync_upload_enabled() && win.invoke_validate_sync(active.as_str().into());
     let other_dirs = if sync {
         terminal_sftp_paths(win)
     } else {
@@ -228,7 +228,7 @@ pub(super) fn handle_file_drop_at(
         }
         if sync {
             for (id, h) in handles.iter() {
-                if id == &active {
+                if id == &active || !super::workspace::includes(win, id) {
                     continue;
                 }
                 if let Some(d) = other_dirs.get(id).filter(|d| !d.is_empty()) {

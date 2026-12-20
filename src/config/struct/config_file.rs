@@ -296,6 +296,8 @@ pub struct ConfigFile {
     /// Hide auxiliary panels and edge strips so the terminal fills the window.
     #[serde(default)]
     pub zen_mode: bool,
+    #[serde(default)]
+    pub hide_focus_status: bool,
     /// Saved quick commands (#55).
     #[serde(default)]
     pub quick_commands: Vec<QuickCommand>,

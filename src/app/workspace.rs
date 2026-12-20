@@ -1,0 +1,293 @@
+//! Window-local keyboard broadcast. Membership is frozen at activation.
+use super::*;
+use crate::terminal::ScreenDims as _;
+
+pub(super) fn includes(w: &AppWindow, id: &str) -> bool {
+    w.get_sync_input() && w.get_sync_targets().iter().any(|x| x.as_str() == id)
+}
+
+pub(super) fn send_keys(
+    w: &AppWindow,
+    handles: &HashMap<String, SessionHandle>,
+    bufs: &TermBuffers,
+    source: SharedString,
+    bytes: &[u8],
+) {
+    if !w.invoke_validate_sync(source) { return; }
+    for id in w.get_sync_targets().iter() {
+        if let Some(handle) = handles.get(id.as_str()) {
+            if let Some(buffer) = term_buf(bufs, &id) {
+                buffer.lock().unwrap().interactive_echo_until =
+                    std::time::Instant::now() + INTERACTIVE_ECHO_WINDOW;
+            }
+            handle.send_raw(bytes.to_vec());
+        }
+    }
+}
+
+fn eligible(ids: &[String], source: &str, valid: impl Fn(&str) -> bool) -> bool {
+    ids.len() >= 2 && ids.iter().any(|id| id == source) && ids.iter().all(|id| valid(id))
+}
+
+fn stop(w: &AppWindow) {
+    w.set_sync_input(false);
+    w.set_sync_targets(ModelRc::default());
+    w.set_sync_all_tabs(false);
+}
+
+fn set_group(w: &AppWindow, ids: Vec<SharedString>) {
+    if ids.len() < 2 {
+        stop(w);
+        return;
+    }
+    w.set_sync_targets(ModelRc::from(Rc::new(VecModel::from(ids))));
+    w.set_sync_input(true);
+}
+
+pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
+    statuses: &TabStatuses, buffers: &TermBuffers) {
+    window.on_sync_member(|id, members| members.iter().any(|x| x == id));
+    let weak = window.as_weak();
+    window.on_exclude_sync(move |id| {
+        if let Some(w) = weak.upgrade() {
+            set_group(&w, w.get_sync_targets().iter().filter(|x| x != &id).collect());
+        }
+    });
+
+    // A reconnect can reuse a tab ID. Pin membership to the original PTY channel.
+    let channels = Rc::new(RefCell::new(HashMap::new()));
+    {
+        let weak = window.as_weak();
+        let sessions = handles.clone();
+        let states = statuses.clone();
+        let channels = channels.clone();
+        window.on_set_sync_input(move |on| {
+            let Some(w) = weak.upgrade() else { return };
+            channels.borrow_mut().clear();
+            w.set_sync_hint(false);
+            if !on || w.get_term_fullscreen() {
+                return stop(&w);
+            }
+            let handles = sessions.borrow();
+            let status = states.lock().unwrap();
+            let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
+            let ids: Vec<_> = w.get_terminals().iter().map(|row| row.id)
+                .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
+                .filter(|id| status.get(id.as_str()).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp))
+                .filter(|id| handles.get(id.as_str()).is_some_and(|h| !h.commands.is_closed()))
+                .collect();
+            if ids.len() < 2 || !ids.contains(&w.get_active_tab_id()) {
+                w.set_sync_all_tabs(false);
+                w.set_sync_hint(true);
+                return;
+            }
+            for id in &ids {
+                channels.borrow_mut().insert(id.to_string(), handles[id.as_str()].commands.downgrade());
+            }
+            set_group(&w, ids);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let sessions = handles.clone();
+        let states = statuses.clone();
+        window.on_validate_sync(move |source| {
+            let Some(w) = weak.upgrade() else { return false };
+            if !includes(&w, &source) { return false; }
+            let handles = sessions.borrow();
+            let status = states.lock().unwrap();
+            let ids: Vec<_> = w.get_sync_targets().iter().map(|id| id.to_string()).collect();
+            let ok = eligible(&ids, &source, |id| {
+                (w.get_sync_all_tabs() || w.get_panes().iter().any(|p| p.active_id.as_str() == id))
+                    && status.get(id).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp)
+                    && handles.get(id).is_some_and(|h| !h.commands.is_closed()
+                        && channels.borrow().get(id).and_then(|ch| ch.upgrade())
+                            .is_some_and(|ch| ch.same_channel(&h.commands)))
+            });
+            if !ok { stop(&w); }
+            ok
+        });
+    }
+    let weak = window.as_weak();
+    let states = statuses.clone();
+    let bufs = buffers.clone();
+    window.on_refresh_workspace(move || {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(id) = w.get_sync_targets().row_data(0) {
+            w.invoke_validate_sync(id);
+        }
+        let id = w.get_active_tab_id();
+        let statuses = states.lock().unwrap();
+        let mut info = String::new();
+        let mut target = String::new();
+        if let Some(s) = statuses.get(id.as_str()) {
+            let state = match s.state {
+                1 if !s.disconnecting => t("在线", "Online"),
+                0 => t("连接中", "Connecting"),
+                _ => t("离线", "Offline"),
+            };
+            if s.is_ssh {
+                target = format!("ssh://{}:{}", s.host, s.ssh_port);
+                info.push_str(&format!("SSH {}", s.term_type));
+            } else if s.is_local {
+                info.push_str(t("本地", "Local"));
+            } else {
+                info.push_str(if s.is_rdp { "RDP" } else { "TTY" });
+            }
+            if let Some(buf) = term_buf(&bufs, &id) {
+                let (rows, cols) = buf.lock().unwrap().parser.screen().dims();
+                info.push_str(&format!("  {cols}×{rows}"));
+            }
+            info.push_str(&format!("  {state}"));
+        }
+        if w.get_focus_id() != id { w.set_focus_id(id); }
+        if w.get_focus_info().as_str() != info { w.set_focus_info(info.into()); }
+        if w.get_focus_target().as_str() != target { w.set_focus_target(target.into()); }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn broadcast_requires_source_and_every_recipient() {
+        let ids = ["a".to_string(), "b".to_string()];
+        assert!(eligible(&ids, "a", |_| true));
+        assert!(!eligible(&ids, "c", |_| true));
+        assert!(!eligible(&ids, "a", |x| x != "b"));
+        assert!(!eligible(&ids[..1], "a", |_| true));
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use crate::layout::Layout;
+
+    #[test]
+    fn presets_preserve_focus_and_background_tabs() {
+        let ids = ["a", "b", "c", "d", "extra", "welcome"].map(String::from);
+        let mut layout = Layout::new(ids.to_vec(), ids[0].clone());
+        for (count, stacked) in [(2, true), (2, false), (4, false), (1, false)] {
+            assert!(layout.arrange(&ids[..count], stacked));
+            let (panes, _) = layout.flatten(0., 0., 1000., 800.);
+            assert_eq!(panes.len(), count);
+            assert!(panes[0].focused);
+            assert_eq!(panes[0].active, "a");
+            assert!(panes[0].tabs.contains(&ids[4]));
+            assert_eq!(panes.iter().map(|p| p.tabs.len()).sum::<usize>(), ids.len());
+            assert!(ids.iter().all(|id| layout.leaf_of_tab(id).is_some()));
+            if count == 2 {
+                assert_eq!(panes[1].y > 0., stacked);
+                assert_eq!(panes[1].x > 0., !stacked);
+            }
+            if count == 4 {
+                assert!(panes[3].x > 0. && panes[3].y > 0.);
+                assert_eq!(panes[3].active, "d");
+            }
+        }
+        assert!(!layout.arrange(&["a".into(), "a".into()], false));
+        assert!(!layout.arrange(&["missing".into()], false));
+        assert_eq!(layout.flatten(0., 0., 1000., 800.).0.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+
+    struct Backend(Rc<MinimalSoftwareWindow>);
+    impl slint::platform::Platform for Backend {
+        fn create_window_adapter(&self) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn scope_exclusion_and_reconnect() {
+        std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+            let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            slint::platform::set_platform(Box::new(Backend(adapter.clone()))).unwrap();
+            let w = AppWindow::new().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let handles = Rc::new(RefCell::new(HashMap::new()));
+            let states = TabStatuses::default();
+            let mut receivers = Vec::new();
+            let mut terms = Vec::new();
+            for id in ["a", "b", "hidden", "offline"] {
+                let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+                receivers.push(rx);
+                handles.borrow_mut().insert(id.to_owned(), SessionHandle {
+                    tab_id: id.into(), commands, join: rt.spawn(async {}),
+                });
+                states.lock().unwrap().insert(id.to_owned(), TabStatus {
+                    state: if id == "offline" { 2 } else { 1 }, is_local: true,
+                    ..Default::default()
+                });
+                terms.push(TerminalState { id: id.into(), ..Default::default() });
+            }
+            wire(&w, &handles, &states, &TermBuffers::default());
+            w.set_dock_central_w(1120.);
+            w.set_dock_central_h(602.);
+            w.set_central_inset_top(0.);
+            w.set_central_inset_left(0.);
+            w.set_central_inset_right(0.);
+            w.set_central_inset_bottom(0.);
+            w.set_zen_mode(true);
+            w.set_active_tab_id("a".into());
+            w.set_terminals(ModelRc::from(Rc::new(VecModel::from(terms))));
+            let panes: Vec<_> = ["a", "b"].iter().enumerate().map(|(i, id)| PaneInfo {
+                active_id: (*id).into(), x: i as f32 * 560., w: 560., h: 578.,
+                ..Default::default()
+            }).collect();
+            w.set_panes(ModelRc::from(Rc::new(VecModel::from(panes))));
+            w.show().unwrap();
+            adapter.set_size(slint::PhysicalSize::new(1120, 640));
+            slint::platform::update_timers_and_animations();
+            w.invoke_set_sync_input(true);
+            assert!(w.invoke_validate_sync("a".into()));
+            assert!(includes(&w, "b"));
+            assert!(!includes(&w, "hidden"));
+            send_keys(&w, &handles.borrow(), &TermBuffers::default(), "a".into(), b"test");
+            for (i, rx) in receivers.iter_mut().enumerate() {
+                if i < 2 {
+                    assert!(matches!(rx.try_recv(), Ok(SessionCommand::RawInput(v)) if v == b"test"));
+                } else {
+                    assert!(rx.try_recv().is_err());
+                }
+            }
+            w.invoke_refresh_workspace();
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1120 * 640];
+            adapter.request_redraw();
+            adapter.draw_if_needed(|r| { r.render(&mut pixels, 1120); });
+            let warning = |p: &slint::Rgb8Pixel| p.r > 130 && p.g < 90 && p.b < 80;
+            assert!(pixels[90 * 1120..100 * 1120].iter().filter(|p| warning(p)).count() > 1000);
+            if let Some(path) = std::env::var_os("YOOCLI_WORKSPACE_SAMPLE") {
+                let rgb: Vec<_> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+                image::save_buffer(path, &rgb, 1120, 640, image::ExtendedColorType::Rgb8).unwrap();
+            }
+            assert!(pixels[616 * 1120..].iter().filter(|p| warning(p)).count() > 150);
+            w.invoke_set_sync_input(false);
+            w.set_sync_all_tabs(true);
+            w.invoke_set_sync_input(true);
+            assert!(includes(&w, "hidden"));
+            assert!(!includes(&w, "offline"));
+            w.invoke_exclude_sync("b".into());
+            assert!(!w.invoke_validate_sync("b".into()));
+            assert!(w.invoke_validate_sync("a".into()));
+            send_keys(&w, &handles.borrow(), &TermBuffers::default(), "a".into(), b"x");
+            for (i, rx) in receivers.iter_mut().enumerate() {
+                assert_eq!(rx.try_recv().is_ok(), i == 0 || i == 2);
+            }
+            let (new_channel, _rx) = tokio::sync::mpsc::unbounded_channel();
+            handles.borrow_mut().get_mut("hidden").unwrap().commands = new_channel;
+            assert!(!w.invoke_validate_sync("a".into()));
+            assert!(!w.get_sync_input());
+            assert!(!w.get_sync_all_tabs());
+            w.invoke_set_sync_input(true);
+            w.invoke_exclude_sync("a".into());
+            assert!(!w.get_sync_input());
+            w.hide().unwrap();
+        }).unwrap().join().unwrap();
+    }
+}

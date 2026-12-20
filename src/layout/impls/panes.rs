@@ -31,6 +31,34 @@ impl Layout {
         }
     }
 
+    /// Retile existing tabs without reconnecting sessions. Surplus tabs stay
+    /// behind the focused terminal in the first pane.
+    pub fn arrange(&mut self, ids: &[String], stacked: bool) -> bool {
+        let (panes, _) = self.flatten(0., 0., 1000., 800.);
+        let tabs: Vec<_> = panes.into_iter().flat_map(|p| p.tabs).collect();
+        if !matches!(ids.len(), 1 | 2 | 4)
+            || ids.iter().enumerate().any(|(i, id)| !tabs.contains(id) || ids[..i].contains(id))
+        {
+            return false;
+        }
+        let mut next = Self::new(tabs, ids[0].clone());
+        next.next_id = self.next_id;
+        if ids.len() > 1 {
+            let dir = if stacked { Dir::Vertical } else { Dir::Horizontal };
+            let Some(right) = next.split(1, dir, &ids[1], false) else { return false };
+            if ids.len() == 4 {
+                if next.split(1, Dir::Vertical, &ids[2], false).is_none()
+                    || next.split(right, Dir::Vertical, &ids[3], false).is_none()
+                {
+                    return false;
+                }
+            }
+        }
+        next.focused = 1;
+        *self = next;
+        true
+    }
+
     fn alloc(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;

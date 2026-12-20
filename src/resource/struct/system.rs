@@ -33,6 +33,9 @@ pub struct SystemSampler {
 
 #[derive(Clone, Default)]
 pub(crate) struct TabStatus {
+    // Connection-time values, independent of subsequent edits to the profile.
+    pub(crate) ssh_port: u16,
+    pub(crate) term_type: String,
     pub(crate) host: String,
     pub(crate) user: String,
     pub(crate) session_id: String,

@@ -1627,6 +1627,8 @@ pub(super) fn wire_session_callbacks(
                 tab_id.clone(),
                 TabStatus {
                     host: conn_label.clone(),
+                    ssh_port: session.port,
+                    term_type: session.effective_term_type().to_owned(),
                     user: session.user.clone(),
                     session_id: id.clone(),
                     state: 0,

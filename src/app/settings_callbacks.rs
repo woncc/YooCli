@@ -477,6 +477,15 @@ pub(super) fn wire_interface_toggles(
         });
     }
     window.set_zen_mode(store.borrow().zen_mode());
+    window.set_hide_focus_status(store.borrow().cache.hide_focus_status);
+    {
+        let store = store.clone();
+        window.on_set_hide_focus_status(move |hide| {
+            let mut s = store.borrow_mut();
+            s.cache.hide_focus_status = hide;
+            let _ = s.save();
+        });
+    }
     {
         let store = store.clone();
         window.on_set_download_always_ask(move |ask| {

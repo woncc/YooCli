@@ -1707,7 +1707,7 @@ pub(super) fn wire_sftp_callbacks(
 // ---------------------------------------------------------------------------
 
 /// Session-sync upload (#sync): when both the sync toggle and the "sync
-/// upload" setting are on, every other online session also receives the
+/// upload" setting are on, each other sync group member receives the
 /// upload, each into *its own* current SFTP directory (paths differ between
 /// sessions, e.g. /home/jeff vs /home/root). Empty otherwise.
 fn upload_sync_targets(
@@ -1715,7 +1715,7 @@ fn upload_sync_targets(
     sftp_handles: &SftpHandles,
     tab_id: &str,
 ) -> Vec<(String, String)> {
-    if !(w.get_sync_input() && w.get_sync_upload_enabled()) {
+    if !(w.get_sync_upload_enabled() && w.invoke_validate_sync(tab_id.into())) {
         return Vec::new();
     }
     let paths = terminal_sftp_paths(w);
@@ -1724,7 +1724,7 @@ fn upload_sync_targets(
     };
     handles
         .keys()
-        .filter(|id| id.as_str() != tab_id)
+        .filter(|id| id.as_str() != tab_id && super::workspace::includes(w, id))
         .filter_map(|id| paths.get(id).map(|dir| (id.clone(), dir.clone())))
         .filter(|(_, dir)| !dir.is_empty())
         .collect()

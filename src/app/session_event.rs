@@ -110,6 +110,9 @@ pub(super) fn apply_session_event_to_window(
             }
         }
         SessionEvent::Closed(reason) => {
+            if super::workspace::includes(win, tab_id) {
+                win.invoke_set_sync_input(false);
+            }
             let ssh = statuses.lock().unwrap().get(tab_id).is_some_and(|st| st.is_ssh);
             if let Some(h) = crate::app::term_buf(bufs, tab_id) {
                 let mut b = h.lock().unwrap();
@@ -155,6 +158,9 @@ pub(super) fn apply_session_event_to_window(
                     *st = TabStatus {
                         state: 2,
                         is_ssh: st.is_ssh,
+                        is_local: st.is_local,
+                        ssh_port: st.ssh_port,
+                        term_type: std::mem::take(&mut st.term_type),
                         host: std::mem::take(&mut st.host),
                         session_id: std::mem::take(&mut st.session_id),
                         user: std::mem::take(&mut st.user),

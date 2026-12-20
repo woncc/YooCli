@@ -131,7 +131,7 @@ pub(super) fn terminal_wheel_hit(
 
     // Leave the command bar to TextInput/history handling; wheel fallback is
     // for terminal output only.
-    if !win.get_zen_mode() && !win.get_cmd_bar_hidden() {
+    if (win.get_zen_mode() && win.get_focus_command()) || (!win.get_zen_mode() && !win.get_cmd_bar_hidden()) {
         term_h = (term_h - 34.0).max(0.0);
     }
     if !contains_logical(
@@ -313,7 +313,8 @@ pub(super) fn active_terminal_panel_rects(
         .find(|t| t.id.as_str() == active.as_str())?;
 
     // Terminal fullscreen hides the 36px tab strip (#495).
-    let top = if win.get_term_fullscreen() { 4.0 } else { 40.0 };
+    let top = if win.get_term_fullscreen() { 4.0 } else { 40.0 }
+        + if super::workspace::includes(win, &active) { 22.0 } else { 0.0 };
     Some((
         active,
         LogicalRect {

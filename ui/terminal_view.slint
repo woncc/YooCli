@@ -453,6 +453,8 @@ export component TerminalView inherits Rectangle {
     // Parallel to history-view: true when the row is a $PATH command rather
     // than a history entry (#583). Those rows cannot be deleted from history.
     in property <[bool]> history-is-command;
+    in property <int> group-size;
+    changed group-size => { root.send-to-all = false; }
     property <bool> send-to-all: false;
     in property <bool> cmd-bar-hidden: false;  // toolbar toggle hides the whole bar
     // Effective terminal font size in px: per-session zoom override when > 0,
@@ -2225,8 +2227,8 @@ export component TerminalView inherits Rectangle {
                            font-size: Theme.fs-md; horizontal-alignment: center; vertical-alignment: center; }
                 }
 
-                // Send-to-all toggle.
-                Rectangle {
+                // Only explicitly armed recipients can receive a grouped command.
+                if root.group-size >= 2 : Rectangle {
                     width: all-row.preferred-width + 14px;
                     border-radius: Theme.radius-sm;
                     background: root.send-to-all ? Theme.accent
@@ -2238,7 +2240,7 @@ export component TerminalView inherits Rectangle {
                     all-row := HorizontalLayout {
                         width: parent.width; height: parent.height;
                         alignment: center;
-                        Text { text: @tr("All sessions"); font-size: Theme.fs-sm; vertical-alignment: center;
+                        Text { text: (root.lang-en ? "Sync " : "同步组 ") + root.group-size; font-size: Theme.fs-sm; vertical-alignment: center;
                                color: root.send-to-all ? #ffffff : Theme.text-secondary; }
                     }
                 }

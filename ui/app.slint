@@ -496,6 +496,23 @@ component EditableShortcutRow inherits Rectangle {
     }
 }
 
+component FocusButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> marked;
+    in property <bool> available: true;
+    callback clicked();
+    width: caption.preferred-width + 14px;
+    height: 20px;
+    opacity: root.available ? 1 : 0.45;
+    border-radius: 4px;
+    background: root.marked ? #b93820 : hit.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    caption := Text {
+        text: root.label; color: root.marked ? white : Theme.text-primary;
+        font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component AppWindow inherits Window {
     title: "YooCli";
     icon: @image-url("../assets/icon.png");
@@ -1026,7 +1043,7 @@ export component AppWindow inherits Window {
     // every entry point (keyboard toggle AND the settings switch through the
     // two-way binding) must re-run the dock geometry — one hook covers them all
     // (#dock-stack).
-    changed zen-mode => { root.dock-layout-changed(); }
+    changed zen-mode => { root.set-sync-input(false); root.focus-command = false; root.dock-layout-changed(); }
     // Terminal fullscreen (#495): Alt+Enter puts the window into borderless
     // OS fullscreen and drops every piece of chrome (title bar, tab strips,
     // toolbar, docked panels, status strip) so the terminal gets the whole
@@ -1040,6 +1057,7 @@ export component AppWindow inherits Window {
     // Everything zen hides is hidden in terminal fullscreen too.
     property <bool> hide-panels: root.zen-mode || root.term-fullscreen;
     changed term-fullscreen => {
+        root.set-sync-input(false); root.focus-command = false;
         if (root.term-fullscreen) {
             root.settings-open = false;
             root.more-open = false;
@@ -1162,8 +1180,32 @@ export component AppWindow inherits Window {
     callback delete-group(string /* name */);
     callback submit-group(string /* orig */, string /* parent */, string /* name */) -> string;
     callback toggle-theme();               // flip dark ↔ light
-    // Session sync / broadcast input (#78 pt.4): mirror keystrokes to every
-    // online session. Default off (it types into ALL sessions at once).
+    in-out property <[string]> sync-targets;
+    in-out property <bool> sync-all-tabs;
+    in-out property <bool> sync-hint;
+    in-out property <bool> hide-focus-status;
+    in-out property <bool> focus-command;
+    in-out property <string> focus-id;
+    in-out property <string> focus-info;
+    in-out property <string> focus-target;
+    property <string> sync-scope: root.sync-all-tabs ? (root.lang-en ? "All tabs" : "本窗全部标签") : (root.lang-en ? "Visible" : "可见窗格");
+    property <length> focus-height: !root.term-fullscreen && ((root.zen-mode && !root.hide-focus-status) || root.sync-hint || root.sync-input) ? 24px : 0px;
+    callback arrange-panes(int);
+    callback set-hide-focus-status(bool);
+    callback exclude-sync(string);
+    callback validate-sync(string) -> bool;
+    pure callback sync-member(string, [string]) -> bool;
+    callback refresh-workspace();
+    Timer {
+        running: root.focus-height > 0px;
+        interval: 400ms;
+        triggered => { root.refresh-workspace(); }
+    }
+    Timer {
+        running: root.sync-hint;
+        interval: 4s;
+        triggered => { root.sync-hint = false; if !root.sync-input { root.sync-all-tabs = false; } }
+    }
     in-out property <bool> sync-input: false;
     callback set-sync-input(bool);
     // Keep this window above other applications (#450). Per window and not
@@ -2679,9 +2721,48 @@ export component AppWindow inherits Window {
                 // Split-pane area (v0.5): panes tile this rect; each pane has its own
                 // tab strip + active terminal / welcome. Rust flattens the split tree
                 // into `panes` for the size we report here.
+                if root.focus-height > 0px : Rectangle {
+                    y: parent.height - self.height;
+                    height: root.focus-height; width: parent.width;
+                    background: Theme.bg-panel; clip: true;
+                    HorizontalLayout {
+                        padding-left: 5px; padding-right: 5px; spacing: 4px;
+                        if root.zen-mode && central-card.width > 500px : FocusButton { label: "1"; available: root.terminals.length > 0; clicked => { root.arrange-panes(1); } }
+                        if root.zen-mode && central-card.width > 500px : FocusButton { label: root.lang-en ? "Side" : "左右"; available: root.terminals.length >= 2; clicked => { root.arrange-panes(2); } }
+                        if root.zen-mode && central-card.width > 500px : FocusButton { label: root.lang-en ? "Stack" : "上下"; available: root.terminals.length >= 2; clicked => { root.arrange-panes(3); } }
+                        if root.zen-mode && central-card.width > 500px : FocusButton { label: "2×2"; available: root.terminals.length >= 4; clicked => { root.arrange-panes(4); } }
+                        Text {
+                            horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                            text: root.sync-hint ? (root.lang-en ? "Select two online terminals, including the active tab" : "需至少两个在线终端，且包含当前焦点")
+                                : root.focus-id != root.active-tab-id ? "" : root.mask-list && root.focus-target != "" ? "SSH ****@****" : root.focus-target;
+                            color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
+                        }
+                        if central-card.width > 680px && !root.sync-hint : Text {
+                            text: root.focus-id == root.active-tab-id ? root.focus-info : "";
+                            color: Theme.text-primary; font-size: 12px; vertical-alignment: center;
+                        }
+                        if central-card.width > 840px && !root.sync-hint : Text {
+                            text: root.panes.length + (root.lang-en ? " panes · " : " 窗格 · ") + root.terminals.length + (root.lang-en ? " sessions" : " 会话");
+                            color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
+                        }
+                        if root.zen-mode : FocusButton {
+                            label: ">_"; marked: root.focus-command;
+                            clicked => { root.focus-command = !root.focus-command; }
+                        }
+                        if !root.sync-input : FocusButton {
+                            label: root.sync-scope; marked: root.sync-all-tabs;
+                            clicked => { root.sync-all-tabs = !root.sync-all-tabs; }
+                        }
+                        FocusButton {
+                            label: root.sync-input ? root.sync-scope + " " + root.sync-targets.length + (root.lang-en ? " · Stop" : " · 停止") : (root.lang-en ? "Sync" : "同步输入");
+                            marked: root.sync-input;
+                            clicked => { root.set-sync-input(!root.sync-input); }
+                        }
+                    }
+                }
                 pane-area := Rectangle {
-                    width: parent.width;
-                    height: parent.height;
+                    y: 0px; width: parent.width;
+                    height: max(0px, parent.height - root.focus-height);
                     changed width => { root.content-resized(self.width, self.height); }
                     changed height => { root.content-resized(self.width, self.height); }
                 for pane[pi] in root.panes : Rectangle {
@@ -2763,6 +2844,20 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                if root.sync-input && root.sync-member(pane.active-id, root.sync-targets) : Rectangle {
+                    height: 22px; background: #a12b17; clip: true;
+                    HorizontalLayout {
+                        padding-left: 6px; padding-right: 3px; spacing: 4px;
+                        Text {
+                            horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                            text: (root.lang-en ? "Sync " : "键盘同步 ") + root.sync-targets.length + " · " + root.sync-scope
+                                + (root.sync-upload-enabled ? (root.lang-en ? " + uploads" : " + 上传") : "");
+                            font-size: 12px; color: white; vertical-alignment: center;
+                        }
+                        FocusButton { label: root.lang-en ? "Exclude" : "排除"; clicked => { root.exclude-sync(pane.active-id); } }
+                        FocusButton { label: root.lang-en ? "Stop" : "停止"; clicked => { root.set-sync-input(false); } }
+                    }
+                }
                 // Content area swaps based on active tab kind.
                 Rectangle {
                     vertical-stretch: 1;
@@ -3007,7 +3102,8 @@ export component AppWindow inherits Window {
                         quick-commands: root.quick-commands;
                         quick-sidebar-enabled: root.quick-commands-as-sidebar;
                         quick-panel-docked: root.quick-panel-open;
-                        cmd-bar-hidden: root.zen-mode || root.cmd-bar-hidden;
+                        cmd-bar-hidden: root.zen-mode ? !(root.focus-command && term.id == root.active-tab-id) : root.cmd-bar-hidden;
+                        group-size: root.sync-input && root.sync-member(term.id, root.sync-targets) ? root.sync-targets.length : 0;
                         quick-external-command: root.quick-external-command;
                         quick-external-send-enter: root.quick-external-send-enter;
                         quick-external-sequence: root.quick-external-sequence;
@@ -3879,7 +3975,7 @@ export component AppWindow inherits Window {
         tooltip: root.lang-en
             ? (root.sync-input ? "Sync input: ON" : "Sync input")
             : (root.sync-input ? "会话同步：开" : "会话同步");
-        clicked => { root.sync-input = !root.sync-input; root.set-sync-input(root.sync-input); }
+        clicked => { root.set-sync-input(!root.sync-input); }
     }
     IconBtn {
         x: root.action-right - 90px; y: root.action-y;
@@ -3892,7 +3988,10 @@ export component AppWindow inherits Window {
         tooltip: root.lang-en
             ? (root.cmd-bar-hidden ? "Show command bar" : "Hide command bar")
             : (root.cmd-bar-hidden ? "显示命令栏" : "隐藏命令栏");
-        clicked => { root.cmd-bar-hidden = !root.cmd-bar-hidden; root.set-cmd-bar-hidden(root.cmd-bar-hidden); }
+        clicked => {
+            if root.zen-mode { root.focus-command = !root.focus-command; }
+            else { root.cmd-bar-hidden = !root.cmd-bar-hidden; root.set-cmd-bar-hidden(root.cmd-bar-hidden); }
+        }
     }
     IconBtn {
         x: root.action-right - 150px; y: root.action-y;
@@ -6563,6 +6662,8 @@ export component AppWindow inherits Window {
                     ssh-keepalive-interval <=> root.ssh-keepalive-interval;
                     ssh-keepalive-max <=> root.ssh-keepalive-max;
                     zen-mode <=> root.zen-mode;
+                    hide-focus-status <=> root.hide-focus-status;
+                    set-hide-focus-status(v) => { root.set-hide-focus-status(v); root.focus-command = false; }
                     welcome-as-sidebar <=> root.welcome-as-sidebar;
                     quick-commands-as-sidebar <=> root.quick-commands-as-sidebar;
                     update-check-enabled <=> root.update-check-enabled;

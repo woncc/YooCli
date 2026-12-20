@@ -35,6 +35,7 @@ mod local_shells;
 mod misc_callbacks;
 mod open_window;
 mod panes;
+mod workspace;
 mod port_forward;
 mod prompt_hint;
 mod quick_commands;

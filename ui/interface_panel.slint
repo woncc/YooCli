@@ -1189,6 +1189,8 @@ export component InterfacePanel inherits Rectangle {
     callback set-prompt-hint-enabled(bool);
     callback set-ssh-keepalive(bool /* enabled */, int /* interval s */, int /* max missed */);
     callback set-zen-mode(bool);
+    in-out property <bool> hide-focus-status;
+    callback set-hide-focus-status(bool);
     callback set-welcome-as-sidebar(bool);
     callback set-quick-commands-as-sidebar(bool);
     callback set-update-check-enabled(bool);   // startup new-version check (#184)
@@ -3618,6 +3620,14 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
                 SettingRow {
+                    label: root.lang-en ? "Zen status bar" : "专注模式状态栏";
+                    desc: root.lang-en ? "Show connection, pane layouts and sync controls. Broadcast warnings stay visible." : "显示连接、分屏布局和同步控制。广播期间始终显示警告。";
+                    Switch {
+                        on: !root.hide-focus-status;
+                        toggled(v) => { root.hide-focus-status = !v; root.set-hide-focus-status(!v); }
+                    }
+                }
+                SettingRow {
                     label: root.lang-en ? "Zen mode" : "专注模式";
                     desc: root.lang-en
                         ? "Hide side panels and collapsed edge strips so the terminal fills the window."
@@ -3690,8 +3700,8 @@ export component InterfacePanel inherits Rectangle {
                 SettingRow {
                     label: root.lang-en ? "Sync file uploads" : "文件上传同步";
                     desc: root.lang-en
-                        ? "While session sync is on, an upload goes to the same path on each session; if missing, to that session's current SFTP directory."
-                        : "会话同步开启时,上传会发往各会话的相同路径;路径不存在则发往该会话当前 SFTP 目录。";
+                        ? "Mirror uploads only to the sync group, using each recipient’s current SFTP directory."
+                        : "仅向同步组内的会话镜像上传，使用各自当前的 SFTP 目录。";
                     show-divider: false;
                     Switch {
                         on: root.sync-upload-enabled;

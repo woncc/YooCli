@@ -8,6 +8,7 @@ struct PendingCommand {
     tab_id: String,
     command: String,
     to_all: bool,
+    recipients: Vec<SharedString>,
     names: Vec<String>,
 }
 
@@ -38,8 +39,12 @@ fn send_command_bar(
             }
         };
         if to_all {
-            for (id, handle) in h.iter() {
-                send(id, handle);
+            let Some(w) = weak.upgrade() else { return };
+            if !w.invoke_validate_sync(tab_id.into()) { return; }
+            for id in w.get_sync_targets().iter() {
+                if let Some(handle) = h.get(id.as_str()) {
+                    send(&id, handle);
+                }
             }
         } else if let Some(handle) = h.get(tab_id) {
             send(tab_id, handle);
@@ -132,6 +137,8 @@ pub(super) fn wire_key_input(
                             tab_id: tab_id.to_string(),
                             command: cmd.to_string(),
                             to_all,
+                            recipients: weak.upgrade().filter(|_| to_all)
+                                .map(|w| w.get_sync_targets().iter().collect()).unwrap_or_default(),
                             names,
                         });
                         return;
@@ -154,6 +161,9 @@ pub(super) fn wire_key_input(
                 };
                 if let Some(w) = weak.upgrade() {
                     w.set_param_prompt_open(false);
+                    if request.to_all && !w.get_sync_targets().iter().eq(request.recipients.iter().cloned()) {
+                        return;
+                    }
                 }
                 let pairs: Vec<(String, String)> = request
                     .names
@@ -526,16 +536,7 @@ pub(super) fn wire_key_input(
         });
     }
 
-    // Session sync / broadcast input: when on, a keystroke in any terminal is
-    // mirrored to every online session (Xshell-style; #78 pt.4). Read on the hot
-    // keystroke path, so use an AtomicBool rather than a window-property lookup.
-    let sync_input = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    {
-        let flag = sync_input.clone();
-        window.on_set_sync_input(move |on| {
-            flag.store(on, std::sync::atomic::Ordering::Relaxed);
-        });
-    }
+    super::workspace::wire(window, &handles, &ctx.tab_statuses, &bufs);
 
     // Forward each keystroke as raw bytes to the SSH PTY. The server's bash /
     // readline handles echo, history (↑↓), Tab completion, Ctrl+C, etc.
@@ -570,7 +571,7 @@ pub(super) fn wire_key_input(
 
         let handles = handles.clone();
         let bufs = bufs.clone();
-        let sync_input = sync_input.clone();
+        let sync_window = window.as_weak();
         // Shared timestamp: the last time the Shift key alone was pressed
         // (key="", shift=true).  Used by the time-based Backspace filter below.
         let last_shift_time: Arc<Mutex<Option<std::time::Instant>>> = Arc::new(Mutex::new(None));
@@ -907,15 +908,9 @@ pub(super) fn wire_key_input(
             );
             if !bytes.is_empty() {
                 let h = handles.borrow();
-                if sync_input.load(std::sync::atomic::Ordering::Relaxed) {
-                    // Broadcast the same bytes to every online session (#78 pt.4).
-                    for (target_id, handle) in h.iter() {
-                        if let Some(buffer) = term_buf(&bufs, target_id) {
-                            buffer.lock().unwrap().interactive_echo_until =
-                                std::time::Instant::now() + INTERACTIVE_ECHO_WINDOW;
-                        }
-                        handle.send_raw(bytes.clone());
-                    }
+                let Some(w) = sync_window.upgrade() else { return };
+                if super::workspace::includes(&w, &tab_id) {
+                    super::workspace::send_keys(&w, &h, &bufs, tab_id, &bytes);
                 } else if let Some(handle) = h.get(tab_id.as_str()) {
                     if let Some(buffer) = term_buf(&bufs, tab_id.as_str()) {
                         buffer.lock().unwrap().interactive_echo_until =

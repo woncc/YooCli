@@ -336,6 +336,35 @@ pub(super) fn wire_tab_callbacks(
         });
     }
 
+    // Focus mode presets reuse live sessions and preserve all other tabs.
+    {
+        let weak = window.as_weak();
+        let layout = layout.clone();
+        let content_size = content_size.clone();
+        let tabs_model = tabs_model.clone();
+        let panes_model = panes_model.clone();
+        let splitters_model = splitters_model.clone();
+        window.on_arrange_panes(move |mode| {
+            let Some(w) = weak.upgrade() else { return };
+            let count = match mode { 1 => 1, 2 | 3 => 2, 4 => 4, _ => return };
+            let terms: Vec<_> = w.get_terminals().iter().map(|t| t.id).collect();
+            let mut ids = Vec::new();
+            for id in std::iter::once(w.get_active_tab_id())
+                .chain(w.get_panes().iter().map(|p| p.active_id))
+                .chain(terms.iter().cloned())
+            {
+                if terms.contains(&id) && !ids.contains(&id.to_string()) {
+                    ids.push(id.to_string());
+                    if ids.len() == count { break; }
+                }
+            }
+            if ids.len() == count && layout.borrow_mut().arrange(&ids, mode == 3) {
+                w.invoke_set_sync_input(false);
+                refresh_panes(&w, &layout.borrow(), content_size.get(), &tabs_model,
+                    &panes_model, &splitters_model);
+            }
+        });
+    }
     // Split a pane: peel `tab-id` out of pane `pane-id` into a new pane on the
     // given side ("left"/"right"/"up"/"down"). Needs >1 tab so the source pane
     // doesn't empty and immediately collapse back.

@@ -139,6 +139,11 @@ pub(super) fn refresh_panes(
 ) {
     let (cw, ch) = (content.0.max(1.0), content.1.max(1.0));
     let (panes, splits) = layout.flatten(0.0, 0.0, cw, ch);
+    if window.get_sync_input() && !window.get_sync_all_tabs()
+        && window.get_sync_targets().iter().any(|id| !panes.iter().any(|p| p.active == id.as_str()))
+    {
+        window.invoke_set_sync_input(false);
+    }
     // With the custom title bar the toolbar icons sit in the title bar, so the
     // tab row no longer needs to keep room for them.
     let toolbar_in_tab_row = !window.get_custom_titlebar();
