@@ -1,5 +1,33 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.11] - 2026-12-20
+
+**专注模式与会话启动**
+
+- 点击标签栏的下拉箭头，可直接打开已保存的 SSH 会话。点击名称沿用原有的标签复用设置，点击旁边的「＋」在当前窗格新开连接。开启隐私遮罩后，菜单用序号代替会话名和分组。
+- 在设置的「侧栏」页，可隐藏整个启动菜单，或分别选择显示 SSH、本地终端和 AI 智能体。
+- 专注模式底栏用图标区分终端尺寸（列 × 行）和光标位置（行，列）。坐标从 1 开始，随当前窗格变化。窄窗口会优先保留同步输入控件。
+
+**标签与文字**
+
+- 标签栏高度可选标准 36 px、紧凑 30 px 和极窄 26 px。普通模式与专注模式共用设置，默认高度不变。
+- 单独指定亚洲字体时，终端和设置预览按两种字体的度量对齐基线，双列亚洲字符水平居中。Windows 微软雅黑的小字号清晰度仍在跟进。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.11</summary>
+
+- Open saved SSH sessions directly from the tab bar, including in focus mode. Select a name to follow the tab reuse preference or use + to open another connection in that pane. Privacy masking replaces names and groups with numbers.
+- Choose which sections to show or hide the menu entirely in Sidebar settings.
+- The focus bar shows grid dimensions and the active cursor’s one-based row and column when space permits.
+- Choose a 36, 30 or 26 px tab bar across all windows. The default remains 36 px.
+- The terminal and preview now align custom Asian and primary fonts to a shared baseline and center double-cell Asian characters. Windows small-text clarity remains under review.
+
+Available for Windows x64 and Apple silicon Macs.
+
+</details>
+
 ## [0.8.10] - 2026-12-20
 
 **多会话分屏与标签操作**
