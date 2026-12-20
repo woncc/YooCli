@@ -18,6 +18,49 @@ pub(super) fn needs_tab_warning(buffer: &TermBuffer) -> bool {
     !idle
 }
 
+fn cycle_target(
+    mut windows: Vec<(u64, Vec<PaneInfo>)>,
+    window: u64,
+    active: SharedString,
+    reverse: bool,
+) -> Option<(u64, i32, SharedString)> {
+    windows.sort_by_key(|(id, _)| *id);
+    let mut order = Vec::new();
+    for (id, mut panes) in windows {
+        panes.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        for pane in panes {
+            order.extend(pane.tabs.iter().map(|tab| (id, pane.id, tab.id)));
+        }
+    }
+    if order.len() < 2 { return None; }
+    let current = order.iter().position(|(id, _, tab)| *id == window && *tab == active)?;
+    let next = if reverse { current + order.len() - 1 } else { current + 1 };
+    Some(order[next % order.len()].clone())
+}
+
+#[test]
+fn cycle_crosses_visual_panes_and_registered_windows_both_ways() {
+    let pane = |id, x, y, names: &[&str]| PaneInfo {
+        id, x, y,
+        tabs: ModelRc::new(VecModel::from(names.iter()
+            .map(|name| TabInfo { id: (*name).into(), ..Default::default() })
+            .collect::<Vec<_>>())),
+        ..Default::default()
+    };
+    let windows = vec![
+        (8, vec![pane(1, 0., 0., &["welcome"])]),
+        (2, vec![pane(3, 0., 300., &["c"]), pane(2, 400., 0., &["b"]),
+                 pane(1, 0., 0., &["welcome", "a"])]),
+    ];
+    let order = [(2, 1, "welcome"), (2, 1, "a"), (2, 2, "b"), (2, 3, "c"), (8, 1, "welcome")];
+    for (i, &(id, _, tab)) in order.iter().enumerate() {
+        for reverse in [false, true] {
+            let (target, p, name) = order[(i + if reverse { 4 } else { 1 }) % order.len()];
+            assert_eq!(cycle_target(windows.clone(), id, tab.into(), reverse), Some((target, p, name.into())));
+        }
+    }
+}
+
 pub(super) fn wire_tab_callbacks(
     window: &AppWindow,
     statuses: TabStatuses,
@@ -38,31 +81,29 @@ pub(super) fn wire_tab_callbacks(
     // RDP clients owned by this window's tabs (#558).
     rdp: Arc<Mutex<RdpHost>>,
 ) {
-    // Ctrl+Tab / Ctrl+Shift+Tab cycle within the currently focused pane (#294).
+    // Stable registration order across main windows, visual order inside each.
     {
-        let weak = window.as_weak();
-        let layout = layout.clone();
-        let content_size = content_size.clone();
-        let tabs_model = tabs_model.clone();
-        let panes_model = panes_model.clone();
-        let splitters_model = splitters_model.clone();
-        let bufs_cycle = bufs.clone();
-        window.on_cycle_tab(move |reverse: bool| {
-            let next = layout.borrow_mut().cycle_focused_tab(reverse);
-            let Some(id) = next else {
-                return;
-            };
-            if let Some(w) = weak.upgrade() {
-                refresh_panes(
-                    &w,
-                    &layout.borrow(),
-                    content_size.get(),
-                    &tabs_model,
-                    &panes_model,
-                    &splitters_model,
-                );
-                rebuild_tab_display(&w, &bufs_cycle, &id);
+        let core = Rc::downgrade(&core);
+        window.on_cycle_tab(move |reverse| {
+            let Some(core) = core.upgrade() else { return };
+            let windows: Vec<_> = core.window_states.borrow().iter()
+                .filter_map(|(&id, state)| {
+                    let w = state.weak.upgrade()?;
+                    if w.get_modal_open() || !w.window().is_visible() || w.window().is_minimized() {
+                        return None;
+                    }
+                    Some((id, w))
+                }).collect();
+            let Some((_, active)) = windows.iter().find(|(id, _)| *id == window_id) else { return };
+            let panes = windows.iter().map(|(id, w)| (*id, w.get_panes().iter().collect())).collect();
+            let Some((id, pane, tab)) = cycle_target(panes, window_id, active.get_active_tab_id(), reverse)
+                else { return };
+            let Some((_, target)) = windows.iter().find(|(key, _)| *key == id) else { return };
+            target.invoke_pane_tab_selected(pane, tab);
+            if id != window_id {
+                target.window().with_winit_window(|native| native.focus_window());
             }
+            target.invoke_refocus_terminal();
         });
     }
 

@@ -175,6 +175,8 @@ pub struct ConfigFile {
     /// Terminal insertion cursor shape: block (default), bar, or underline (#275).
     #[serde(default)]
     pub terminal_cursor_style: String,
+    #[serde(default)]
+    pub steady_cursor: bool,
     /// Custom terminal cursor colour as #RRGGBB. Empty follows the theme (#275).
     #[serde(default)]
     pub terminal_cursor_color: String,

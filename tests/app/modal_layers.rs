@@ -88,6 +88,36 @@ fn bind_cancellations(ui: &AppWindow, calls: Rc<RefCell<Vec<&'static str>>>, win
 }
 
 #[test]
+fn inline_shortcuts_record_and_cancel_in_settings() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        let km = shortcuts::Keymap::resolve(&Default::default(), false);
+        ui.set_shortcut_bindings(ModelRc::new(VecModel::from(shortcuts::binding_rows(&km, true))));
+        ui.set_lang_en(true);
+        ui.set_interface_start_page("shortcuts".into());
+        ui.set_interface_open(true);
+        settle(&window);
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+        window.request_redraw();
+        window.draw_if_needed(|r| { r.render(&mut pixels, 1000); });
+        if let Some(path) = std::env::var_os("YOOCLI_SHORTCUT_SAMPLE") {
+            let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::save_buffer(path, &bytes, 1000, 850, image::ExtendedColorType::Rgb8).unwrap();
+        }
+        let position = slint::LogicalPosition::new(755., 295.);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        settle(&window);
+        assert_eq!(ui.get_shortcut_recording(), "next-tab");
+        key(&window, Key::Escape);
+        assert!(ui.get_interface_open());
+        assert!(ui.get_shortcut_recording().is_empty());
+    }).join().unwrap();
+}
+
+#[test]
 fn agent_folder_picker_offers_the_agents_own_recent_folders() {
     std::thread::spawn(|| {
         let (ui, _window, _) = host();

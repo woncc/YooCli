@@ -84,6 +84,7 @@ pub(super) fn apply_saved_appearance(ctx: &WinCtx) {
         window.set_term_font_size(s.font_size() as f32);
         window.set_terminal_line_spacing(s.terminal_line_spacing());
         window.set_term_font_bold(s.terminal_bold());
+        window.set_blink_enabled(!s.cache.steady_cursor);
         window.set_term_cursor_style(s.terminal_cursor_style().into());
         if let Some(color) = parse_hex_color(s.terminal_cursor_color()) {
             window.set_term_cursor_color_hex(s.terminal_cursor_color().into());
@@ -867,6 +868,22 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
                     super::resource_ui::sync_editor_theme(&w, &e);
                 }
             }
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_change_blink(move |blink| {
+            {
+                let mut s = store.borrow_mut();
+                s.cache.steady_cursor = !blink;
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist cursor blinking: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() { w.set_blink_enabled(blink); }
+            });
         });
     }
     {

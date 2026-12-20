@@ -36,28 +36,18 @@ import { SystemInfoWindow, SysInfoRow, SysMetricRow, SysNetRow } from "system_in
 import { EditorWindow } from "editor_window.slint";
 import { EditorPane, EditorFindResult, EditorDoc } from "editor_pane.slint";
 import { RdpView, RdpTabState } from "rdp_view.slint";
-import { InterfacePanel, OutputRuleItem, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, ColorThemeItem, TermSchemeItem, SettingsHit } from "interface_panel.slint";
+import { ShortcutBinding, InterfacePanel, OutputRuleItem, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, ColorThemeItem, TermSchemeItem, SettingsHit } from "interface_panel.slint";
 // Re-export so `slint::include_modules!` generates the detached Rust window types.
 export { ProcWindow, SystemInfoWindow, EditorWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 
-export { SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, TerminalMetrics, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
+export { ShortcutBinding, SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, AgentFolderRecordInfo, CustomAgentInfo, CustomShellInfo, BuiltinLauncherInfo, CredentialInfo, UpdateMirrorRow, TerminalMetrics, ThemePalette, ColorThemeItem, TermColors, TermSchemeItem, SettingsHit, SftpPathSuggestion, SftpPathSuggestions }
 
 // --- TerminalState ---------------------------------------------------------
 // Per-terminal view-model exposed to Rust. A TabInfo has the metadata; the
 // TerminalState carries the streaming log + status line. Kept as a parallel
 // model so opening/closing tabs doesn't churn the log strings.
 // One file-transfer record shown in the download manager.
-// One rebindable action in the Shortcuts dialog. `header` is non-empty on
-// the first row of each section.
-export struct ShortcutBinding {
-    id: string,
-    header: string,
-    desc: string,
-    keys: string,
-    is-default: bool,
-}
-
 export struct TransferInfo {
     tab-id: string,
     id: string,
@@ -500,6 +490,11 @@ component EditableShortcutRow inherits Rectangle {
 export struct FocusGrid { rows: int, cols: int, row: int, col: int }
 
 component GridReading inherits Rectangle {
+    // Text changes in the cached strip must also damage the old digits.
+    callback repaint(length, length, length, length);
+    changed value => {
+        root.repaint(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+    }
     in property <string> icon;
     in property <string> value;
     in property <string> hint;
@@ -984,6 +979,9 @@ export component AppWindow inherits Window {
     // every time the modal opens so coordinates from a larger/DPI-different
     // monitor can never leave the settings card outside the current window.
     changed interface-open => {
+        root.shortcut-recording = "";
+        root.shortcut-status = "";
+        if root.interface-open { root.shortcuts-refresh(); }
         // A later open from the toolbar starts on the first page again.
         if (!root.interface-open) {
             root.interface-start-page = "input";
@@ -1004,6 +1002,8 @@ export component AppWindow inherits Window {
     callback zoom-term-font(string /* tab-id */, int /* direction */, bool /* window-wide */);
     callback set-terminal-line-spacing(float);
     callback set-term-font-bold(bool);             // apply + persist bold terminal text
+    in-out property <bool> blink-enabled <=> Theme.blink-enabled;
+    callback change-blink(bool);
     callback set-term-cursor-style(string);        // apply + persist cursor shape (#275)
     callback set-term-cursor-color(string) -> bool;// validate + persist cursor colour (#275)
     callback set-output-highlight(bool, string);   // enable + built-in preset
@@ -1074,7 +1074,7 @@ export component AppWindow inherits Window {
     // every entry point (keyboard toggle AND the settings switch through the
     // two-way binding) must re-run the dock geometry — one hook covers them all
     // (#dock-stack).
-    changed zen-mode => { root.set-sync-input(false); root.focus-command = false; root.dock-layout-changed(); }
+    changed zen-mode => { root.focus-command = false; root.dock-layout-changed(); }
     // Terminal fullscreen (#495): Alt+Enter puts the window into borderless
     // OS fullscreen and drops every piece of chrome (title bar, tab strips,
     // toolbar, docked panels, status strip) so the terminal gets the whole
@@ -1230,13 +1230,15 @@ export component AppWindow inherits Window {
     in-out property <string> focus-info;
     in-out property <string> focus-target;
     property <string> sync-scope: root.sync-all-tabs ? (root.lang-en ? "All tabs" : "本窗全部标签") : (root.lang-en ? "Visible" : "可见窗格");
-    property <length> focus-height: !root.term-fullscreen && ((root.zen-mode && !root.hide-focus-status) || root.sync-hint || root.sync-input) ? 24px : 0px;
+    property <bool> sync-controls;
+    property <length> focus-height: !root.term-fullscreen && ((root.zen-mode && !root.hide-focus-status) || root.sync-hint || root.sync-input || (!root.zen-mode && (root.sync-controls || root.panes.length > 1))) ? 24px : 0px;
     callback arrange-panes(int);
     callback set-hide-focus-status(bool);
     callback exclude-sync(string);
     callback validate-sync(string) -> bool;
     pure callback sync-member(string, [string]) -> bool;
     callback refresh-workspace();
+    callback repaint-reading(length, length, length, length);
     Timer {
         running: root.focus-height > 0px;
         interval: 400ms;
@@ -2118,7 +2120,10 @@ export component AppWindow inherits Window {
             // (welcome page, sidebars, a hidden tab's view).
             let act = root.match-shortcut(e.text, e.modifiers.control, e.modifiers.meta,
                                           e.modifiers.alt, e.modifiers.shift, false);
-            if (act == "close-tab" && !root.modal-open) {
+            if ((act == "next-tab" || act == "prev-tab") && !root.modal-open) {
+                root.cycle-tab(act == "prev-tab");
+                accept
+            } else if (act == "close-tab" && !root.modal-open) {
                 root.pane-tab-closed(0, root.active-tab-id);
                 accept
             } else if (act == "new-window") {
@@ -2795,11 +2800,13 @@ export component AppWindow inherits Window {
                             color: Theme.text-primary; font-size: 12px; vertical-alignment: center;
                         }
                         if root.show-grid && central-card.width > 770px : GridReading {
+                            repaint(x,y,w,h) => { root.repaint-reading(x,y,w,h); }
                             icon: "\u{E3EC}";
                             value: root.focus-grid.cols + "×" + root.focus-grid.rows;
                             hint: root.lang-en ? "Terminal size (columns × rows)" : "终端尺寸（列 × 行）";
                         }
                         if root.show-grid && central-card.width > 860px : GridReading {
+                            repaint(x,y,w,h) => { root.repaint-reading(x,y,w,h); }
                             icon: "\u{E3B4}";
                             value: root.focus-grid.row + "," + root.focus-grid.col;
                             hint: root.lang-en ? "Cursor position (row, column)" : "光标位置（行，列）";
@@ -4048,11 +4055,15 @@ export component AppWindow inherits Window {
         x: root.action-right - 60px; y: root.action-y;
         visible: root.show-actions;
         icon: "\u{E627}";
-        active: root.sync-input;
+        active: root.sync-input || (!root.zen-mode && root.sync-controls);
         tooltip: root.lang-en
             ? (root.sync-input ? "Sync input: ON" : "Sync input")
             : (root.sync-input ? "会话同步：开" : "会话同步");
-        clicked => { root.set-sync-input(!root.sync-input); }
+        clicked => {
+            if root.sync-input { root.set-sync-input(false); }
+            else if root.zen-mode || root.panes.length > 1 { root.set-sync-input(true); }
+            else { root.sync-controls = !root.sync-controls; }
+        }
     }
     IconBtn {
         x: root.action-right - 90px; y: root.action-y;
@@ -6570,7 +6581,11 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.settings;
-        cancel-requested => { root.interface-open = false; }
+        raw-keys: root.shortcut-recording != "";
+        cancel-requested => {
+            if root.shortcut-recording != "" { root.shortcut-recording = ""; }
+            else { root.interface-open = false; }
+        }
         width: 100%;
         height: 100%;
         background: #00000080;            // dim backdrop
@@ -6804,7 +6819,13 @@ export component AppWindow inherits Window {
                     app-version: root.app-version;
                     open-repo => { root.open-repo(); }
                     change-language => { root.set-language(root.lang-en ? "zh" : "en"); }
-                    show-shortcuts => { root.shortcuts-open = true; }
+                    shortcut-bindings: root.shortcut-bindings;
+                    shortcut-recording <=> root.shortcut-recording;
+                    shortcut-status <=> root.shortcut-status;
+                    shortcut-status-error: root.shortcut-status-error;
+                    shortcut-record(id, text, ctrl, meta, alt, shift) => { root.shortcut-record(id, text, ctrl, meta, alt, shift); }
+                    shortcut-reset(id) => { root.shortcut-reset(id); }
+                    shortcut-reset-all => { root.shortcut-reset-all(); }
                     custom-agents: root.custom-agents;
                     agent-directory: root.agent-directory;
                     agent-folder-records: root.agent-folder-records;
@@ -6861,6 +6882,7 @@ export component AppWindow inherits Window {
                     save-terminal-metrics => { root.save-terminal-metrics(); }
                     set-terminal-line-spacing(v) => { root.set-terminal-line-spacing(v); }
                     set-term-font-bold(v) => { root.set-term-font-bold(v); }
+                    change-blink(v) => { root.change-blink(v); }
                     set-term-cursor-style(v) => { root.set-term-cursor-style(v); }
                     set-term-cursor-color(v) => { root.set-term-cursor-color(v) }
                     set-output-highlight(enabled, preset) => {

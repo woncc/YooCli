@@ -287,6 +287,18 @@ fn build_index(src: &str) -> Index {
         }
     }
 
+    for action in super::shortcuts::ACTIONS {
+        idx.entries.push(Entry {
+            page: "shortcuts".into(),
+            kind: Kind::Row,
+            label_en: action.en.into(),
+            label_zh: action.zh.into(),
+            desc_en: String::new(),
+            desc_zh: String::new(),
+            keywords: vec![action.default_pc.into(), action.default_mac.into()],
+        });
+    }
+
     // Each page is also a result for its own title.
     for (id, en, zh) in &idx.pages {
         idx.entries.push(Entry {
@@ -410,6 +422,12 @@ pub(super) fn wire(window: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_names_navigate_to_the_localized_row() {
+        assert_eq!(search("快捷键", true)[0].page, "shortcuts");
+        assert!(search("Next tab", false).iter().any(|h| h.page == "shortcuts" && h.focus == "下一个标签页"));
+    }
 
     #[test]
     fn real_settings_source_is_indexed() {

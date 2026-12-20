@@ -613,6 +613,7 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
     {
         let store = store.clone();
         let weak = window.as_weak();
+        let registry = ctx.registry.clone();
         window.on_shortcut_record(move |id, text, control, meta, alt, shift| {
             let Some(w) = weak.upgrade() else { return };
             let en = crate::i18n::is_en();
@@ -644,7 +645,9 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
                     invalidate_keymap();
                     w.set_shortcut_status(warning.unwrap_or_default().into());
                     w.set_shortcut_status_error(false);
-                    refresh_rows(&w, &store);
+                    registry.for_each(|weak| {
+                        if let Some(window) = weak.upgrade() { refresh_rows(&window, &store); }
+                    });
                 }
             }
         });
@@ -652,6 +655,7 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
     {
         let store = store.clone();
         let weak = window.as_weak();
+        let registry = ctx.registry.clone();
         window.on_shortcut_reset(move |id| {
             let Some(w) = weak.upgrade() else { return };
             {
@@ -663,12 +667,15 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
             }
             invalidate_keymap();
             w.set_shortcut_status(SharedString::new());
-            refresh_rows(&w, &store);
+            registry.for_each(|weak| {
+                if let Some(window) = weak.upgrade() { refresh_rows(&window, &store); }
+            });
         });
     }
     {
         let store = store.clone();
         let weak = window.as_weak();
+        let registry = ctx.registry.clone();
         window.on_shortcut_reset_all(move || {
             let Some(w) = weak.upgrade() else { return };
             {
@@ -680,7 +687,9 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
             }
             invalidate_keymap();
             w.set_shortcut_status(SharedString::new());
-            refresh_rows(&w, &store);
+            registry.for_each(|weak| {
+                if let Some(window) = weak.upgrade() { refresh_rows(&window, &store); }
+            });
         });
     }
 }

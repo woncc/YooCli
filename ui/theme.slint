@@ -466,6 +466,7 @@ export global Theme {
     // Whether the app window is focused & visible. Rust drives this from winit
     // focus/minimize/occlusion events; the terminal cursor stops blinking when
     // it's false, so an idle background window doesn't repaint (#127).
+    in-out property <bool> blink-enabled: true;
     in-out property <bool> window-focused: true;
 
     // Global UI scale (#100/#117/#118). Rust sets this from the saved setting;

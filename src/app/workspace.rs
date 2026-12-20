@@ -55,6 +55,15 @@ fn set_group(w: &AppWindow, ids: Vec<SharedString>) {
 
 pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
     statuses: &TabStatuses, buffers: &TermBuffers) {
+    let redraw = window.as_weak();
+    window.on_repaint_reading(move |x, y, width, height| {
+        use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
+        let Some(w) = redraw.upgrade() else { return };
+        let adapter = i_slint_core::window::WindowInner::from_pub(w.window()).window_adapter();
+        let rect = LogicalRect::new(LogicalPoint::new(x, y), LogicalSize::new(width, height));
+        adapter.renderer().mark_dirty_region(rect.into());
+        w.window().request_redraw();
+    });
     window.on_sync_member(|id, members| members.iter().any(|x| x == id));
     let weak = window.as_weak();
     window.on_exclude_sync(move |id| {
@@ -153,7 +162,10 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
             }
             info.push_str(&format!("  {state}"));
         }
-        if w.get_focus_grid() != reading { w.set_focus_grid(reading); }
+        if w.get_focus_grid() != reading || w.get_focus_id() != id {
+            w.set_focus_grid(reading);
+            w.window().request_redraw();
+        }
         if w.get_focus_id() != id { w.set_focus_id(id); }
         if w.get_focus_info().as_str() != info { w.set_focus_info(info.into()); }
         if w.get_focus_target().as_str() != target { w.set_focus_target(target.into()); }
@@ -245,7 +257,7 @@ mod window_tests {
     #[test]
     fn scope_exclusion_and_reconnect() {
         std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
-            let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            let adapter = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
             slint::platform::set_platform(Box::new(Backend(adapter.clone()))).unwrap();
             let w = AppWindow::new().unwrap();
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
@@ -267,7 +279,7 @@ mod window_tests {
             }
             let buffers = TermBuffers::default();
             for (id, text) in [("a", "abc"), ("b", "abcdef")] {
-                let buf = crate::app::selection_tests::make_buf(24, 80, &[], &[text], 0);
+                let buf = crate::app::selection_tests::make_buf(24, if id == "a" { 80 } else { 92 }, &[], &[text], 0);
                 buffers.lock().unwrap().insert(id.into(), Arc::new(Mutex::new(buf)));
             }
             wire(&w, &handles, &states, &buffers);
@@ -297,7 +309,51 @@ mod window_tests {
                 w.invoke_refresh_workspace();
                 assert_eq!(w.get_focus_grid().col, col);
             }
+            // Use one retained buffer. No pointer event, forced redraw or explicit
+            // refresh is allowed between switching tabs and reading the footer.
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1120 * 640];
+            let draw = |pixels: &mut [slint::Rgb8Pixel]| {
+                for _ in 0..3 {
+                    slint::platform::update_timers_and_animations();
+                    adapter.draw_if_needed(|r| { r.render(pixels, 1120); });
+                }
+            };
+            draw(&mut pixels);
+            let before = pixels.clone();
+            if let Some(path) = std::env::var_os("YOOCLI_FOOTER_SAMPLE") {
+                let rgb: Vec<_> = before.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+                image::save_buffer(path, &rgb, 1120, 640, image::ExtendedColorType::Rgb8).unwrap();
+            }
+            w.set_active_tab_id("b".into());
+            draw(&mut pixels);
+            assert_eq!((w.get_focus_grid().cols, w.get_focus_grid().col), (92, 7));
+            // Both readings must repaint. Their origins vary by platform font,
+            // but the two fixed-width slots are 90 logical pixels apart.
+            let changed: Vec<_> = (0..1120).filter(|&x| (616..640).any(|y|
+                pixels[y * 1120 + x] != before[y * 1120 + x])).collect();
+            assert!(changed.last().zip(changed.first()).is_some_and(|(r, l)| r - l >= 80),
+                "stale dimensions or cursor: {changed:?}");
+            w.set_active_tab_id("a".into());
+            // Only the active pane keeps a solid cursor in a background window.
+            w.set_window_focused(false);
+            w.set_term_cursor_color(slint::Color::from_rgb_u8(255, 0, 255));
+            for shape in ["block", "bar", "underline"] {
+                w.set_term_cursor_style(shape.into());
+                draw(&mut pixels);
+                let has_cursor = |left: usize| (72..140).any(|y| (left..left + 90).any(|x| {
+                    let p = pixels[y * 1120 + x];
+                    p.r > 240 && p.g < 20 && p.b > 240
+                }));
+                assert!(has_cursor(0) && !has_cursor(560), "{shape}");
+            }
+            w.set_blink_enabled(false);
+            w.set_window_focused(true);
+            w.set_zen_mode(false);
+            draw(&mut pixels);
             w.invoke_set_sync_input(true);
+            assert!(includes(&w, "b") && !includes(&w, "hidden"));
+            w.set_zen_mode(true);
+            draw(&mut pixels);
             assert!(w.invoke_validate_sync("a".into()));
             assert!(includes(&w, "b"));
             assert!(!includes(&w, "hidden"));
@@ -310,7 +366,6 @@ mod window_tests {
                 }
             }
             w.invoke_refresh_workspace();
-            let mut pixels = vec![slint::Rgb8Pixel::default(); 1120 * 640];
             adapter.request_redraw();
             adapter.draw_if_needed(|r| { r.render(&mut pixels, 1120); });
             let warning = |p: &slint::Rgb8Pixel| p.r > 130 && p.g < 90 && p.b < 80;
@@ -345,6 +400,12 @@ mod window_tests {
             assert!(includes(&w, "hidden"));
             assert!(!includes(&w, "offline"));
             w.invoke_exclude_sync("b".into());
+            for zen in [false, true] {
+                w.set_zen_mode(zen);
+                draw(&mut pixels);
+                assert!(w.get_sync_input() && w.get_sync_all_tabs());
+                assert!(!includes(&w, "b") && includes(&w, "hidden"));
+            }
             assert!(!w.invoke_validate_sync("b".into()));
             assert!(w.invoke_validate_sync("a".into()));
             send_keys(&w, &handles.borrow(), &TermBuffers::default(), "a".into(), b"x");
