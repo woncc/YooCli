@@ -27,7 +27,6 @@
 | --- | --- | --- |
 | Windows x64 | `windows-x86_64.msi` | 运行安装程序。免安装可选 ZIP，完整解压后打开 `yoocli.exe`。 |
 | Mac（Apple 芯片） | `macos-aarch64.dmg` | 打开磁盘映像，将 YooCli 拖入「应用程序」。 |
-| Mac（Intel 处理器） | `macos-x86_64.dmg` | 打开磁盘映像，将 YooCli 拖入「应用程序」。 |
 
 macOS 版也提供 ZIP。当前版本采用临时签名，未经 Apple 公证。
 

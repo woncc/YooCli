@@ -374,7 +374,7 @@ fn release_workflow_keeps_the_macos_update_zip() {
     let workflow = include_str!("../../.github/workflows/release.yml");
     // Matrix names produce yoocli-<tag>-macos-<arch>.
     assert!(workflow.contains("name: macos-aarch64"));
-    assert!(workflow.contains("name: macos-x86_64"));
+    assert!(!workflow.contains("macos-x86_64"));
     assert!(workflow.contains(r#"STAGE="yoocli-${VERSION}-${{ matrix.name }}""#));
     // The macOS branch packs the bundle into that zip and hands it to the
     // mandatory attach step.
@@ -385,7 +385,7 @@ fn release_workflow_keeps_the_macos_update_zip() {
     // Only desktop ZIPs are mandatory. Wait for all targets and the
     // Windows regressions before exposing a release or its manifest.
     assert!(workflow.contains("needs: [check-version, regression, build]"));
-    assert!(workflow.contains("for platform in windows-x86_64 macos-aarch64 macos-x86_64;"));
+    assert!(workflow.contains("for platform in windows-x86_64 macos-aarch64;"));
     assert!(workflow.contains(r#"unzip -tq "$base.zip""#));
     assert!(workflow.contains(r#"files+=("$base.zip")"#));
     assert!(workflow.contains(r#"--notes-file notes.md "${files[@]}""#));

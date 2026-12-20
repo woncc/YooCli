@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.10] - 2026-12-20
+
+**多会话分屏与标签操作**
+
+- 在「管理 SSH」中选择 2 至 4 个会话，可直接分屏打开。专注模式底栏显示当前连接和终端行列数。同步输入默认关闭，开启后默认只发给可见窗格，可单独排除会话。
+- 点击左侧已打开的会话，默认切回当前窗口中的原标签。需要多开时，右键选择「新开标签页」或「新建窗口」。
+- 鼠标中键可以关闭标签。在「设置 → 通用」开启运行中关闭确认后，关闭仍在执行任务的标签时会先询问。远程状态无法判断时也可能提示。
+- 设置中可查看实际渲染后端。Windows 软件渲染新增小字号对比度选项，默认关闭，重启后生效。
+
+**下载** · Windows x64 提供 MSI 和 ZIP，Apple 芯片 Mac 提供 DMG 和 ZIP。Intel Mac 用户可继续使用 [v0.8.9](https://github.com/woncc/YooCli/releases/tag/v0.8.9)。
+
+<details>
+<summary>English · YooCli v0.8.10</summary>
+
+- Select two to four SSH sessions to open them in split panes. The focus bar shows the active connection and grid size. Input broadcast is off by default and initially targets visible panes only.
+- Clicking an open session now focuses its tab in the current window. Right-click to open another tab or window.
+- Middle-click to close a tab. Enable busy-tab confirmation in General settings to be prompted before closing a running task. Unknown remote states may also trigger a prompt.
+- Settings now show the active renderer. Windows users can opt into stronger small-text contrast with software rendering after a restart.
+
+Downloads are available for Windows x64 and Apple silicon Macs. Intel Mac users can keep using [v0.8.9](https://github.com/woncc/YooCli/releases/tag/v0.8.9).
+
+</details>
+
 ## [0.8.9] - 2026-12-20
 
 **首个公开版本** · [下载 YooCli v0.8.9](https://github.com/woncc/YooCli/releases/tag/v0.8.9)

@@ -27,7 +27,6 @@ Choose the file for your computer on the [latest release page](https://github.co
 | --- | --- | --- |
 | Windows x64 | `windows-x86_64.msi` | Run the installer. For a portable copy, extract the entire ZIP and open `yoocli.exe`. |
 | Mac with Apple silicon | `macos-aarch64.dmg` | Open the disk image and drag YooCli into Applications. |
-| Mac with an Intel processor | `macos-x86_64.dmg` | Open the disk image and drag YooCli into Applications. |
 
 Both Mac builds also come as ZIP archives. The current macOS release uses an ad hoc signature and has not been notarized by Apple.
 

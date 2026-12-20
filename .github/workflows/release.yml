@@ -87,10 +87,6 @@ jobs:
             target: aarch64-apple-darwin
             name: macos-aarch64
             bin: yoocli
-          - os: macos-15               # Cross-compile Intel Mac on Apple Silicon
-            target: x86_64-apple-darwin
-            name: macos-x86_64
-            bin: yoocli
     steps:
       - uses: actions/checkout@v4
 
@@ -299,7 +295,7 @@ jobs:
         run: |
           set -euo pipefail
           files=()
-          for platform in windows-x86_64 macos-aarch64 macos-x86_64; do
+          for platform in windows-x86_64 macos-aarch64; do
             base="packages/yoocli-$TAG-$platform"
             unzip -tq "$base.zip"
             files+=("$base.zip")
