@@ -1014,6 +1014,9 @@ export component InterfacePanel inherits Rectangle {
     callback set-flat-panels(bool);
     in property <bool> close-to-tray;
     in property <bool> confirm-active-exit;
+    in property <bool> reuse-session-tab: true;
+    in property <bool> confirm-busy-tab;
+    callback set-tab-options(bool, bool);
     callback set-exit-options(bool, bool);
     // Active wallpaper id: "" / "builtin:light" / "builtin:dark" / a file path.
     in property <string> current-wallpaper;
@@ -1873,6 +1876,22 @@ export component InterfacePanel inherits Rectangle {
                 alignment: start;
 
                 SectionHeader { text: root.lang-en ? "GENERAL" : "通用"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Reuse session tabs" : "点击会话时复用已有标签";
+                    desc: root.lang-en ? "Switch to a matching tab in this window. Right-click to open another copy." : "切换到本窗口的同一会话，优先已连接的标签。右键可另开标签或窗口。";
+                    Switch {
+                        on: root.reuse-session-tab;
+                        toggled(v) => { root.set-tab-options(v, root.confirm-busy-tab); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Confirm closing busy tabs" : "关闭运行中的会话标签前确认";
+                    desc: root.lang-en ? "Ask for running commands, full-screen programs and file transfers. Also ask if the shell prompt cannot be identified." : "命令执行、全屏程序或文件传输期间先询问。在线时若无法识别空闲提示符，也会询问。";
+                    Switch {
+                        on: root.confirm-busy-tab;
+                        toggled(v) => { root.set-tab-options(root.reuse-session-tab, v); }
+                    }
+                }
                 SettingRow {
                     label: root.lang-en ? "Close to tray" : "关闭到托盘";
                     desc: root.lang-en ? "Hide the window and keep sessions running. Use the tray menu to reopen or quit." : "关闭窗口时保留连接。从托盘或菜单栏重新打开或退出。";

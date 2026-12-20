@@ -717,6 +717,21 @@ pub(super) fn open_window(
     // be silent — the click/keystroke already consumed (#multi-window).
     {
         let core = core.clone();
+        let source = window.as_weak();
+        window.on_session_window(move |session| {
+            let result = open_window(core.clone(), true, None);
+            let target = result.ok().and_then(|id| {
+                core.window_states.borrow().get(&id).and_then(|s| s.weak.upgrade())
+            });
+            if let Some(w) = target {
+                w.invoke_connect_session(session);
+            } else if let Some(w) = source.upgrade() {
+                w.set_ssh_import_hint(t("无法新建窗口", "Could not open window").into());
+            }
+        });
+    }
+    {
+        let core = core.clone();
         window.on_new_window_clicked(move || {
             if let Err(e) = open_window(core.clone(), true, None) {
                 tracing::warn!("failed to open new window: {e:#}");
@@ -726,6 +741,7 @@ pub(super) fn open_window(
 
     wire_tab_callbacks(
         &window,
+        tab_statuses.clone(),
         window_id,
         core.clone(),
         tabs_model.clone(),

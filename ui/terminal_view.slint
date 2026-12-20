@@ -519,6 +519,7 @@ export component TerminalView inherits Rectangle {
     // Customisable shortcuts: key event → action id ("" = send to shell).
     callback match-shortcut(string, bool, bool, bool, bool, bool) -> string;
     // Ctrl+Shift+N (⌘⇧N on macOS) — open a new application window (#multi-window).
+    callback close-tab-key();
     callback new-window-key();
     // Font zoom: Ctrl+= / Ctrl+- / Ctrl+0 (⌘ on macOS). Direction:
     // 1 = larger, -1 = smaller, 0 = reset to default.
@@ -1697,6 +1698,9 @@ export component TerminalView inherits Rectangle {
                         accept
                     // Intercepted before send-key so the keystroke never
                     // reaches the remote shell.
+                    } else if (act == "close-tab") {
+                        root.close-tab-key();
+                        accept
                     } else if (act == "new-window") {
                         root.new-window-key();
                         accept

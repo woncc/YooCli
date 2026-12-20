@@ -234,3 +234,11 @@ fn shift_insert_tracks_both_sides_and_release() {
     }
     assert_eq!(*seen.borrow(), [(Some("paste"), None), (None, None)].repeat(2));
 }
+
+#[test]
+fn close_tab_preserves_shell_word_erase() {
+    let control_w = ev(false, "w", true, false, false, false);
+    assert_eq!(pc().match_event(&control_w, false, true), None);
+    assert_eq!(pc().match_event(&ev(false, "w", true, false, false, true), false, true), Some("close-tab"));
+    assert_eq!(mac().match_event(&ev(true, "w", true, false, false, false), false, true), Some("close-tab"));
+}

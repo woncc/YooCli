@@ -728,6 +728,8 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         window.set_wallpaper_overlay(s.wallpaper_overlay());
         window.set_close_to_tray(s.close_to_tray());
         window.set_confirm_active_exit(s.confirm_active_exit());
+        window.set_reuse_session_tab(!s.cache.always_new_session_tab);
+        window.set_confirm_busy_tab(s.cache.confirm_busy_tab);
         window.set_panel_density(s.panel_density());
         window.set_panel_border(s.panel_border());
         window.set_flat_panels(s.flat_panels());
@@ -878,6 +880,26 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
                     w.set_panel_density(density);
                     w.set_panel_border(border);
                     w.invoke_dock_layout_changed();
+                }
+            });
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_tab_options(move |reuse, confirm| {
+            {
+                let mut s = store.borrow_mut();
+                s.cache.always_new_session_tab = !reuse;
+                s.cache.confirm_busy_tab = confirm;
+                if let Err(error) = s.save() {
+                    tracing::warn!("Could not persist tab options: {error}");
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_reuse_session_tab(reuse);
+                    w.set_confirm_busy_tab(confirm);
                 }
             });
         });

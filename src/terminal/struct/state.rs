@@ -13,6 +13,8 @@ pub(crate) enum CtrlKeySide {
 
 /// Per-terminal state used by normal and alternate-screen rendering.
 pub(crate) struct TermBuffer {
+    /// OSC 133 C marks execution. A/B/D return to prompt/command entry.
+    pub(crate) command_running: Option<bool>,
     pub(crate) parser: vt100::Parser,
     pub(crate) find_query: String,
     /// The find match Enter/▲/▼ is on, as (combined-buffer row, char index)

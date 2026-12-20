@@ -45,6 +45,7 @@ component SingleTab inherits Rectangle {
     // progress. `dragging` suppresses the select-on-release.
     property <length> grab-offset;
     property <bool> pressing;
+    property <bool> middle-pressed;
     out property <bool> dragging;
     // The dragged original (dimmed in place) and its ghost share the lifted look.
     property <bool> lifted: root.dragging || root.ghost;
@@ -71,6 +72,17 @@ component SingleTab inherits Rectangle {
         enabled: !root.ghost;
         mouse-cursor: root.dragging ? move : pointer;
         pointer-event(e) => {
+            if e.kind == PointerEventKind.cancel { root.middle-pressed = false; }
+            if e.button == PointerEventButton.middle {
+                if e.kind == PointerEventKind.down {
+                    root.middle-pressed = !root.pressing && !root.lifted && root.info.kind != "welcome";
+                } else if e.kind == PointerEventKind.up {
+                    let close = root.middle-pressed && !root.lifted && self.has-hover;
+                    root.middle-pressed = false;
+                    if close { root.closed(); }
+                }
+                return;
+            }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                 root.grab-offset = self.mouse-x;
                 root.pressing = true;

@@ -558,6 +558,7 @@ pub(super) fn apply_session_event_to_window(
                 0.0
             };
             let rec = TransferInfo {
+                tab_id: tab_id.into(),
                 id: id.clone().into(),
                 name: name.into(),
                 detail: detail.into(),

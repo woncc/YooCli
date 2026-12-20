@@ -61,7 +61,21 @@ pub fn spawn_local_session(
 /// Shell PID of every running local-terminal tab, keyed by tab id, so the tab
 /// menu can find an `ssh` the user started in it (#501). Tab ids are UUIDs,
 /// unique across windows.
-static SHELL_PIDS: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
+type LocalMaster = Mutex<Box<dyn portable_pty::MasterPty + Send>>;
+type ShellEntry = (u32, std::sync::Weak<LocalMaster>);
+static SHELL_PIDS: LazyLock<Mutex<HashMap<String, ShellEntry>>> = LazyLock::new(Default::default);
+
+/// Inspect the PTY only on a close request. A weak reference cannot prolong a
+/// shell's lifetime or keep a detached master descriptor alive after shutdown.
+#[cfg(unix)]
+pub(crate) fn foreground_job(tab_id: &str) -> bool {
+    let Some((pid, master)) = SHELL_PIDS.lock().unwrap().get(tab_id).cloned() else {
+        return false;
+    };
+    let Some(master) = master.upgrade() else { return false };
+    let Ok(pty) = master.try_lock() else { return true };
+    pty.process_group_leader().is_some_and(|fg| fg as u32 != pid)
+}
 
 /// Keeps a tab's [`SHELL_PIDS`] entry for as long as its shell worker runs.
 struct ShellPidGuard {
@@ -70,8 +84,8 @@ struct ShellPidGuard {
 }
 
 impl ShellPidGuard {
-    fn register(tab_id: &str, pid: u32) -> Self {
-        SHELL_PIDS.lock().unwrap().insert(tab_id.to_string(), pid);
+    fn register(tab_id: &str, pid: u32, master: &Arc<LocalMaster>) -> Self {
+        SHELL_PIDS.lock().unwrap().insert(tab_id.to_string(), (pid, Arc::downgrade(master)));
         Self {
             tab_id: tab_id.to_string(),
             pid,
@@ -83,7 +97,7 @@ impl Drop for ShellPidGuard {
     fn drop(&mut self) {
         let mut pids = SHELL_PIDS.lock().unwrap();
         // An in-place reconnect may already have registered the new shell.
-        if pids.get(&self.tab_id) == Some(&self.pid) {
+        if pids.get(&self.tab_id).map(|entry| entry.0) == Some(self.pid) {
             pids.remove(&self.tab_id);
         }
     }
@@ -143,7 +157,7 @@ pub(crate) fn find_user_ssh(processes: &[ProcessRecord], root: u32) -> Option<&P
 /// `None` when the tab is not a running local terminal or no `ssh` runs in
 /// it. An `ssh` inside WSL runs in the Linux VM and is not visible here.
 pub(crate) fn ssh_command_in_tab(tab_id: &str) -> Option<Vec<String>> {
-    let root = *SHELL_PIDS.lock().unwrap().get(tab_id)?;
+    let root = SHELL_PIDS.lock().unwrap().get(tab_id)?.0;
     ssh_command_below(root)
 }
 
@@ -237,12 +251,12 @@ async fn run_local(
         .spawn_command(cmd)
         .with_context(|| format!("failed to start local terminal: {program}"))?;
     drop(pair.slave);
-    let _shell_pid = child
-        .process_id()
-        .map(|pid| ShellPidGuard::register(&tab_id, pid));
-
     let mut reader = pair.master.try_clone_reader().context("local pty reader")?;
     let writer = pair.master.take_writer().context("local pty writer")?;
+    let master = Arc::new(Mutex::new(pair.master));
+    let _shell_pid = child
+        .process_id()
+        .map(|pid| ShellPidGuard::register(&tab_id, pid, &master));
     let writer = Arc::new(Mutex::new(writer));
     let child = Arc::new(Mutex::new(child));
 
@@ -311,7 +325,7 @@ async fn run_local(
                 }
             }
             SessionCommand::Resize(cols, rows) => {
-                let _ = pair.master.resize(PtySize {
+                let _ = master.lock().unwrap().resize(PtySize {
                     rows: rows.clamp(1, u16::MAX as u32) as u16,
                     cols: cols.clamp(1, u16::MAX as u32) as u16,
                     pixel_width: 0,

@@ -1453,6 +1453,39 @@ pub(super) fn wire_session_callbacks(
         });
     }
 
+    // Only list clicks reuse a tab. Explicit launches, batch splits, retries
+    // and tab duplication still go through connect-session directly.
+    let repeat_guard = Rc::new(RefCell::new(DoubleClickGuard::default()));
+    {
+        let weak = window.as_weak();
+        let statuses = tab_statuses.clone();
+        let layout = layout.clone();
+        let guard = repeat_guard.clone();
+        window.on_select_session(move |session, force| {
+            let Some(w) = weak.upgrade() else { return };
+            if !force && w.get_reuse_session_tab() {
+                let active = w.get_active_tab_id();
+                let target = {
+                    let states = statuses.lock().unwrap();
+                    let layout = layout.borrow();
+                    w.get_tabs().iter().filter_map(|tab| {
+                        let st = states.get(tab.id.as_str())?;
+                        if st.session_id != session.as_str() || st.disconnecting { return None; }
+                        let pane = layout.leaf_of_tab(&tab.id)?;
+                        let rank = match st.state { 1 => 2, 0 => 1, _ => 0 };
+                        Some(((rank, tab.id == active), pane, tab.id))
+                    }).max_by_key(|(score, _, _)| *score)
+                };
+                if let Some((_, pane, id)) = target {
+                    w.invoke_pane_tab_selected(pane as i32, id);
+                    w.invoke_refocus_terminal();
+                    return;
+                }
+            }
+            if force { guard.borrow_mut().last = None; }
+            w.invoke_connect_session(session);
+        });
+    }
     // Connect session -> open a new terminal tab.
     {
         let weak = window.as_weak();
@@ -1480,7 +1513,6 @@ pub(super) fn wire_session_callbacks(
         let connect_rdp = rdp.clone();
         let pending_agent = pending_agent.clone();
         let approved_dir = approved_dir.clone();
-        let repeat_guard = RefCell::new(DoubleClickGuard::default());
         window.on_connect_session(move |id: SharedString| {
             let id = id.to_string();
             // The second dispatch after the folder picker carries the folder
@@ -1851,6 +1883,7 @@ pub(super) fn wire_session_callbacks(
                     json_format_output: store.borrow().json_format_output(),
                     vt100_drawing: session.vt100_drawing,
                     charset: crate::terminal::CharsetTracker::default(),
+                    command_running: None,
                     interactive_echo_until: std::time::Instant::now(),
                     sel_anchor: None,
                     sel_focus: None,

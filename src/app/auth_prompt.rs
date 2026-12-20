@@ -40,7 +40,7 @@ pub(super) fn prompt_text(screen: &vt100::Screen) -> Option<String> {
 }
 
 /// The cursor row as text, one char per cell.
-fn cursor_line(screen: &vt100::Screen) -> String {
+pub(super) fn cursor_line(screen: &vt100::Screen) -> String {
     let (row, _) = screen.cursor_position();
     let cols = screen.size().1.get();
     let mut line = String::with_capacity(cols as usize);

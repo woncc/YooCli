@@ -199,6 +199,7 @@ impl TermBuffer {
     }
 
     pub(crate) fn begin_reconnect(&mut self, keep: bool, ssh: bool) {
+        self.command_running = None;
         let mut old = if keep {
             if self.parser.screen().alternate_screen() {
                 self.ingest_local(b"\x1b[?1049l");
@@ -690,6 +691,15 @@ impl TermBuffer {
     /// A complete OSC sequence sits in `csi_pending`. OSC 52 (clipboard,
     /// #605) is consumed here; every other OSC goes on to the parser.
     fn finish_osc(&mut self, display: &mut Vec<u8>) {
+        // Reuse the bounded OSC parser so both BEL and ST, including a
+        // terminator split across transport packets, have identical semantics.
+        if let Some(payload) = self.csi_pending.strip_prefix(b"\x1b]133;") {
+            match payload.split(|b| matches!(b, b';' | 7 | 27)).next() {
+                Some(b"C") => self.command_running = Some(true),
+                Some(b"A" | b"B" | b"D") => self.command_running = Some(false),
+                _ => {}
+            }
+        }
         if self.csi_pending.starts_with(OSC52_PREFIX) {
             if let Some(text) = parse_osc52(&self.csi_pending) {
                 self.osc52_clipboard = Some(text);
@@ -773,6 +783,7 @@ impl TermBuffer {
                             // mode can't leave the shell drawn as `q x l` (#543).
                             self.charset = crate::terminal::CharsetTracker::default();
                             // RIS also turns every private mode off.
+                            self.command_running = None;
                             self.focus_reporting = false;
                             self.modify_other_keys = 0;
                         }

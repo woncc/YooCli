@@ -72,6 +72,8 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         default_pc: "Ctrl+Tab", default_mac: "Ctrl+Tab" },
     ActionDef { id: "prev-tab", section: Section::Tabs, en: "Previous tab", zh: "上一个标签页",
         default_pc: "Ctrl+Shift+Tab", default_mac: "Ctrl+Shift+Tab" },
+    ActionDef { id: "close-tab", section: Section::Tabs, en: "Close tab", zh: "关闭标签页",
+        default_pc: "Ctrl+Shift+W", default_mac: "Cmd+W" },
     ActionDef { id: "new-window", section: Section::Window, en: "New window", zh: "新建窗口",
         default_pc: "Ctrl+Shift+N", default_mac: "Shift+Cmd+N" },
     ActionDef { id: "zen", section: Section::Window, en: "Toggle zen (focus) mode", zh: "切换专注模式",
@@ -564,6 +566,22 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
         let store = store.clone();
         let weak = window.as_weak();
         window.on_match_shortcut(move |text, control, meta, alt, shift, alt_screen| {
+            // Accessibility-generated shortcuts may arrive without preceding
+            // FlagsChanged events. Use only the matching native key-down and
+            // never promote a plain W into a close based on global key state.
+            #[cfg(target_os = "macos")]
+            let control = control || (text.eq_ignore_ascii_case("w") && {
+                use objc2_app_kit::{NSApplication, NSEventModifierFlags as Flags, NSEventType};
+                objc2::MainThreadMarker::new()
+                    .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
+                    .is_some_and(|event| {
+                        event.r#type() == NSEventType::KeyDown
+                            && event.modifierFlags().contains(Flags::Command)
+                            && !event.modifierFlags().intersects(Flags::Control | Flags::Option | Flags::Shift)
+                            && event.charactersIgnoringModifiers()
+                                .is_some_and(|key| key.to_string().eq_ignore_ascii_case("w"))
+                    })
+            });
             let Some(chord) = Chord::from_event(
                 cfg!(target_os = "macos"),
                 text.as_str(),

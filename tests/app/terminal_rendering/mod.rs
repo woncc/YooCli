@@ -28,6 +28,7 @@ fn make_buf(
         json_format_output: false,
         vt100_drawing: true,
         charset: crate::terminal::CharsetTracker::default(),
+        command_running: None,
         interactive_echo_until: std::time::Instant::now(),
         sel_anchor: None,
         sel_focus: None,
@@ -993,4 +994,28 @@ fn alternate_history_is_opt_in_bounded_to_the_visit_and_survives_resize() {
         assert_eq!(b.history.len(), 1);
         assert_eq!(b.history[0].plain(), "normal");
     }
+}
+
+#[test]
+fn busy_tabs_use_shell_markers_and_protect_unknown_screens() {
+    for prompt in ["$", "dev@host:~$ ", "Mac % ", "PS C:\\dev> ", "C:\\dev>", "❯ "] {
+        let b = make_buf(5, 40, &[], &[prompt], 0);
+        assert!(!needs_tab_warning(&b), "idle {prompt:?}");
+    }
+    for output in ["", "building...", "Password:", "done 25%", "sleep 60"] {
+        let b = make_buf(5, 40, &[], &[output], 0);
+        assert!(needs_tab_warning(&b), "unknown {output:?}");
+    }
+    let mut b = make_buf(5, 40, &[], &["$ "], 0);
+    b.ingest(b"\x1b]13");
+    b.ingest(b"3;C\x07");
+    assert!(needs_tab_warning(&b));
+    b.ingest(b"\x1b]133;D;0\x1b");
+    assert!(needs_tab_warning(&b));
+    b.ingest(b"\\");
+    assert!(!needs_tab_warning(&b));
+    b.ingest(b"\x1b[?1049h");
+    assert!(needs_tab_warning(&b));
+    b.begin_reconnect(false, true);
+    assert_eq!(b.command_running, None);
 }

@@ -59,6 +59,7 @@ export struct ShortcutBinding {
 }
 
 export struct TransferInfo {
+    tab-id: string,
     id: string,
     name: string,
     detail: string,   // "2.3 MB/5.0 MB" | "已完成" | "失败"
@@ -899,6 +900,9 @@ export component AppWindow inherits Window {
     callback set-flat-panels(bool);
     in property <bool> close-to-tray;
     in property <bool> confirm-active-exit;
+    in property <bool> reuse-session-tab: true;
+    in property <bool> confirm-busy-tab;
+    callback set-tab-options(bool, bool);
     callback set-exit-options(bool, bool);
     // Colour theme presets + the immersive-colours switch (Settings ›
     // Wallpaper & theme). Rust fills the palettes from the chosen preset.
@@ -1122,16 +1126,24 @@ export component AppWindow inherits Window {
     callback set-pane-sftp-saved-height(string /* tab-id */, length);
     // Confirm-before-close when there are live session tabs (#88): a stray
     // double-click on the title-bar icon / X shouldn't drop active sessions.
+    in-out property <string> pending-tab-close;
+    callback finish-tab-close(string);
     in-out property <bool> confirm-close-open: false;
+    property <bool> closing-tab: root.pending-tab-close != "" && !root.confirm-close-open;
     in-out property <bool> quit-all;
     function cancel-close() {
+        root.pending-tab-close = "";
         root.quit-all = false;
         root.confirm-close-open = false;
     }
     callback confirm-close-yes();
     callback confirm-quit-all();
     function accept-close() {
-        if root.quit-all { root.confirm-quit-all(); }
+        if root.closing-tab {
+            let id = root.pending-tab-close;
+            root.pending-tab-close = "";
+            root.finish-tab-close(id);
+        } else if root.quit-all { root.confirm-quit-all(); }
         else { root.confirm-close-yes(); }
     }
     in-out property <bool> terminal-restore-cover: false;
@@ -1564,7 +1576,7 @@ export component AppWindow inherits Window {
     // One priority policy per AppWindow. Rendering and keyboard ownership both
     // use this value; lower layers retain drafts while covered.
     out property <ModalKind> active-modal:
-        root.confirm-close-open ? ModalKind.exit-confirm :
+        (root.confirm-close-open || root.closing-tab) ? ModalKind.exit-confirm :
         root.mfa-prompt-open ? ModalKind.mfa :
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
@@ -1624,10 +1636,14 @@ export component AppWindow inherits Window {
     // lives on the Rust side until the user confirms (#434 / slint#12985).
     in-out property <string> paste-confirm-preview;
     in-out property <bool> paste-confirm-large: false;
+    callback refocus-terminal();
+    refocus-terminal => { root.terminal-focus-sequence += 1; }
     property <int> terminal-focus-sequence;
     callback paste-confirmed(string /* tab-id */);
     callback paste-confirm-cancelled();
     callback connect-session(string /* session-id */);
+    callback select-session(string, bool /* force new tab */);
+    callback session-window(string);
     callback edit-session(string /* session-id */);
     callback duplicate-session(string /* session-id */);
     callback drop-ssh(string, string, string);
@@ -2070,7 +2086,10 @@ export component AppWindow inherits Window {
             // (welcome page, sidebars, a hidden tab's view).
             let act = root.match-shortcut(e.text, e.modifiers.control, e.modifiers.meta,
                                           e.modifiers.alt, e.modifiers.shift, false);
-            if (act == "new-window") {
+            if (act == "close-tab" && !root.modal-open) {
+                root.pane-tab-closed(0, root.active-tab-id);
+                accept
+            } else if (act == "new-window") {
                 root.new-window-clicked();
                 accept
             } else if (act == "zoom-in" || act == "zoom-out" || act == "zoom-reset"
@@ -2424,7 +2443,9 @@ export component AppWindow inherits Window {
                     }
                     new-session => { root.new-session-clicked(); }
                     import-ssh-config => { root.import-ssh-config(); }
-                    connect-session(id) => { root.connect-session(id); }
+                    connect-session(id) => { root.select-session(id, false); }
+                    new-session-tab(id) => { root.select-session(id, true); }
+                    new-session-window(id) => { root.session-window(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
                     drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
@@ -2911,7 +2932,9 @@ export component AppWindow inherits Window {
                         search-changed(query) => { root.host-search-changed(query); }
                         new-session => { root.new-session-clicked(); }
                         import-ssh-config => { root.import-ssh-config(); }
-                        connect-session(id) => { root.connect-session(id); }
+                        connect-session(id) => { root.select-session(id, false); }
+                        new-session-tab(id) => { root.select-session(id, true); }
+                        new-session-window(id) => { root.session-window(id); }
                         edit-session(id) => { root.edit-session(id); }
                         duplicate-session(id) => { root.duplicate-session(id); }
                         drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
@@ -3169,6 +3192,7 @@ export component AppWindow inherits Window {
                         match-shortcut(t, c, m, a, s, alt-screen) => {
                             return root.match-shortcut(t, c, m, a, s, alt-screen);
                         }
+                        close-tab-key() => { if !root.modal-open { root.pane-tab-closed(pane.id, term.id); } }
                         new-window-key() => { root.new-window-clicked(); }
                         zoom-key(direction, window-wide) => { root.zoom-term-font(term.id, direction, window-wide); }
                         zen-key() => { root.toggle-zen-key(); }
@@ -3622,7 +3646,9 @@ export component AppWindow inherits Window {
                     }
                     new-session => { root.new-session-clicked(); }
                     import-ssh-config => { root.import-ssh-config(); }
-                    connect-session(id) => { root.connect-session(id); }
+                    connect-session(id) => { root.select-session(id, false); }
+                    new-session-tab(id) => { root.select-session(id, true); }
+                    new-session-window(id) => { root.session-window(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
                     drop-ssh(id, group, target) => { root.drop-ssh(id, group, target); }
@@ -5363,7 +5389,7 @@ export component AppWindow inherits Window {
     }
 
     // --- Confirm-before-close dialog (#88) --------------------------------
-    if root.confirm-close-open : ModalLayer {
+    if root.confirm-close-open || root.closing-tab : ModalLayer {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.exit-confirm;
@@ -5394,12 +5420,15 @@ export component AppWindow inherits Window {
                 padding: 18px;
                 spacing: 12px;
                 Text {
-                    text: root.quit-all ? (root.lang-en ? "Quit YooCli and close all windows?" : "退出 YooCli 并关闭所有窗口？")
+                    text: root.closing-tab ? (root.lang-en ? "Close this session tab?" : "关闭此会话标签？")
+                        : root.quit-all ? (root.lang-en ? "Quit YooCli and close all windows?" : "退出 YooCli 并关闭所有窗口？")
                         : (root.lang-en ? "Close this window?" : "关闭此窗口？");
                     color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 700;
                 }
                 Text {
-                    text: root.lang-en
+                    text: root.closing-tab
+                        ? (root.lang-en ? "A command or file transfer may still be running. Closing the tab could interrupt it." : "命令或文件传输可能仍在运行。关闭标签可能会中断任务。")
+                        : root.lang-en
                         ? "There are active sessions. Closing will disconnect them."
                         : "当前有活动会话,关闭将断开它们。";
                     color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: word-wrap;
@@ -6707,6 +6736,9 @@ export component AppWindow inherits Window {
                     wallpaper-overlay <=> root.wallpaper-overlay;
                     close-to-tray: root.close-to-tray;
                     confirm-active-exit: root.confirm-active-exit;
+                    reuse-session-tab: root.reuse-session-tab;
+                    confirm-busy-tab: root.confirm-busy-tab;
+                    set-tab-options(a,b) => { root.set-tab-options(a,b); }
                     set-exit-options(a,b) => { root.set-exit-options(a,b); }
                     panel-density: root.panel-density;
                     panel-border: root.panel-border;

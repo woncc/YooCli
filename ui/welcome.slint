@@ -122,6 +122,8 @@ component SessionRow inherits Rectangle {
     in property <SessionInfo> session;
     in property <bool> compact;
     callback connect();
+    in property <bool> lang-en;
+    callback open-copy(bool);
     callback edit();
     callback duplicate();
     callback move-to-group(string);
@@ -174,16 +176,13 @@ component SessionRow inherits Rectangle {
         // Connect is handled in pointer-event below so a finished drag never
         // counts as a click.
         pointer-event(e) => {
-            // Built-in PowerShell/CMD/WSL rows have no edit/move/delete actions.
-            // All menu items are conditional on !system-row, so opening the
-            // popup for them only produces an empty rectangle (#336).
             if (e.kind == PointerEventKind.cancel) {
                 if (root.grab-dragging) { root.drag-end(); }
                 root.pressing = false;
                 root.grab-dragging = false;
                 return;
             }
-            if (!root.system-row && e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 ctx-x = self.mouse-x;
                 ctx-y = self.mouse-y;
                 ctx-menu.show();
@@ -270,6 +269,22 @@ component SessionRow inherits Rectangle {
                 padding: 4px;
                 spacing: 2px;
 
+                for idx in 2 : Rectangle {
+                    height: 28px;
+                    border-radius: Theme.radius-sm;
+                    background: open-ta.has-hover ? Theme.bg-hover : transparent;
+                    open-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-copy(idx == 1); }
+                    }
+                    Text {
+                        x: 10px;
+                        text: idx == 0 ? (root.lang-en ? "Open in new tab" : "新开标签页")
+                                       : (root.lang-en ? "Open in new window" : "新建窗口");
+                        font-size: Theme.fs-md; color: Theme.text-primary; vertical-alignment: center;
+                    }
+                }
+                if !root.system-row : Rectangle { height: 1px; background: Theme.border-subtle; }
                 // Edit
                 if !root.system-row : Rectangle {
                     height: 28px;
@@ -494,6 +509,8 @@ export component Welcome inherits Rectangle {
     callback new-session();
     callback import-ssh-config();
     callback connect-session(string);
+    callback new-session-tab(string);
+    callback new-session-window(string);
     callback edit-session(string);
     callback duplicate-session(string);
     callback move-session(string /* id */, string /* group */);
@@ -1162,7 +1179,12 @@ export component Welcome inherits Rectangle {
                                 reorder-enabled: root.search-query == "" && !session.builtin;
                                 drag-target: root.list-dragging && root.drag-id == session.id;
                                 list-dragging: root.list-dragging;
+                                lang-en: root.lang-en;
                                 connect => { root.connect-session(session.id); }
+                                open-copy(new-window) => {
+                                    if new-window { root.new-session-window(session.id); }
+                                    else { root.new-session-tab(session.id); }
+                                }
                                 edit => { root.edit-session(session.id); }
                                 duplicate => { root.duplicate-session(session.id); }
                                 move-to-group(g) => { root.move-session(session.id, g); }

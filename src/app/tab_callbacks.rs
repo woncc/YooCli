@@ -1,7 +1,26 @@
 use super::*;
 
+/// Unknown online shells are protected. Never query a remote host to
+/// decide whether a close click should be destructive.
+pub(super) fn needs_tab_warning(buffer: &TermBuffer) -> bool {
+    let screen = buffer.parser.screen();
+    if screen.alternate_screen() { return true; }
+    if let Some(running) = buffer.command_running { return running; }
+    let line = super::auth_prompt::cursor_line(screen);
+    let line = line.trim_end();
+    // A progress meter ending in a percentage is not a zsh prompt.
+    if line.strip_suffix('%').is_some_and(|s| s.ends_with(|c: char| c.is_ascii_digit())) {
+        return true;
+    }
+    let idle = matches!(line, "$" | "#" | "%")
+        || super::prompt_hint::typed_after_prompt(line) == Some("")
+        || (line.ends_with('>') && (line.starts_with("PS ") || line.as_bytes().get(1..3) == Some(b":\\")));
+    !idle
+}
+
 pub(super) fn wire_tab_callbacks(
     window: &AppWindow,
+    statuses: TabStatuses,
     window_id: u64,
     core: Rc<AppCore>,
     tabs_model: Rc<VecModel<TabInfo>>,
@@ -116,6 +135,34 @@ pub(super) fn wire_tab_callbacks(
         });
     }
 
+    {
+        let weak = window.as_weak();
+        let bufs = bufs.clone();
+        window.on_pane_tab_closed(move |_, id| {
+            let Some(w) = weak.upgrade() else { return };
+            if id == "welcome" || id.is_empty() || !w.get_pending_tab_close().is_empty() {
+                return;
+            }
+            if w.get_confirm_busy_tab() {
+                let online = statuses.lock().unwrap().get(id.as_str())
+                    .is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp);
+                let transfer = w.get_transfers().iter()
+                    .any(|x| x.tab_id == id && matches!(x.state, 0 | 3));
+                #[cfg(unix)]
+                let foreground = online && crate::terminal::local::foreground_job(&id);
+                #[cfg(not(unix))]
+                let foreground = false;
+                if transfer || foreground || (online && term_buf(&bufs, &id)
+                    .is_some_and(|buf| needs_tab_warning(&buf.lock().unwrap())))
+                {
+                    w.set_pending_tab_close(id);
+                    return;
+                }
+            }
+            w.invoke_finish_tab_close(id);
+        });
+    }
+
     // Close a tab: tear down its session / buffers, drop it from the models, then
     // remove it from the split tree (which re-homes the pane's active tab and
     // collapses the pane if it becomes empty).
@@ -135,7 +182,9 @@ pub(super) fn wire_tab_callbacks(
         let tab_titles = tab_titles.clone();
         let tab_routes = core.tab_routes.clone();
         let rdp = rdp.clone();
-        window.on_pane_tab_closed(move |_pane_id: i32, id: SharedString| {
+        window.on_finish_tab_close(move |id: SharedString| {
+            // The tab may have moved to another window while a dialog was open.
+            if layout.borrow().leaf_of_tab(&id).is_none() { return; }
             let id = id.to_string();
             if id == "welcome" {
                 return;

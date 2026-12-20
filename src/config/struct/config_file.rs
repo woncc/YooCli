@@ -450,6 +450,10 @@ pub struct ConfigFile {
     pub close_to_tray: bool,
     #[serde(default)]
     pub confirm_active_exit: bool,
+    #[serde(default)]
+    pub always_new_session_tab: bool,
+    #[serde(default)]
+    pub confirm_busy_tab: bool,
     /// 0 = original spacing, 1 = medium, 2 = compact.
     #[serde(default)]
     pub panel_density: u8,
