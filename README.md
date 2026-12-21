@@ -17,7 +17,7 @@
 
 四台 API 服务器，哪一台响应最慢？在 **YooCli** 的一个窗口里保留快速连接首页，另一个窗口左右分屏，对照同一时刻的请求日志。图中同一搜索接口在 API 02 上耗时 37 ms，在 API 03 上耗时 960 ms。
 
-[下载 Windows x64 或 macOS ARM64 版](https://github.com/woncc/YooCli/releases/latest) · [查看 v0.8.14 更新](https://github.com/woncc/YooCli/releases/tag/v0.8.14) · [完整更新日志](./CHANGELOG.md)
+[下载 Windows x64 或 macOS ARM64 版](https://github.com/woncc/YooCli/releases/latest) · [查看 v0.8.15 更新](https://github.com/woncc/YooCli/releases/tag/v0.8.15) · [完整更新日志](./CHANGELOG.md)
 
 ![YooCli 双窗口，后方是快速连接首页，前方左右分屏对照 API 03 和 API 02 的请求耗时](./docs/screenshots/windows-zh.png)
 
@@ -76,7 +76,8 @@ codesign --verify --deep --strict --verbose=2 "./YooCli.app"
 在 **快速连接** 中新建会话，填写主机、端口和用户名，选择密码或私钥登录。把会话拖到生产、预发布、研发等分组，按常用顺序排列。
 
 - **侧栏** 默认优先切回已打开的会话。想给同一台主机再开一个终端，可在 **新标签页** 双击它。
-- **首页** 可按名称或主机地址搜索。按住 Ctrl（Mac 用 ⌘）点选多行，按 Shift 连选。**取消** 清空选择，**删除** 会先列出待删除的已保存连接，确认后才会删除配置。
+- **首页** 可按名称或主机地址搜索。按住 Ctrl（Mac 用 ⌘）点选多行，按 Shift 连选。**取消** 清空选择，快速连接中的 **删除** 会先列出待删除的已保存连接，确认后才会删除配置。
+- **最近连接** 按每次打开的时间排列，可显示最近 50、100、200 或 500 条。**移除记录** 只影响所选记录。**清空历史记录** 经确认会清除全部记录，包括当前未显示的部分。两者都会保留已保存的连接。
 - 在 **设置 → 侧栏 → 新建标签页** 选择快速连接或最近连接作为首页。启动、新窗口和新标签页共用此设置，列表密度可选宽松、普通或紧凑。
 
 ![快速连接首页按环境列出连接，已勾选四个 API 节点，可点击右上角的打开所选](./docs/screenshots/sessions-zh.png)

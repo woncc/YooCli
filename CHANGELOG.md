@@ -1,5 +1,24 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.15] - 2026-12-21
+
+**最近连接与终端历史**
+
+- 修复最近连接页删除记录时会误删已保存连接的问题。每次访问独立记录时间，即使同一秒内多次打开同一台主机，也能单独移除或多选移除。旧版本已经合并或删除的记录无法自动恢复。[#55](https://github.com/woncc/YooCli/issues/55)
+- 最近连接默认显示 50 条，可选 100、200 或 500 条。调低显示上限仍保留最近 500 条。确认「清空历史记录」会清除全部访问记录，保留连接配置和当前会话。[#56](https://github.com/woncc/YooCli/issues/56)
+- 终端普通清屏和全屏程序重绘保留已滚出的行。每个标签默认保留 2048 行，可选 512 至 100000 行。调低上限会淘汰最旧的行，明确清除已保存行的指令仍然有效。[#57](https://github.com/woncc/YooCli/issues/57)
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.15</summary>
+
+- Removing visits from Recent connections now preserves saved profiles. Each visit has its own timestamp and can be removed independently. Previously lost entries cannot be recovered automatically.
+- Show 50 visits by default or choose 100, 200, or 500. Lowering the display limit keeps up to 500 visits. Clearing history requires confirmation and includes hidden entries.
+- Screen redraws preserve terminal scrollback. Each tab keeps 2,048 lines by default, with presets from 512 to 100,000. Lower limits discard the oldest lines. Explicit erase-saved-lines commands still work.
+
+</details>
+
 ## [0.8.14] - 2026-12-21
 
 **首页和多窗口**

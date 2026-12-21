@@ -17,7 +17,7 @@
 
 Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
-[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.14](https://github.com/woncc/YooCli/releases/tag/v0.8.14) · [Changelog](./CHANGELOG.md)
+[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.15](https://github.com/woncc/YooCli/releases/tag/v0.8.15) · [Changelog](./CHANGELOG.md)
 
 ![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
@@ -76,7 +76,8 @@ codesign --verify --deep --strict --verbose=2 "./YooCli.app"
 Create a session in **Quick connect** with a host, port, username, and password or private key. Drag sessions into groups for production, staging, and development, then arrange them in your preferred order.
 
 - **Sidebar** clicks return to an existing session by default. Double-click the same host on a **new tab** to open a second terminal.
-- **Home** supports searching by name or host. Ctrl-click (⌘-click on Mac) to toggle rows or Shift-click to select a range. **Cancel** clears the selection. **Delete** lists saved connections for confirmation before removing their configurations.
+- **Home** supports searching by name or host. Ctrl-click (⌘-click on Mac) to toggle rows or Shift-click to select a range. **Cancel** clears the selection. In Quick connect, **Delete** lists saved connections for confirmation before removing their configurations.
+- **Recent connections** lists each visit separately. Show the latest 50, 100, 200, or 500 visits. **Remove** affects selected visits only. Confirming **Clear history** removes all visits, including hidden ones. Both actions keep saved connections intact.
 - Under **Settings → Sidebars → New tab**, choose Quick connect or Recent connections for startup, new windows, and new tabs. Both lists support relaxed, normal, and compact spacing.
 
 ![Quick connect with four API hosts checked and Open selected in the upper right](./docs/screenshots/sessions-en.png)
