@@ -1,5 +1,34 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.14] - 2026-12-21
+
+**首页和多窗口**
+
+- 快速连接和最近连接共用列表密度和选择方式。单击选中，双击打开，用复选框、Ctrl / ⌘ 或 Shift 多选。「取消」清空选择，红色「删除」会先列出待删除的已保存连接。内置终端和智能体不参与删除。
+- 首页和搜索框可使用标签及窗口快捷键。新标签页可以从分屏拖成独立窗口，新窗口继承来源整窗的尺寸和专注模式，重新启动时恢复上次保存的模式。
+- 标签栏下拉菜单按窗格位置和标签顺序列出整窗标签，可直接切换到其他窗格。
+
+**终端和同步输入**
+
+- 同步输入会跟随当前范围内上线的会话，保留手动排除。可在「设置 → 会话同步」隐藏窗格警示条。SSH 断线提示附带本机时间，同步期间按回车不会重连，可从标签菜单手动重连。
+- 回看历史时隐藏实时光标。开启备用屏幕本地回看后，screen 和 tmux 也能拖动滚动条。终端滚动条可隐藏或选择 1×、2×、3× 宽度。
+- 调整窗口或分屏时，各受影响的终端居中显示列数和行数。尺寸稳定约 650 毫秒后浮层消失，底栏更新。
+- 命令补全弹出后，↑ / ↓ 继续浏览 Shell 历史。Shift+↑ / ↓ 切换候选，Tab 接受，Esc 取消。参见 [#54](https://github.com/woncc/YooCli/issues/54)。
+- 修复扩窗重排后多行输出覆盖同一行的问题。参考 [MeatShell PR #662](https://github.com/yituorou/meatshell/pull/662)，隔离滚动区域重置操作，避免中断分段收到的 UTF-8 字符。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.14</summary>
+
+- Select with one click and open with two on both home lists. Review the selected saved connections before deleting them.
+- Detach new tabs, inherit window size and focus mode, and switch tabs across panes from the dropdown.
+- Keyboard sync follows online sessions in scope and respects exclusions. SSH disconnects show local time. Enter cannot reconnect a session while sync is active.
+- Hide the live cursor in scrollback, adjust scrollbar width, and preview grid dimensions while resizing.
+- Use Shift+Up/Down for completions and plain arrows for shell history. Growing the terminal no longer leaves stale scroll margins after replay.
+
+</details>
+
 ## [0.8.13] - 2026-12-21
 
 **标签栏和新建标签页**
