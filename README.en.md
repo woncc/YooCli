@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>An SSH terminal and SFTP client for Windows and macOS</strong>
+  <strong>YooCli · SSH, server metrics, and SFTP across multiple hosts in one window</strong>
 </p>
 
 <p align="center">
@@ -15,40 +15,91 @@
   <a href="https://github.com/woncc/YooCli/issues">Report an issue</a>
 </p>
 
-YooCli keeps your shell, server metrics, and remote files in one window. While investigating a slow service, you can follow its logs, check CPU and network activity in the sidebar, and download a configuration file from the SFTP panel below.
+Which of three servers is slowing down your service? Open their SSH sessions in **YooCli**, split the terminals, and use synchronized input to run `uptime` on all three. Compare logs and network graphs, stop synchronized input, then download the affected server’s configuration from the SFTP panel.
+
+[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.14](https://github.com/woncc/YooCli/releases/tag/v0.8.14) · [Changelog](./CHANGELOG.md)
 
 ![YooCli in dark mode with server metrics beside an SSH terminal and an SFTP directory tree](./docs/screenshots/terminal-en.png)
 
+## Recent improvements
+
+| Task | How it works |
+| --- | --- |
+| Open several hosts together | Click **+**. In Quick connect or Recent connections, click to select or double-click to open. Check several rows and choose **Open selected** to keep the current pane layout. |
+| Switch between panes | Click **⌄** on any tab bar to jump to any tab in the window. Drag a tab out to inherit the full source window’s size and focus mode. |
+| Compare results across servers | Sync input across **visible panes** or **all tabs in the window**. Exclude individual sessions as needed. SSH disconnects show your local time. Pressing Enter during sync cannot reconnect a disconnected session. |
+| Read older output | Enable **Local scrollback in alternate screen** to use the wheel or scrollbar in `screen` and `tmux`. The live cursor hides during scrollback. Hide the scrollbar or choose 1×, 2×, or 3× width. |
+| Size a terminal precisely | Drag the window edge or a pane divider to see columns × rows, such as `120×40`, in the center of the terminal. Pause briefly to dismiss the preview and update the status bar. |
+
+> **Check the recipients before typing.** Sessions that come online within the selected scope join automatically. Manual exclusions persist during sync. The **All tabs** scope includes background tabs. **Settings → Session sync** lets you hide the pane banners while keeping toolbar and status bar indicators visible.
+
 ## Download and install
 
-Choose the file for your computer on the [latest release page](https://github.com/woncc/YooCli/releases/latest).
+Choose the matching filename ending under **Assets** on the [latest release page](https://github.com/woncc/YooCli/releases/latest).
 
-| Platform | Filename ending | Installation |
+| Platform | Installer | ZIP archive |
 | --- | --- | --- |
-| Windows x64 | `windows-x86_64.msi` | Run the installer. For a portable copy, extract the entire ZIP and open `yoocli.exe`. |
-| Mac with Apple silicon | `macos-aarch64.dmg` | Open the disk image and drag YooCli into Applications. |
+| Windows x64 | Run `windows-x86_64.msi`. | Extract the entire `windows-x86_64.zip` archive and open `yoocli.exe`. |
+| Mac with Apple silicon | Open `macos-aarch64.dmg` and drag YooCli into Applications. | Extract `macos-aarch64.zip` and move `YooCli.app` into Applications. |
 
-Both Mac builds also come as ZIP archives. The current macOS release uses an ad hoc signature and has not been notarized by Apple.
+### First launch and ad hoc signing on macOS
 
-## Organize connections by environment
+Release builds already have an **ad hoc signature**. You normally do not need to sign the app yourself. Apple has not notarized the app, and ad hoc signing does not establish the developer’s identity.
 
-In **Quick connect**, choose **New session**, enter the host, port, and username, then select password or private key authentication. Search saved sessions by name or host and click one to connect.
+1. Double-click **YooCli** in Applications. If it opens, you’re done.
+2. If macOS cannot verify the developer, confirm that you downloaded the app from the YooCli release page above and that you trust this build.
+3. Within an hour of the first attempt, go to **System Settings → Privacy & Security**, find the alert for YooCli, click **Open Anyway**, and follow the prompts. See [Apple’s guide](https://support.apple.com/en-us/guide/mac-help/mh40616/mac).
 
-Drag sessions between groups to keep development, staging, and production hosts separate. To connect to several machines, select them in **Manage SSH** or choose **Open group SSH** from a group menu.
+If macOS reports damage or malware, stop and check the download source and file integrity. Do not re-sign the app to dismiss such a warning.
+
+<details>
+<summary>Advanced · Inspect a signature or sign your own local build</summary>
+
+In Terminal, check the signature type and integrity of an installed release. Look for `Signature=adhoc` and a successful verification message such as `valid on disk`.
+
+```bash
+codesign -dv --verbose=4 "/Applications/YooCli.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/YooCli.app"
+```
+
+For a build you assembled yourself, quit YooCli and change to the writable directory containing `YooCli.app`. These commands replace the signature on that copy and verify the result. Keep the original release archive intact.
+
+```bash
+codesign --force --deep --sign - "./YooCli.app"
+codesign --verify --deep --strict --verbose=2 "./YooCli.app"
+```
+
+</details>
+
+## Two ways to open a saved connection
+
+Create a session in **Quick connect** with a host, port, username, and password or private key. Drag sessions into groups for production, staging, and development, then arrange them in your preferred order.
+
+- **Sidebar** clicks return to an existing session by default. Double-click the same host on a **new tab** to open a second terminal.
+- **Home** supports searching by name or host. Ctrl-click (⌘-click on Mac) to toggle rows or Shift-click to select a range. **Cancel** clears the selection. **Delete** lists saved connections for confirmation before removing their configurations.
+- Under **Settings → Sidebars → New tab**, choose Quick connect or Recent connections for startup, new windows, and new tabs. Both lists support relaxed, normal, and compact spacing.
 
 ![Quick connect in light mode with sessions grouped by environment and columns for host, port, and username](./docs/screenshots/sessions-en.png)
 
-## Work across sessions
+## Keyboard shortcuts
 
-- **Compare logs.** Open terminals in tabs or split panes. Each connected SSH session keeps collecting metrics in the background, so you can review the last ten minutes of network traffic when you return.
-- **Find remote files.** Enable directory following to keep SFTP in sync with `cd` in supported shells. You can also turn off SFTP while keeping SSH connected.
-- **Keep your place.** Read previous output after a disconnect and retain scrollback when you reconnect. Use the eye icon in the toolbar to hide SSH identity details when sharing your screen.
+| Action | Windows | macOS |
+| --- | --- | --- |
+| New tab | `Ctrl+Shift+T` | `⌘⇧T` |
+| Next / previous tab across panes and windows | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| Toggle focus mode | `Ctrl+Alt+Z` | `⌥⌘Z` |
+
+Customize these bindings in **Settings → Shortcuts**. With command suggestions open, **↑ / ↓** still browse shell history. Use **Shift+↑ / ↓** to select a suggestion, **Tab** to accept, and **Esc** to dismiss.
+
+## Files and monitoring
+
+Connected SSH sessions keep collecting metrics in the background. Switch back to review the last ten minutes of network traffic. Enable directory following to keep SFTP in sync with `cd` in supported shells. Use the eye icon in the toolbar to hide SSH identity details when sharing your screen.
 
 ## Adjust fonts and spacing
 
 Open **Settings → Appearance → Font** to configure the interface separately from the terminal. Keep the system font for menus and buttons while using a monospace font for addresses, permissions, and numbers.
 
-Choose a main terminal font and a separate Asian font. Chinese, Japanese, and Korean characters can inherit the main font’s size and weight or use their own. Preview line spacing, character spacing, and padding. Each edge supports automatic padding or an explicit value, including zero.
+Choose a main terminal font and a separate Asian font. Chinese, Japanese, and Korean characters can inherit the main font’s size and weight or use their own. Preview line spacing, character spacing, and padding. Each edge supports automatic padding or an explicit value, including zero. The right edge reserves space for a visible scrollbar.
 
 ![Font settings with an interface preview, data column font, terminal font, line spacing, and Asian font selector](./docs/screenshots/fonts-en.png)
 
