@@ -1045,6 +1045,22 @@ impl TermBuffer {
         self.sel_focus = None;
         self.sel_ranges.clear();
         self.feed_batched(&stream);
+
+        // Adapted from yituorou/meatshell#662. A recorded DECSTBM can
+        // restore the old bottom margin after growing the normal grid.
+        // Run local control sequences on the screen alone: the live parser
+        // may still be waiting for the rest of a UTF-8 character or CSI.
+        if stream.split(|&b| b == 0x1b).skip(1).any(|seq| {
+            seq.strip_prefix(b"[").is_some_and(|params| {
+                params.iter().find(|b| !b.is_ascii_digit() && **b != b';') == Some(&b'r')
+            })
+        }) && !self.parser.screen().alternate_screen() {
+            let (row, col) = self.parser.screen().cursor_position();
+            let mut control = crate::terminal::vt_parser(1, 1, 0);
+            std::mem::swap(control.screen_mut(), self.parser.screen_mut());
+            control.process(format!("\x1b[r\x1b[{};{}H", row + 1, col + 1).as_bytes());
+            std::mem::swap(control.screen_mut(), self.parser.screen_mut());
+        }
     }
 
     /// Refresh the cached `mouse_tracked` flag from the parser's current mouse
@@ -1206,7 +1222,9 @@ impl TermBuffer {
                 rows_used,
                 is_alt,
                 mouse_tracked: self.mouse_tracked,
-                scroll_max: if is_alt { 0 } else { self.history.len() as i32 },
+                scroll_max: if !is_alt { self.history.len() as i32 }
+                    else if self.alt_history_enabled { self.alt_lines.len() as i32 }
+                    else { 0 },
                 scroll_offset: 0,
             };
         }
@@ -1252,9 +1270,8 @@ impl TermBuffer {
         self.displayed_text = displayed;
         BuiltScreen {
             spans,
-            cursor_row: (self.parser.screen().cursor_position().0 as i32
-                + self.view_offset as i32)
-                .min(self.parser.screen().dims().0 as i32),
+            // Scrollback has no insertion point, even if part of the live grid is visible.
+            cursor_row: -1,
             cursor_col: self.parser.screen().cursor_position().1 as i32,
             rows_used: win as i32,
             is_alt,

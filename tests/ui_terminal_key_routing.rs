@@ -67,7 +67,7 @@ fn ctrl_v_pastes_locally_except_on_the_alternate_screen() {
 fn scrollbar_pointer_down_defers_terminal_focus_recovery() {
     let source = include_str!("../ui/terminal_view.slint");
     let scrollbar_start = source
-        .find("// Terminal scrollbar")
+        .find("track-ta := TouchArea")
         .expect("terminal scrollbar declaration");
     let scrollbar_end = source[scrollbar_start..]
         .find("if root.find-active")

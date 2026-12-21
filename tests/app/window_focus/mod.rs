@@ -218,7 +218,15 @@ fn deactivation_dispatches_the_pointer_exit() {
 fn home_page_opens_a_row_in_the_owning_pane() {
     std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
         let (ui, window) = build_ui();
-        ui.on_quick_rows(|_| ModelRc::new(VecModel::from(vec![
+        ui.on_is_home(|id| id.starts_with("picker-"));
+        ui.on_match_shortcut(|text, ctrl, _, _, shift, _| {
+            if ctrl && shift && text.eq_ignore_ascii_case("t") { "new-tab".into() }
+            else { "".into() }
+        });
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let count = calls.clone();
+        ui.on_pane_new_tab(move |_| count.set(count.get() + 1));
+        ui.on_quick_rows(|_, _| ModelRc::new(VecModel::from(vec![
             SessionInfo { id: "z".into(), name: "Zulu".into(), ..Default::default() },
             SessionInfo { id: "a".into(), name: "Alpha".into(), ..Default::default() },
         ])));
@@ -237,9 +245,29 @@ fn home_page_opens_a_row_in_the_owning_pane() {
         slint::platform::update_timers_and_animations();
         window.request_redraw();
         window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1400); });
+        let shortcut = || {
+            use slint::platform::Key;
+            for text in [Key::Control.into(), Key::Shift.into(), slint::SharedString::from("T")] {
+                window.dispatch_event(WindowEvent::KeyPressed { text });
+            }
+            for text in [slint::SharedString::from("T"), Key::Shift.into(), Key::Control.into()] {
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            }
+        };
+        shortcut();
+        assert_eq!(calls.get(), 1);
+        let position = LogicalPosition::new(180., 145.);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        shortcut();
+        assert_eq!(calls.get(), 2);
         let position = LogicalPosition::new(300., 189.);
         let button = PointerEventButton::Left;
         window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert!(opened.borrow().is_empty());
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
         assert_eq!(&*opened.borrow(), &[(7, "z".to_string())]);

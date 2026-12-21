@@ -81,6 +81,24 @@ pub(super) fn wire_tab_callbacks(
     // RDP clients owned by this window's tabs (#558).
     rdp: Arc<Mutex<RdpHost>>,
 ) {
+    let weak = window.as_weak();
+    window.on_window_tabs(move || {
+        let Some(w) = weak.upgrade() else { return ModelRc::default() };
+        let mut panes: Vec<_> = w.get_panes().iter().collect();
+        panes.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        let tabs: Vec<_> = panes.iter().flat_map(|p| p.tabs.iter()).collect();
+        ModelRc::new(VecModel::from(tabs))
+    });
+    let weak = window.as_weak();
+    let tree = layout.clone();
+    window.on_switch_window_tab(move |id| {
+        let Some(w) = weak.upgrade() else { return };
+        let owner = tree.borrow().leaf_of_tab(&id);
+        if let Some(pane) = owner {
+            w.invoke_pane_tab_selected(pane as i32, id);
+            w.invoke_refocus_terminal();
+        }
+    });
     // Stable registration order across main windows, visual order inside each.
     {
         let core = Rc::downgrade(&core);
@@ -439,7 +457,6 @@ pub(super) fn wire_tab_callbacks(
                 }
             }
             if ids.len() == count && layout.borrow_mut().arrange(&ids, mode == 3) {
-                w.invoke_set_sync_input(false);
                 refresh_panes(&w, &layout.borrow(), content_size.get(), &tabs_model,
                     &panes_model, &splitters_model);
             }

@@ -62,3 +62,16 @@ fn config_listener_stops_firing_after_window_unregisters() {
     reg.broadcast_config_changed();
     assert_eq!(hits.get(), 1, "closed window's listener must be pruned");
 }
+
+#[test]
+fn last_focus_ignores_closed_windows_and_preserves_creation_order() {
+    let r = WindowRegistry::default();
+    let a = r.register("a");
+    let b = r.register("b");
+    r.mark_focused(b);
+    r.mark_focused(a);
+    assert_eq!(r.last_focused(), Some("a"));
+    assert_eq!(r.newest(), Some("b"));
+    r.unregister(a);
+    assert_eq!(r.last_focused(), Some("b"));
+}

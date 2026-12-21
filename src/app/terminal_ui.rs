@@ -249,7 +249,7 @@ pub(super) fn rebuild_tab_display(win: &AppWindow, bufs: &TermBuffers, tab_id: &
             && !b.is_alt
             && !b.mouse_tracked
             && super::auth_prompt::prompt_for_cached(tab_id, buf.parser.screen()).is_some();
-        if win.get_zen_mode() && win.get_active_tab_id().as_str() == tab_id {
+        if !win.get_resize_active() && win.get_zen_mode() && win.get_active_tab_id().as_str() == tab_id {
             let screen = buf.parser.screen();
             let reading = super::workspace::grid(screen.dims(), screen.cursor_position());
             if win.get_focus_grid() != reading { win.set_focus_grid(reading); }

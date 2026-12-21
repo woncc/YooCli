@@ -540,7 +540,6 @@ pub(super) fn wire_window_controls(
             if let Some(w) = weak.upgrade() {
                 w.set_confirm_close_open(false);
                 save_layout(&w, &cc_store, &cc_ds);
-                clear_zen_on_close(&w, &cc_store);
                 let _ = w.hide();
             }
             // Ask every worker to stop before the runtime/event loop is torn

@@ -916,6 +916,10 @@ export component InterfacePanel inherits Rectangle {
     callback set-hide-shell-latency(bool);
     in property <bool> alt-history: false;
     callback set-alt-history(bool);
+    in property <bool> hide-sync-warning;
+    callback set-hide-sync-warning(bool);
+    in property <int> scrollbar-scale: 1;
+    callback set-scrollbar-scale(int);
     in property <bool> keep-ssh-history: true;
     callback set-keep-ssh-history(bool);
     in-out property <bool> sftp-enabled: true;
@@ -2054,8 +2058,8 @@ export component InterfacePanel inherits Rectangle {
                 }
                 SettingRow {
                     label: root.lang-en ? "Terminal command hints" : "终端命令行提示";
-                    desc: root.lang-en ? "Show inline command completion popup under the shell prompt cursor."
-                                       : "在终端光标下方弹出命令行补全提示词列表。";
+                    desc: root.lang-en ? "Shift+↑/↓ selects a suggestion, Tab accepts it. Plain arrows browse shell history."
+                                       : "Shift+↑/↓ 选择补全，Tab 接受，Esc 取消。单按 ↑/↓ 浏览命令历史。";
                     show-divider: false;
                     Switch {
                         on: root.prompt-hint-enabled;
@@ -2904,6 +2908,17 @@ export component InterfacePanel inherits Rectangle {
                         toggled(v) => { root.set-alt-history(v); }
                     }
                 }
+                SettingRow {
+                    label: root.lang-en ? "Terminal scrollbar width" : "终端滚动条宽度";
+                    desc: root.lang-en ? "Also applies to local screen and tmux history." : "同时适用于 screen 和 tmux 的本地历史回看。";
+                    ComboBox {
+                        width: 150px;
+                        model: root.lang-en ? ["Hidden", "Narrow · 1×", "Wide · 2×", "Wider · 3×"]
+                            : ["隐藏", "最窄 · 1×", "宽 · 2×", "更宽 · 3×"];
+                        current-index: root.scrollbar-scale;
+                        selected(v) => { root.set-scrollbar-scale(self.current-index); }
+                    }
+                }
                 SectionHeader { text: root.lang-en ? "SSH HISTORY" : "SSH 历史"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Keep history on disconnect" : "断线后保留终端历史";
@@ -3743,7 +3758,7 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
                 SettingRow {
-                    label: root.lang-en ? "Quick connect row spacing" : "首页快速连接密度";
+                    label: root.lang-en ? "Home list density" : "首页列表密度";
                     ComboBox {
                         width: 150px;
                         model: root.lang-en ? ["Normal", "Relaxed", "Compact"] : ["普通", "宽松", "紧凑"];
@@ -3837,6 +3852,14 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
                 SectionHeader { text: root.lang-en ? "SESSION SYNC" : "会话同步"; height: 24px; }
+                SettingRow {
+                    label: root.lang-en ? "Show sync warning in each pane" : "显示同步输入窗格警示条";
+                    desc: root.lang-en ? "The toolbar and status bar still show sync activity." : "关闭后，工具栏和底栏仍会提示同步状态。";
+                    Switch {
+                        on: !root.hide-sync-warning;
+                        toggled(v) => { root.set-hide-sync-warning(!v); }
+                    }
+                }
                 SettingRow {
                     label: root.lang-en ? "Sync file uploads" : "文件上传同步";
                     desc: root.lang-en

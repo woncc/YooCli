@@ -975,9 +975,12 @@ fn alternate_history_is_opt_in_bounded_to_the_visit_and_survives_resize() {
             b.ingest(format!("log-{i:02}\r\n").as_bytes());
         }
         assert_eq!(b.alt_lines.len(), if enabled { 25 } else { 0 });
+        let live = b.render();
+        assert_eq!(live.scroll_max, if enabled { 25 } else { 0 });
         if enabled {
             b.view_offset = 20;
-            b.render();
+            let history = b.render();
+            assert_eq!((history.scroll_max, history.scroll_offset, history.cursor_row), (25, 20, -1));
             assert!(b.displayed_text[0].starts_with("log-05"));
             b.parser.screen_mut().set_dims(10, 50);
             b.prev.clear();
@@ -1018,4 +1021,16 @@ fn busy_tabs_use_shell_markers_and_protect_unknown_screens() {
     assert!(needs_tab_warning(&b));
     b.begin_reconnect(false, true);
     assert_eq!(b.command_running, None);
+}
+
+#[test]
+fn reflow_resets_stale_margins_without_interrupting_a_split_character() {
+    let mut buf = make_buf(4, 30, &[], &[], 0);
+    buf.ingest(b"\x1b[1;4rhello\r\nprompt$ \xe4");
+    buf.reflow(8, 30);
+    assert_eq!(buf.parser.screen().cursor_position(), (1, 8));
+    buf.ingest(b"\xb8\xad");
+    assert!(buf.parser.screen().contents().contains("prompt$ 中"));
+    buf.ingest(b"\x1b[8;1Hone\r\ntwo\r\nthree");
+    assert!(buf.parser.screen().contents().contains("one\ntwo\nthree"));
 }

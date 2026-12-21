@@ -1097,6 +1097,13 @@ impl ConfigStore {
         if ids.is_empty() || !ids.iter().all(|id| self.get(id).is_some_and(|s| s.kind == SessionKind::Ssh)) {
             anyhow::bail!("selection changed");
         }
+        self.remove_saved_batch(ids)
+    }
+
+    pub fn remove_saved_batch(&mut self, ids: &[String]) -> Result<()> {
+        if ids.is_empty() || ids.iter().any(|id| self.get(id).is_none()) {
+            anyhow::bail!("selection changed");
+        }
         let before = self.cache.clone();
         for id in ids {
             self.remove(id);

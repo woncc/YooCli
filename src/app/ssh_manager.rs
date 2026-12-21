@@ -29,9 +29,20 @@ pub(super) fn wire(
     sessions: Rc<VecModel<SessionInfo>>,
 ) {
     let quick = store.clone();
-    window.on_quick_rows(move |query| {
+    window.on_is_home(|id| id.is_empty() || id == "welcome" || id.starts_with("picker-"));
+    let weak = window.as_weak();
+    window.on_quick_rows(move |query, recent| {
         let mut rows = styled_session_rows(&quick.borrow(), &query);
         rows.retain(|r| !r.id.is_empty());
+        if recent {
+            let Some(w) = weak.upgrade() else { return ModelRc::default() };
+            let mut by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id.to_string(), r)).collect();
+            rows = w.get_recent_sessions().iter().enumerate().filter_map(|(i, item)| {
+                let mut row = by_id.remove(item.id.as_str())?;
+                row.recent_index = i as i32;
+                Some(row)
+            }).collect();
+        }
         ModelRc::new(VecModel::from(rows))
     });
     window.on_quick_select(|rows, index, anchor, additive, range| {
@@ -50,6 +61,18 @@ pub(super) fn wire(
 
     let weak = window.as_weak();
     let source = store.clone();
+    window.on_quick_delete(move |rows| {
+        let Some(w) = weak.upgrade() else { return };
+        let targets: Vec<_> = rows.iter().filter(|r| r.checked && !r.builtin).collect();
+        if targets.is_empty() { return; }
+        w.set_manager_count(targets.len() as i32);
+        w.set_manager_rows(ModelRc::new(VecModel::from(targets)));
+        w.set_manager_message(SharedString::new());
+        w.set_home_delete(true);
+        w.set_manager_confirm(true);
+        w.set_manager_open(true);
+    });
+    let weak = window.as_weak();
     window.on_manage_ssh(move |group, deleting| {
         let Some(w) = weak.upgrade() else { return };
         let mut rows = styled_session_rows(&source.borrow(), "");
@@ -58,6 +81,7 @@ pub(super) fn wire(
             && (group.is_empty() || group_in_subtree(&r.group, &group)));
         for row in &mut rows { row.checked = !group.is_empty(); }
         w.set_manager_count(if group.is_empty() { 0 } else { rows.len() as i32 });
+        w.set_home_delete(false);
         w.set_manager_anchor(-1);
         w.set_manager_confirm(deleting && !rows.is_empty());
         w.set_manager_message(SharedString::new());
@@ -101,7 +125,9 @@ pub(super) fn wire(
         let valid: Vec<_> = {
             let s = store.borrow();
             targets.iter().filter(|r| s.get(&r.id).is_some_and(|item| {
-                item.kind == SessionKind::Ssh && item.host == r.host.as_str()
+                !r.builtin && (item.kind == SessionKind::Ssh) == r.ssh
+                    && (r.ssh || (delete && w.get_home_delete()))
+                    && item.host == r.host.as_str()
                     && item.port as i32 == r.port && item.name == r.name.as_str()
                     && item.login_user() == r.user.as_str()
                     && (if item.group.is_empty() { "default" } else { &item.group }) == r.group.as_str()
@@ -112,7 +138,11 @@ pub(super) fn wire(
                 w.set_manager_message(t("清单已变更，未删除。请关闭后重新选择。", "List changed. Nothing deleted. Reopen and select again.").into());
                 return;
             }
-            let result = store.borrow_mut().remove_ssh_batch(&valid);
+            let result = if w.get_home_delete() {
+                store.borrow_mut().remove_saved_batch(&valid)
+            } else {
+                store.borrow_mut().remove_ssh_batch(&valid)
+            };
             if result.is_err() {
                 w.set_manager_message(t("保存失败，未删除任何连接", "Save failed. Nothing deleted.").into());
                 return;

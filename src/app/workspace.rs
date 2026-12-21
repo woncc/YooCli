@@ -1,4 +1,4 @@
-//! Window-local keyboard broadcast. Membership is frozen at activation.
+//! Window-local keyboard broadcast. Reconcile live membership before every broadcast.
 use super::*;
 use crate::terminal::ScreenDims as _;
 
@@ -34,10 +34,6 @@ pub(super) fn send_keys(
     }
 }
 
-fn eligible(ids: &[String], source: &str, valid: impl Fn(&str) -> bool) -> bool {
-    ids.len() >= 2 && ids.iter().any(|id| id == source) && ids.iter().all(|id| valid(id))
-}
-
 fn stop(w: &AppWindow) {
     w.set_sync_input(false);
     w.set_sync_targets(ModelRc::default());
@@ -55,6 +51,20 @@ fn set_group(w: &AppWindow, ids: Vec<SharedString>) {
 
 pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
     statuses: &TabStatuses, buffers: &TermBuffers) {
+    let resizing = window.as_weak();
+    let settle = slint::Timer::default();
+    window.on_resize_gesture(move || {
+        let Some(w) = resizing.upgrade() else { return };
+        if w.get_terminals().row_count() == 0 { return; }
+        w.set_resize_active(true);
+        let weak = w.as_weak();
+        settle.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(650), move || {
+            if let Some(w) = weak.upgrade() {
+                w.set_resize_active(false);
+                w.invoke_refresh_workspace();
+            }
+        });
+    });
     let redraw = window.as_weak();
     window.on_repaint_reading(move |x, y, width, height| {
         use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
@@ -65,44 +75,30 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
         w.window().request_redraw();
     });
     window.on_sync_member(|id, members| members.iter().any(|x| x == id));
-    let weak = window.as_weak();
-    window.on_exclude_sync(move |id| {
-        if let Some(w) = weak.upgrade() {
-            set_group(&w, w.get_sync_targets().iter().filter(|x| x != &id).collect());
-        }
-    });
-
-    // A reconnect can reuse a tab ID. Pin membership to the original PTY channel.
-    let channels = Rc::new(RefCell::new(HashMap::new()));
+    let excluded = Rc::new(RefCell::new(std::collections::HashSet::<String>::new()));
     {
         let weak = window.as_weak();
-        let sessions = handles.clone();
-        let states = statuses.clone();
-        let channels = channels.clone();
+        let excluded = excluded.clone();
+        window.on_exclude_sync(move |id| {
+            if let Some(w) = weak.upgrade() {
+                excluded.borrow_mut().insert(id.to_string());
+                set_group(&w, w.get_sync_targets().iter().filter(|x| x != &id).collect());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let excluded = excluded.clone();
         window.on_set_sync_input(move |on| {
             let Some(w) = weak.upgrade() else { return };
-            channels.borrow_mut().clear();
+            excluded.borrow_mut().clear();
             w.set_sync_hint(false);
-            if !on || w.get_term_fullscreen() {
-                return stop(&w);
-            }
-            let handles = sessions.borrow();
-            let status = states.lock().unwrap();
-            let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
-            let ids: Vec<_> = w.get_terminals().iter().map(|row| row.id)
-                .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
-                .filter(|id| status.get(id.as_str()).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp))
-                .filter(|id| handles.get(id.as_str()).is_some_and(|h| !h.commands.is_closed()))
-                .collect();
-            if ids.len() < 2 || !ids.contains(&w.get_active_tab_id()) {
-                w.set_sync_all_tabs(false);
+            if !on || w.get_term_fullscreen() { return stop(&w); }
+            w.set_sync_input(true);
+            if !w.invoke_validate_sync(w.get_active_tab_id()) {
+                stop(&w);
                 w.set_sync_hint(true);
-                return;
             }
-            for id in &ids {
-                channels.borrow_mut().insert(id.to_string(), handles[id.as_str()].commands.downgrade());
-            }
-            set_group(&w, ids);
         });
     }
     {
@@ -111,18 +107,24 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
         let states = statuses.clone();
         window.on_validate_sync(move |source| {
             let Some(w) = weak.upgrade() else { return false };
-            if !includes(&w, &source) { return false; }
-            let handles = sessions.borrow();
-            let status = states.lock().unwrap();
-            let ids: Vec<_> = w.get_sync_targets().iter().map(|id| id.to_string()).collect();
-            let ok = eligible(&ids, &source, |id| {
-                (w.get_sync_all_tabs() || w.get_panes().iter().any(|p| p.active_id.as_str() == id))
-                    && status.get(id).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp)
-                    && handles.get(id).is_some_and(|h| !h.commands.is_closed()
-                        && channels.borrow().get(id).and_then(|ch| ch.upgrade())
-                            .is_some_and(|ch| ch.same_channel(&h.commands)))
-            });
-            if !ok { stop(&w); }
+            if !w.get_sync_input() { return false; }
+            let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
+            let ids: Vec<_> = {
+                let handles = sessions.borrow();
+                let status = states.lock().unwrap();
+                let skip = excluded.borrow();
+                w.get_terminals().iter().map(|row| row.id)
+                    .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
+                    .filter(|id| !skip.contains(id.as_str()))
+                    .filter(|id| status.get(id.as_str()).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp))
+                    .filter(|id| handles.get(id.as_str()).is_some_and(|h| !h.commands.is_closed()))
+                    .collect()
+            };
+            // Keep sync armed while a picker or an offline tab occupies a pane.
+            let ok = ids.len() >= 2 && ids.contains(&source);
+            if !w.get_sync_targets().iter().eq(ids.iter().cloned()) {
+                w.set_sync_targets(ModelRc::new(VecModel::from(ids)));
+            }
             ok
         });
     }
@@ -131,8 +133,8 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
     let bufs = buffers.clone();
     window.on_refresh_workspace(move || {
         let Some(w) = weak.upgrade() else { return };
-        if let Some(id) = w.get_sync_targets().row_data(0) {
-            w.invoke_validate_sync(id);
+        if w.get_sync_input() {
+            w.invoke_validate_sync(w.get_active_tab_id());
         }
         let id = w.get_active_tab_id();
         let statuses = states.lock().unwrap();
@@ -162,7 +164,7 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
             }
             info.push_str(&format!("  {state}"));
         }
-        if w.get_focus_grid() != reading || w.get_focus_id() != id {
+        if !w.get_resize_active() && (w.get_focus_grid() != reading || w.get_focus_id() != id) {
             w.set_focus_grid(reading);
             w.window().request_redraw();
         }
@@ -183,14 +185,6 @@ mod tests {
         assert_eq!((end.row, end.col), (30, 102));
     }
 
-    #[test]
-    fn broadcast_requires_source_and_every_recipient() {
-        let ids = ["a".to_string(), "b".to_string()];
-        assert!(eligible(&ids, "a", |_| true));
-        assert!(!eligible(&ids, "c", |_| true));
-        assert!(!eligible(&ids, "a", |x| x != "b"));
-        assert!(!eligible(&ids[..1], "a", |_| true));
-    }
 }
 
 #[cfg(test)]
@@ -365,6 +359,16 @@ mod window_tests {
                     assert!(rx.try_recv().is_err());
                 }
             }
+            w.invoke_resize_gesture();
+            let previous = w.get_focus_grid();
+            w.set_active_tab_id("b".into());
+            w.invoke_refresh_workspace();
+            assert_eq!(w.get_focus_grid(), previous);
+            std::thread::sleep(std::time::Duration::from_millis(680));
+            slint::platform::update_timers_and_animations();
+            assert!(!w.get_resize_active());
+            assert_eq!(w.get_focus_grid().cols, 92);
+            w.set_active_tab_id("a".into());
             w.invoke_refresh_workspace();
             adapter.request_redraw();
             adapter.draw_if_needed(|r| { r.render(&mut pixels, 1120); });
@@ -414,11 +418,14 @@ mod window_tests {
             }
             let (new_channel, _rx) = tokio::sync::mpsc::unbounded_channel();
             handles.borrow_mut().get_mut("hidden").unwrap().commands = new_channel;
+            assert!(w.invoke_validate_sync("a".into()));
+            states.lock().unwrap().get_mut("hidden").unwrap().state = 2;
             assert!(!w.invoke_validate_sync("a".into()));
-            assert!(!w.get_sync_input());
-            assert!(!w.get_sync_all_tabs());
-            w.invoke_set_sync_input(true);
-            w.invoke_exclude_sync("a".into());
+            assert!(w.get_sync_input() && !includes(&w, "hidden"));
+            states.lock().unwrap().get_mut("offline").unwrap().state = 1;
+            assert!(w.invoke_validate_sync("offline".into()));
+            assert!(includes(&w, "offline") && !includes(&w, "b"));
+            w.invoke_set_sync_input(false);
             assert!(!w.get_sync_input());
             w.hide().unwrap();
         }).unwrap().join().unwrap();

@@ -103,6 +103,7 @@ pub(super) fn apply_session_event_to_window(
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 1;
             }
+            if win.get_sync_input() { win.invoke_validate_sync(tab_id.into()); }
             // State transitions must reach an unfocused window too. Only
             // periodic sampling updates depend on window visibility.
             if win.get_active_tab_id().as_str() == tab_id {
@@ -110,9 +111,7 @@ pub(super) fn apply_session_event_to_window(
             }
         }
         SessionEvent::Closed(reason) => {
-            if super::workspace::includes(win, tab_id) {
-                win.invoke_set_sync_input(false);
-            }
+            let disconnected_at = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
             let ssh = statuses.lock().unwrap().get(tab_id).is_some_and(|st| st.is_ssh);
             if let Some(h) = crate::app::term_buf(bufs, tab_id) {
                 let mut b = h.lock().unwrap();
@@ -132,10 +131,14 @@ pub(super) fn apply_session_event_to_window(
                 tab_id,
                 SessionEvent::Output(format!(
                     "\r\n\x1b[31m{}\x1b[0m\r\n",
-                    crate::i18n::t(
+                    if ssh && win.get_sync_input() {
+                        format!("[{disconnected_at}] {}", t("连接已断开，同步输入期间请手动重连", "Disconnected — reconnect manually while sync is on"))
+                    } else if ssh {
+                        format!("[{disconnected_at}] {}", t("连接已断开，按 Enter 重新连接", "Disconnected — press Enter to reconnect"))
+                    } else { crate::i18n::t(
                         "连接已断开,按 Enter 重新连接",
                         "Disconnected — press Enter to reconnect"
-                    )
+                    ).to_string() }
                 )),
                 bufs,
                 gates,
@@ -169,6 +172,7 @@ pub(super) fn apply_session_event_to_window(
                     };
                 }
             }
+            if win.get_sync_input() { win.invoke_validate_sync(tab_id.into()); }
             if win.get_active_tab_id().as_str() == tab_id {
                 refresh_sidebar(win, statuses, local, local_net_hist);
             }

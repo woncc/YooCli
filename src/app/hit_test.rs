@@ -314,7 +314,7 @@ pub(super) fn active_terminal_panel_rects(
 
     // Terminal fullscreen hides the tab strip (#495).
     let top = 4.0 + if win.get_term_fullscreen() { 0.0 } else { win.get_tab_height() }
-        + if super::workspace::includes(win, &active) { 22.0 } else { 0.0 };
+        + if !win.get_hide_sync_warning() && super::workspace::includes(win, &active) { 22.0 } else { 0.0 };
     Some((
         active,
         LogicalRect {

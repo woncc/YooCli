@@ -107,7 +107,7 @@ fn movable(core: &Rc<AppCore>, window_id: u64, tab_id: &str) -> bool {
     let Some(row) = find_tab_row(st, tab_id) else {
         return false;
     };
-    row.kind.to_string() == "terminal" && st.handles.borrow().contains_key(tab_id)
+    row.kind == "picker" || (row.kind == "terminal" && st.handles.borrow().contains_key(tab_id))
 }
 
 /// Highlight a window's content area as a merge target.
@@ -279,7 +279,7 @@ pub(super) fn handle_global_tab_drag_drop(
         return true;
     };
     let at = clamped_detach_position(&src_win, gx, gy);
-    match open_window(core.clone(), false, Some(at)) {
+    match super::open_window::open_from(core.clone(), false, Some(at), Some(&src_win)) {
         Ok(new_id) => {
             tracing::warn!("tab-drop: detach into new window {new_id}");
             {
@@ -378,7 +378,7 @@ pub(super) fn move_tab_between_windows(
         let Some(row) = find_tab_row(&src, tab_id) else {
             return false;
         };
-        if row.kind.to_string() != "terminal" || !src.handles.borrow().contains_key(tab_id) {
+        if row.kind != "picker" && (row.kind != "terminal" || !src.handles.borrow().contains_key(tab_id)) {
             return false;
         }
         (src, dst)
@@ -485,7 +485,6 @@ pub(super) fn close_window_now(core: &Rc<AppCore>, window_id: u64) {
     };
     if let Some(win) = st.weak.upgrade() {
         save_layout(&win, &core.store, &st.dock_stacks);
-        clear_zen_on_close(&win, &core.store);
         teardown_window(
             window_id,
             &st.handles,

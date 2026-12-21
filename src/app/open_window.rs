@@ -39,6 +39,13 @@ pub(super) fn open_window(
     cascade: bool,
     at: Option<slint::PhysicalPosition>,
 ) -> Result<u64> {
+    let source = core.registry.last_focused().and_then(|w| w.upgrade());
+    open_from(core, cascade, at, source.as_ref())
+}
+
+pub(super) fn open_from(
+    core: Rc<AppCore>, cascade: bool, at: Option<slint::PhysicalPosition>, source: Option<&AppWindow>,
+) -> Result<u64> {
     let runtime = core.runtime.clone();
     let store = core.store.clone();
     let registry = core.registry.clone();
@@ -70,7 +77,7 @@ pub(super) fn open_window(
     // registry.newest() is this window itself. Registration itself is deferred
     // until after the last fallible construction below, so a failed monitor
     // window never leaves a stale registry entry.
-    let cascade_origin = if cascade { registry.newest() } else { None };
+    let cascade_origin = if cascade { source.map(|s| s.as_weak()) } else { None };
     // Slint applies preferred-width/height while the native window is being
     // created. Do not treat those startup Resized events as user adjustments;
     // otherwise they overwrite the persisted size before restoration (#278).
@@ -180,6 +187,13 @@ pub(super) fn open_window(
 
     // Interface setting: collapse the sidebars by default (#78). Seed the
     wire_layout_prefs(&ctx);
+    if let Some(parent) = source {
+        let size = parent.window().size().to_logical(parent.window().scale_factor());
+        if size.width > 0. && size.height > 0. {
+            pending_window_size_restore.set(Some((size.width, size.height)));
+        }
+        window.set_zen_mode(parent.get_zen_mode());
+    }
 
     wire_webdav_upload(&ctx);
     wire_terminal_settings(&ctx);
@@ -718,7 +732,7 @@ pub(super) fn open_window(
         let core = core.clone();
         let source = window.as_weak();
         window.on_session_window(move |session| {
-            let result = open_window(core.clone(), true, None);
+            let result = open_from(core.clone(), true, None, source.upgrade().as_ref());
             let target = result.ok().and_then(|id| {
                 core.window_states.borrow().get(&id).and_then(|s| s.weak.upgrade())
             });
@@ -731,8 +745,9 @@ pub(super) fn open_window(
     }
     {
         let core = core.clone();
+        let source = window.as_weak();
         window.on_new_window_clicked(move || {
-            if let Err(e) = open_window(core.clone(), true, None) {
+            if let Err(e) = open_from(core.clone(), true, None, source.upgrade().as_ref()) {
                 tracing::warn!("failed to open new window: {e:#}");
             }
         });

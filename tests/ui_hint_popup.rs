@@ -38,13 +38,28 @@ slint::slint! {
         forward-focus: terminal;
         in-out property <int> pastes;
         in-out property <int> inserts;
+        in-out property <int> arrows;
+        in-out property <int> accepted-index: -1;
+        out property <int> selected: terminal.hint-selected;
+        in property <int> depth;
+        in property <int> history-offset;
+        in property <int> bar-width: 1;
+        in-out property <int> jumped: -1;
+        in property <bool> resizing;
         in property <bool> extra-paste: true;
         terminal := TerminalView {
             match-shortcut(text, ctrl, meta, alt, shift, screen) => {
                 return root.extra-paste && shift && text == Key.Insert ? "paste" : "";
             }
             paste-from-clipboard => { root.pastes += 1; }
+            scroll-max: root.depth;
+            scroll-offset: root.history-offset;
+            scrollbar-scale: root.bar-width;
+            resize-active: root.resizing;
+            terminal-scroll-to(index) => { root.jumped = index; }
+            accept-hint(index) => { root.accepted-index = index; }
             send-key(text, ctrl, alt, shift) => {
+                if (text == Key.UpArrow || text == Key.DownArrow) { root.arrows += 1; }
                 if (text == Key.Insert) { root.inserts += 1; }
             }
             is-alt-screen: root.alternate;
@@ -262,6 +277,35 @@ fn check_terminal_layout(ui: &HintFixture, window: &MinimalSoftwareWindow) {
     let cursor = || bbox_where(&render(window), |p| *p == MAGENTA).unwrap();
     let (x, y, _, _) = cursor();
     let original = (ui.get_cols(), ui.get_lines());
+    ui.set_depth(100);
+    ui.set_history_offset(5);
+    assert!(bbox_where(&render(window), |p| *p == MAGENTA).is_none());
+    ui.set_history_offset(0);
+    ui.set_bar_width(3);
+    assert_eq!(cursor().0, x);
+    assert!(ui.get_cols() < original.0);
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    let _ = render(window);
+    ui.set_resizing(true);
+    ui.invoke_layout_grid(10, 46, 8, 8, 0);
+    let preview = render(window);
+    ui.set_resizing(false);
+    let settled = render(window);
+    let (l, t, r, b) = diff_bbox(&preview, &settled).expect("visible resize badge");
+    // Center in the terminal, excluding the status strip, command bar,
+    // bottom SFTP panel and its splitter.
+    let center_y_twice = 24 + H - 34 - 220 - 4;
+    assert!((l + r).abs_diff(W) < 6 && (t + b).abs_diff(center_y_twice) < 6, "{l},{t}..{r},{b}");
+    ui.invoke_layout_grid(-1, -1, -1, -1, 0);
+    let _ = render(window);
+    let position = slint::LogicalPosition::new(W as f32 - 18., 100.);
+    let button = PointerEventButton::Left;
+    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!((1..100).contains(&ui.get_jumped()));
+    ui.set_depth(0);
+    ui.set_bar_width(1);
+    let _ = render(window);
     assert!(original.0 > 10 && original.1 > 5);
     ui.invoke_layout_grid(0, 0, 0, 0, 0);
     let (x0, y0, _, _) = cursor();
@@ -305,6 +349,22 @@ fn shift_insert_pastes_once_per_press_in_the_terminal() {
     window.set_size(slint::PhysicalSize::new(W as u32, H as u32));
     let _ = render(&window);
     let send = |e| ui.window().dispatch_event(e);
+    ui.set_hint_items(ModelRc::new(VecModel::from(vec!["one".into(), "two".into()])));
+    let press = |key: Key| {
+        send(KeyPressed { text: key.into() });
+        send(KeyReleased { text: key.into() });
+    };
+    press(Key::UpArrow);
+    press(Key::UpArrow);
+    press(Key::DownArrow);
+    assert_eq!((ui.get_arrows(), ui.get_selected()), (3, 0));
+    send(KeyPressed { text: Key::Shift.into() });
+    press(Key::DownArrow);
+    assert_eq!((ui.get_arrows(), ui.get_selected()), (3, 1));
+    send(KeyReleased { text: Key::Shift.into() });
+    press(Key::Tab);
+    assert_eq!(ui.get_accepted_index(), 1);
+    ui.set_hint_items(ModelRc::default());
     for side in [Key::Shift, Key::ShiftR] {
         send(KeyPressed { text: side.into() });
         send(KeyPressed { text: Key::Insert.into() });

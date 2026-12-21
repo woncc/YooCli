@@ -26,6 +26,7 @@ pub(super) fn save_layout(
     let w = size.width as f32 / scale;
     let h = size.height as f32 / scale;
     let mut s = store.borrow_mut();
+    s.set_zen_mode(win.get_zen_mode());
     s.set_sidebar_width(win.get_sidebar_width());
     s.set_sidebar_height(win.get_sidebar_height());
     s.set_sidebar_dock(win.get_sidebar_dock().to_string());
@@ -78,19 +79,6 @@ pub(super) fn save_layout(
     let _ = s.save();
 }
 
-/// Zen is a transient per-window state. Closing a window while it is on must
-/// not leak the persisted flag into the next window, which would open stuck in
-/// zen mode (#zen). Called on every confirmed-close path right after
-/// `save_layout`.
-pub(crate) fn clear_zen_on_close(win: &AppWindow, store: &Rc<RefCell<ConfigStore>>) {
-    if !win.get_zen_mode() {
-        return;
-    }
-    let mut s = store.borrow_mut();
-    s.set_zen_mode(false);
-    let _ = s.save();
-}
-
 /// Every quick-command group name (used to start with all groups collapsed, #55):
 /// "default" when any ungrouped command exists, plus explicit quick-groups and any
 /// group referenced by a command.
@@ -139,11 +127,6 @@ pub(super) fn refresh_panes(
 ) {
     let (cw, ch) = (content.0.max(1.0), content.1.max(1.0));
     let (panes, splits) = layout.flatten(0.0, 0.0, cw, ch);
-    if window.get_sync_input() && !window.get_sync_all_tabs()
-        && window.get_sync_targets().iter().any(|id| !panes.iter().any(|p| p.active == id.as_str()))
-    {
-        window.invoke_set_sync_input(false);
-    }
     // With the custom title bar the toolbar icons sit in the title bar, so the
     // tab row no longer needs to keep room for them.
     let toolbar_in_tab_row = !window.get_custom_titlebar();
@@ -252,7 +235,7 @@ pub(super) fn refresh_panes(
         if window.get_active_tab_id().as_str() != fp.active.as_str() {
             window.set_active_tab_id(fp.active.clone().into());
             // Refresh once the caller has released the layout/session borrows.
-            if window.get_zen_mode() {
+            if window.get_zen_mode() || window.get_sync_input() {
                 let weak = window.as_weak();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     if let Some(w) = weak.upgrade() { w.invoke_refresh_workspace(); }

@@ -289,6 +289,10 @@ export component TabBar inherits Rectangle {
     in property <bool> mask-list;
     in property <[TabInfo]> tabs;
     in property <string> active-id;
+    in property <string> window-active: active-id;
+    property <[TabInfo]> open-tabs;
+    callback list-tabs() -> [TabInfo];
+    callback switch-to(string);
     in property <bool> lang-en;
     in property <bool> can-merge-pane: false;
     // Keep this much clear on the right so tabs don't slide under the app's
@@ -637,6 +641,7 @@ export component TabBar inherits Rectangle {
             clicked => {
                 root.switch-menu-x = max(0px, self.absolute-position.x - root.absolute-position.x + self.width - 274px);
                 root.switch-menu-y = Theme.tab-height;
+                root.open-tabs = root.list-tabs();
                 switch-menu.show();
             }
         }
@@ -665,13 +670,13 @@ export component TabBar inherits Rectangle {
                     width: scroll.visible-width;
                     padding: 4px;
                     spacing: 1px;
-                    for tab[i] in root.tabs : TabSwitchItem {
-                        glyph: tab.id == root.active-id ? "\u{E5CA}" : "";
+                    for tab[i] in root.open-tabs : TabSwitchItem {
+                        glyph: tab.id == root.window-active ? "\u{E5CA}" : "";
                         label: root.mask-list && !tab.local && tab.kind != "welcome" && tab.kind != "picker"
                             ? (i + 1) + " · ****" : tab.title;
                         clicked => {
                             root.reveal += 1;
-                            root.tab-selected(tab.id);
+                            root.switch-to(tab.id);
                             switch-menu.close();
                         }
                     }

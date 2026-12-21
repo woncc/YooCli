@@ -22,9 +22,9 @@ export { JumpSearch }
 import { Sidebar, DiskInfo, ChartAxis } from "sidebar.slint";
 import { TabBar, TabInfo } from "tabs.slint";
 import { Welcome, SessionInfo } from "welcome.slint";
-import { RecentSession, RecentsCard } from "recents.slint";
+import { RecentSession } from "recents.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
-import { ConfirmDialog } from "confirm_dialog.slint";
+import { ConfirmDialog, DangerButton } from "confirm_dialog.slint";
 import { ModalLayer, ModalKind } from "modal.slint";
 import { LabeledInput, PrimaryButton, GhostButton, DockExpandButton, IconButton, ToolStrip } from "widgets.slint";
 import { TerminalView, TermSpan, TermMatch, FindStatus, QuickCmd, QuickDockPanel, CredChoice } from "terminal_view.slint";
@@ -535,17 +535,23 @@ component QuickList inherits VerticalLayout {
     in property <bool> masked;
     in property <int> revision;
     in property <string> page;
-    callback load(string) -> [SessionInfo];
+    in property <bool> recent;
+    in property <[RecentSession]> history;
+    callback shortcut(KeyEvent) -> EventResult;
+    callback remove([SessionInfo]);
+    callback load(string, bool) -> [SessionInfo];
     callback toggle([SessionInfo], int, int, bool, bool) -> int;
     callback open([SessionInfo], int);
     property <[SessionInfo]> rows;
     property <int> anchor: -1;
     function reload() {
         root.anchor = -1;
-        root.rows = root.load(root.masked ? "" : search.text);
+        root.rows = root.load(root.masked ? "" : search.text, root.recent);
     }
     init => { root.reload(); }
     changed revision => { root.reload(); }
+    changed recent => { root.reload(); }
+    changed history => { if root.recent { root.reload(); } }
     changed page => { search.text = ""; root.reload(); }
     changed masked => { search.text = ""; root.reload(); }
     vertical-stretch: 1;
@@ -556,7 +562,10 @@ component QuickList inherits VerticalLayout {
             horizontal-stretch: 1; enabled: !root.masked;
             placeholder-text: root.lang-en ? "Search name or host" : "搜索名称或主机";
             edited => { root.reload(); }
+            key-pressed(e) => { return root.shortcut(e); }
         }
+        GhostButton { min-width: 48px; text: @tr("Cancel"); clicked => { root.reload(); } }
+        DangerButton { min-width: 48px; text: @tr("Delete"); clicked => { root.remove(root.rows); } }
         PrimaryButton {
             text: root.lang-en ? "Open selected" : "打开所选";
             clicked => { root.open(root.rows, -1); }
@@ -581,7 +590,7 @@ component QuickList inherits VerticalLayout {
                         color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
                     }
                     Text {
-                        width: 22%; text: root.masked ? "****" : item.group;
+                        width: 22%; text: root.masked ? "****" : root.recent && item.recent-index < root.history.length ? root.history[item.recent-index].when : item.group;
                         color: Theme.text-secondary; overflow: elide; vertical-alignment: center; font-size: Theme.fs-sm;
                     }
                     Text {
@@ -598,17 +607,13 @@ component QuickList inherits VerticalLayout {
                 }
                 hit := TouchArea {
                     mouse-cursor: pointer;
-                    property <bool> picking;
                     pointer-event(e) => {
                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                             let add = self.mouse-x < 36px || e.modifiers.control || e.modifiers.meta;
-                            self.picking = add || e.modifiers.shift;
-                            if self.picking {
-                                root.anchor = root.toggle(root.rows,i,root.anchor,add,e.modifiers.shift);
-                            }
+                            root.anchor = root.toggle(root.rows,i,root.anchor,add,e.modifiers.shift);
                         }
                     }
-                    clicked => { if !self.picking { root.open(root.rows,i); } }
+                    double-clicked => { if self.mouse-x >= 36px { root.open(root.rows,i); } }
                 }
             }
         }
@@ -1333,6 +1338,10 @@ export component AppWindow inherits Window {
         interval: 4s;
         triggered => { root.sync-hint = false; if !root.sync-input { root.sync-all-tabs = false; } }
     }
+    in property <bool> hide-sync-warning;
+    callback set-hide-sync-warning(bool);
+    in property <int> scrollbar-scale: 1;
+    callback set-scrollbar-scale(int);
     in-out property <bool> sync-input: false;
     callback set-sync-input(bool);
     // Keep this window above other applications (#450). Per window and not
@@ -1469,7 +1478,8 @@ export component AppWindow inherits Window {
     // Each home page has its own search and selection.
     callback change-home(bool, int);
     in property <int> quick-revision;
-    callback quick-rows(string) -> [SessionInfo];
+    callback quick-delete([SessionInfo]);
+    callback quick-rows(string, bool) -> [SessionInfo];
     callback quick-select([SessionInfo], int, int, bool, bool) -> int;
     callback quick-open(int, [SessionInfo], int);
     // Settings → AI agents: user-defined launchers for undetected agents.
@@ -1543,6 +1553,7 @@ export component AppWindow inherits Window {
     in property <[RecentSession]> recent-sessions;
     callback remove-recent(string /* session-id */);
     callback clear-recents();
+    Timer { running: Theme.home-recents; interval: 60s; triggered => { root.refresh-recents(); } }
     callback refresh-recents();   // minute tick: age the relative times
 
     // --- Tabs --------------------------------------------------------------
@@ -1795,6 +1806,8 @@ export component AppWindow inherits Window {
     callback tab-closed(string);
     callback new-window-clicked();   // open another application window (#multi-window)
     // Per-pane tab actions (v0.5): the int is the pane (leaf) id.
+    callback window-tabs() -> [TabInfo];
+    callback switch-window-tab(string);
     callback pane-tab-selected(int /* pane-id */, string /* tab-id */);
     callback pane-tab-closed(int /* pane-id */, string /* tab-id */);
     callback pane-new-tab(int /* pane-id */);
@@ -1851,6 +1864,8 @@ export component AppWindow inherits Window {
     in property <length> drag-hl-w;
     in property <length> drag-hl-h;
     // Splitter drag: move split `split-id`'s boundary to `pos` (px along its axis).
+    in property <bool> resize-active;
+    callback resize-gesture();
     callback splitter-drag(int /* split-id */, length /* pos */, bool /* vertical */);
     // Reports the pane-area size to Rust so it can flatten the split tree into
     // absolute pane / splitter rects. Fired whenever the content area resizes.
@@ -1862,6 +1877,7 @@ export component AppWindow inherits Window {
     // Asks Rust to recompute the sidebar (status + resources) for whatever tab
     // is now active.  Fired on every active-tab change, UI- or code-driven.
     callback refresh-sidebar();
+    pure callback is-home(string) -> bool;
     changed active-tab-id => {
         if root.focus-height > 0px { root.refresh-workspace(); }
         HoverHint.label = "";
@@ -1874,7 +1890,7 @@ export component AppWindow inherits Window {
         // delivers keys nowhere, stranding the zen escape shortcut (and every
         // window-level shortcut). Re-anchor on the shortcut scope whenever the
         // welcome tab is active and no terminal remains.
-        if (root.active-tab-id == "welcome" && root.terminals.length == 0) {
+        if (root.is-home(root.active-tab-id) && !root.modal-open) {
             shortcut-scope.focus();
         }
         // Terminal fullscreen only makes sense on a terminal tab (#495).
@@ -2187,7 +2203,7 @@ export component AppWindow inherits Window {
         // from `init` (#323); any real widget that takes focus later (welcome
         // page, terminal IME anchor) simply overrides this.
         property <bool> zen-focus-pending: false;
-        init => { shortcut-scope.zen-focus-pending = root.zen-mode && root.terminals.length == 0; }
+        init => { shortcut-scope.zen-focus-pending = root.terminals.length == 0; }
         Timer {
             interval: 0ms;
             running: shortcut-scope.zen-focus-pending;
@@ -2210,7 +2226,10 @@ export component AppWindow inherits Window {
             } else if ((act == "next-tab" || act == "prev-tab") && !root.modal-open) {
                 root.cycle-tab(act == "prev-tab");
                 accept
-            } else if (act == "close-tab" && !root.modal-open) {
+            } else if (!root.modal-open && (act == "close-tab"
+                    || (act == "" && root.is-home(root.active-tab-id) && !root.is-mac
+                        && e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt && !e.modifiers.shift
+                        && (e.text == "w" || e.text == "W")))) {
                 root.pane-tab-closed(0, root.active-tab-id);
                 accept
             } else if (act == "new-window") {
@@ -2939,6 +2958,9 @@ export component AppWindow inherits Window {
                         can-merge-pane: root.panes.length > 1;
                         tabs: pane.tabs; mask-list: root.mask-list;
                         active-id: pane.active-id;
+                        window-active: root.active-tab-id;
+                        list-tabs => { return root.window-tabs(); }
+                        switch-to(id) => { root.switch-window-tab(id); }
                         ext-drag-over: root.tab-drag-live
                             && root.tab-drag-px >= pane.x
                             && root.tab-drag-px <= pane.x + pane.w
@@ -2982,7 +3004,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                if root.sync-input && root.sync-member(pane.active-id, root.sync-targets) : Rectangle {
+                if root.sync-input && !root.hide-sync-warning && root.sync-member(pane.active-id, root.sync-targets) : Rectangle {
                     height: 22px; background: #a12b17; clip: true;
                     HorizontalLayout {
                         padding-left: 6px; padding-right: 3px; spacing: 4px;
@@ -3025,26 +3047,20 @@ export component AppWindow inherits Window {
                                 clicked => { root.new-session-clicked(); }
                             }
                         }
-                        if !Theme.home-recents : QuickList {
+                        if !Theme.home-recents || root.recent-sessions.length > 0 : QuickList {
+                            recent: Theme.home-recents; history: root.recent-sessions;
+                            shortcut(e) => { return shortcut-scope.key-pressed(e); }
+                            remove(rows) => { root.quick-delete(rows); }
                             lang-en: root.lang-en; masked: root.mask-list;
                             revision: root.quick-revision;
                             page: pane.active-id;
-                            load(query) => { return root.quick-rows(query); }
+                            load(query,recent) => { return root.quick-rows(query,recent); }
                             toggle(rows,i,a,add,range) => { return root.quick-select(rows,i,a,add,range); }
                             open(rows,i) => { root.quick-open(pane.id,rows,i); }
                         }
                         if Theme.home-recents && root.recent-sessions.length == 0 : Text {
                             text: root.lang-en ? "No recent connections" : "暂无最近连接";
                             color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center;
-                        }
-                        if Theme.home-recents && root.recent-sessions.length > 0 : RecentsCard {
-                            vertical-stretch: 1;
-                            max-rows: max(1, floor((pane.h - Theme.tab-height - 72px - self.chrome-height) / self.row-height));
-                            items: root.recent-sessions; mask-list: root.mask-list;
-                            connect(id) => { root.pane-focus(pane.id); root.select-session(id, true); }
-                            remove(id) => { root.remove-recent(id); }
-                            clear => { root.clear-recents(); }
-                            refresh => { root.refresh-recents(); }
                         }
                     }
                     if self.home && self.managing : VerticalLayout {
@@ -3141,6 +3157,8 @@ export component AppWindow inherits Window {
                         extra-paste-shortcuts-enabled: root.extra-paste-shortcuts-enabled;
                         right-click-copy: root.right-click-copy;
                         rows-used: term.rows-used;
+                        scrollbar-scale: root.scrollbar-scale;
+                        resize-active: root.resize-active;
                         scroll-max: term.scroll-max;
                         scroll-offset: term.scroll-offset;
                         is-alt-screen: term.is-alt-screen;
@@ -3537,6 +3555,7 @@ export component AppWindow inherits Window {
                         mouse-cursor: sp.vertical ? ew-resize : ns-resize;
                         moved => {
                             if (self.pressed) {
+                                root.resize-gesture();
                                 root.splitter-drag(sp.split-id,
                                     sp.vertical ? sp.x - 5px + self.mouse-x
                                                 : sp.y - 5px + self.mouse-y,
@@ -6176,7 +6195,9 @@ export component AppWindow inherits Window {
     in property <int> manager-anchor;
     in property <string> manager-group;
     in property <string> manager-message;
+    in-out property <bool> home-delete;
     function cancel-manager() {
+        if root.home-delete { root.manager-open = false; root.home-delete = false; return; }
         if root.manager-confirm { root.manager-confirm = false; }
         else { root.manager-open = false; }
     }
@@ -6198,12 +6219,12 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 padding: 18px; spacing: 10px;
                 Text {
-                    text: (root.lang-en ? "Manage SSH" : "管理 SSH") + (root.manager-group == "" ? "" : "  /  " + root.manager-group);
+                    text: root.home-delete ? @tr("Confirm delete") : (root.lang-en ? "Manage SSH" : "管理 SSH") + (root.manager-group == "" ? "" : "  /  " + root.manager-group);
                     color: Theme.text-primary; font-size: Theme.fs-lg; font-weight: 600; overflow: elide;
                 }
                 Text {
                     text: root.manager-message != "" ? root.manager-message : root.manager-confirm
-                        ? (root.lang-en ? "Delete " + root.manager-count + " saved SSH connections? This cannot be undone." : "确定删除这 " + root.manager-count + " 条 SSH 连接？此操作不可撤销。")
+                        ? (root.lang-en ? "Delete " + root.manager-count + " saved connections? This cannot be undone." : "确定删除这 " + root.manager-count + " 条连接？此操作不可撤销。")
                         : (root.lang-en ? "Ctrl / Cmd toggles, Shift selects a range." : "勾选或按 Ctrl / ⌘ 点选，按 Shift 连选。");
                     color: root.manager-confirm ? Theme.danger : Theme.text-secondary; font-size: Theme.fs-sm;
                     wrap: word-wrap;
@@ -6271,14 +6292,14 @@ export component AppWindow inherits Window {
                     Text { text: (root.lang-en ? "Selected " : "已选 ") + root.manager-count + " / " + root.manager-rows.length;
                         color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; horizontal-stretch: 1; }
                     GhostButton { text: @tr("Cancel"); clicked => { root.cancel-manager(); } }
-                    if !root.manager-confirm && root.manager-count > 0 : GhostButton {
+                    if !root.manager-confirm && root.manager-count > 0 : DangerButton {
                         text: @tr("Delete"); clicked => { root.manager-confirm = true; }
                     }
                     if !root.manager-confirm : PrimaryButton {
                         text: root.lang-en ? "Open" : "打开"; disabled: root.manager-count == 0;
                         clicked => { root.manager-apply(false); }
                     }
-                    if root.manager-confirm : PrimaryButton {
+                    if root.manager-confirm : DangerButton {
                         text: root.lang-en ? "Confirm delete" : "确认删除"; clicked => { root.manager-apply(true); }
                     }
                 }
@@ -6784,6 +6805,10 @@ export component AppWindow inherits Window {
                     set-local-latency(v) => { root.set-local-latency(v); }
                     hide-shell-latency: root.hide-shell-latency;
                     set-hide-shell-latency(v) => { root.set-hide-shell-latency(v); }
+                    hide-sync-warning: root.hide-sync-warning;
+                    set-hide-sync-warning(v) => { root.set-hide-sync-warning(v); }
+                    scrollbar-scale: root.scrollbar-scale;
+                    set-scrollbar-scale(v) => { root.set-scrollbar-scale(v); }
                     alt-history: root.alt-history;
                     set-alt-history(v) => { root.set-alt-history(v); }
                     keep-ssh-history: root.keep-ssh-history;

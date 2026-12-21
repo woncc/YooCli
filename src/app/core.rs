@@ -99,6 +99,7 @@ pub struct WindowState {
 #[derive(Default)]
 pub struct WindowRegistry<H> {
     next_id: RefCell<u64>,
+    focus_order: RefCell<Vec<u64>>,
     windows: RefCell<HashMap<u64, H>>,
     /// Config listeners keyed by window id, so `unregister` can drop the
     /// closing window's closure (it captures that window's sessions model
@@ -118,6 +119,7 @@ impl<H: Clone> WindowRegistry<H> {
     /// Remove a window (and its config listener); returns true when the
     /// registry became empty (the caller must then quit the event loop).
     pub fn unregister(&self, id: u64) -> bool {
+        self.focus_order.borrow_mut().retain(|x| *x != id);
         self.windows.borrow_mut().remove(&id);
         self.listeners.borrow_mut().remove(&id);
         self.windows.borrow().is_empty()
@@ -147,6 +149,18 @@ impl<H: Clone> WindowRegistry<H> {
             .iter()
             .max_by_key(|(id, _)| *id)
             .map(|(_, h)| h.clone())
+    }
+
+    pub fn mark_focused(&self, id: u64) {
+        let mut order = self.focus_order.borrow_mut();
+        order.retain(|x| *x != id);
+        order.push(id);
+    }
+
+    pub fn last_focused(&self) -> Option<H> {
+        self.focus_order.borrow().last()
+            .and_then(|id| self.windows.borrow().get(id).cloned())
+            .or_else(|| self.newest())
     }
 
     pub fn add_config_listener(&self, id: u64, f: Rc<dyn Fn()>) {

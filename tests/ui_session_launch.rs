@@ -34,6 +34,8 @@ slint::slint! {
             tabs: root.hosts;
             active-id: root.result;
             new-tab => { root.result = "+"; }
+            list-tabs => { return root.hosts; }
+            switch-to(id) => { root.result = id; }
             tab-selected(id) => { root.result = id; }
         }
     }

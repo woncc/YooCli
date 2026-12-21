@@ -319,6 +319,7 @@ export component TerminalView inherits Rectangle {
     in property <string> cursor-style: "block";
     in property <color> cursor-color: Theme.term-cursor;
     in property <int> rows-used;        // content rows, for viewport sizing
+    in property <int> scrollbar-scale: 1;
     in property <int> scroll-max;       // scrollback depth (max offset) (#103)
     in property <int> scroll-offset;    // current offset (0 = live bottom) (#103)
     in property <bool>   is-alt-screen;
@@ -716,7 +717,8 @@ export component TerminalView inherits Rectangle {
     // for fractional glyph advances (#433). Explicit vertical padding, even
     // zero, uses the same budget in the PTY, scrollback and alternate screen.
     property <length> pad-left: (Theme.metrics.left < 0 ? 10 : Theme.metrics.left) * 1px;
-    property <length> pad-right: (Theme.metrics.right < 0 ? 10 : Theme.metrics.right) * 1px;
+    property <length> pad-right: max((Theme.metrics.right < 0 ? 10 : Theme.metrics.right) * 1px,
+        root.scrollbar-scale == 0 ? 0px : root.scrollbar-scale * 8px + 2px);
     property <length> pad-top: (Theme.metrics.top < 0 ? 8 : Theme.metrics.top) * 1px;
     property <length> pad-bottom: (Theme.metrics.bottom < 0 ? 8 : Theme.metrics.bottom) * 1px;
     property <bool> auto-height: Theme.metrics.top < 0 && Theme.metrics.bottom < 0;
@@ -730,8 +732,23 @@ export component TerminalView inherits Rectangle {
     // switch back the output is gone.  Guarding on `visible` keeps each hidden
     // session frozen at its real size; `changed visible` re-syncs on return.
     property <bool> has-real-size: key-capture.width >= 80px && key-capture.height >= 80px;
-    changed term-cols => { if (root.visible && root.has-real-size) { root.terminal-resize(root.term-cols, root.term-rows); } }
-    changed term-rows => { if (root.visible && root.has-real-size) { root.terminal-resize(root.term-cols, root.term-rows); } }
+    in property <bool> resize-active;
+    property <bool> preview-size;
+    property <bool> ready-for-preview;
+    Timer {
+        running: root.visible && root.has-real-size && !root.ready-for-preview;
+        interval: 160ms;
+        triggered => { root.ready-for-preview = true; }
+    }
+    changed resize-active => { if !self.resize-active { self.preview-size = false; } }
+    function send-size() {
+        if root.visible && root.has-real-size {
+            if root.resize-active && root.ready-for-preview { root.preview-size = true; }
+            root.terminal-resize(root.term-cols, root.term-rows);
+        }
+    }
+    changed term-cols => { root.send-size(); }
+    changed term-rows => { root.send-size(); }
     changed has-real-size => { if (root.visible && root.has-real-size) { root.terminal-resize(root.term-cols, root.term-rows); } }
 
     init => { if (root.has-real-size) { root.terminal-resize(root.term-cols, root.term-rows); } }
@@ -754,6 +771,8 @@ export component TerminalView inherits Rectangle {
         }
     }
     changed visible => {
+        root.ready-for-preview = false;
+        root.preview-size = false;
         if (self.visible) {
             root.focus-pending = true;
             // Re-sync the PTY size on return (it was frozen while hidden).
@@ -859,7 +878,7 @@ export component TerminalView inherits Rectangle {
             Timer {
                 // Stop blinking (and thus repainting) when the window isn't
                 // focused — an idle background terminal should cost ~0 CPU (#127).
-                running: root.active && root.cursor-row >= 0 && Theme.blink-enabled && ime-input.has-focus && Theme.window-focused;
+                running: root.active && root.scroll-offset == 0 && root.cursor-row >= 0 && Theme.blink-enabled && ime-input.has-focus && Theme.window-focused;
                 interval: 530ms;
                 triggered => { key-capture.cursor-blink = !key-capture.cursor-blink; }
             }
@@ -1204,7 +1223,7 @@ export component TerminalView inherits Rectangle {
                             // that row, which lands back INSIDE the clip as a
                             // blinking horizontal dash at column 0 of the first
                             // row. Gate on the row instead of trusting clipping.
-                            visible: root.active && root.cursor-row >= 0
+                            visible: root.active && root.scroll-offset == 0 && root.cursor-row >= 0
                                 && (!Theme.window-focused || (ime-input.has-focus
                                     && (!Theme.blink-enabled || key-capture.cursor-blink)));
                         }
@@ -1656,9 +1675,8 @@ export component TerminalView inherits Rectangle {
                     let act = root.match-shortcut(event.text, event.modifiers.control,
                         event.modifiers.meta, event.modifiers.alt, event.modifiers.shift,
                         root.is-alt-screen);
-                    // The completion popup owns ↑/↓/Tab/Esc while it is open, the
-                    // way an IDEA popup does. Everything else — including Enter,
-                    // which still runs the command as typed — goes to the shell.
+                    // Plain arrows stay with shell history. Only Shift+arrows
+                    // navigate an open completion list.
                     // The password picker only takes Esc: every other key still
                     // belongs to the shell, so typing a password by hand is
                     // never intercepted (and Enter never fills a saved one).
@@ -1669,8 +1687,8 @@ export component TerminalView inherits Rectangle {
                     } else if (root.hint-items.length > 0
                             && !event.modifiers.control && !event.modifiers.meta
                             && !event.modifiers.alt
-                            && (event.text == Key.UpArrow || event.text == Key.DownArrow
-                                || event.text == Key.Tab || event.text == Key.Escape)) {
+                            && ((event.modifiers.shift && (event.text == Key.UpArrow || event.text == Key.DownArrow))
+                                || (!event.modifiers.shift && event.text == Key.Tab) || event.text == Key.Escape)) {
                         if (event.text == Key.UpArrow) {
                             root.hint-selected = max(0, root.hint-selected - 1);
                         } else if (event.text == Key.DownArrow) {
@@ -1807,15 +1825,12 @@ export component TerminalView inherits Rectangle {
             }
 
             // --- Find bar (overlay, top) ------------------------------------
-            // Terminal scrollbar (#103) — a slim overlay on the right edge of the
-            // output area, shown only when there's scrollback (and not on the
-            // alternate screen). Driven by scroll-max/scroll-offset; click or drag
-            // the track to jump to an absolute position.
-            if root.scroll-max > 0 && !root.is-alt-screen : Rectangle {
-                x: scroll-clip.x + scroll-clip.width - 10px;
+            // The alternate screen exposes history only when local capture is enabled.
+            if root.scroll-max > 0 && root.scrollbar-scale > 0 : Rectangle {
+                x: scroll-clip.x + scroll-clip.width - self.width - 2px;
                 y: scroll-clip.y + 4px;
-                width: 8px;
-                height: scroll-clip.height - 8px;
+                width: root.scrollbar-scale * 8px;
+                height: max(1px, scroll-clip.height - 8px);
                 track-ta := TouchArea {
                     moved => {
                         if (self.pressed) {
@@ -1836,14 +1851,32 @@ export component TerminalView inherits Rectangle {
                 }
                 Rectangle {
                     property <float> total: root.scroll-max + root.term-rows;
-                    x: 1px;
-                    width: 6px;
-                    height: max(28px, parent.height * root.term-rows / total);
+                    x: root.scrollbar-scale * 1px;
+                    width: root.scrollbar-scale * 6px;
+                    height: min(parent.height, max(28px, parent.height * root.term-rows / total));
                     y: (parent.height - self.height) * (root.scroll-max - root.scroll-offset) / max(1, root.scroll-max);
                     background: track-ta.has-hover || track-ta.pressed
                         ? Theme.text-secondary : Theme.border-strong;
                     border-radius: 3px;
                     animate background { duration: 100ms; }
+                }
+            }
+
+            if root.resize-active && root.preview-size && root.visible : Rectangle {
+                width: reading.preferred-width + 36px;
+                height: 46px;
+                x: scroll-clip.x + (scroll-clip.width - self.width) / 2;
+                y: scroll-clip.y + (scroll-clip.height - self.height) / 2;
+                border-radius: 8px;
+                background: Theme.dark ? #f4f7ffed : #10182deb;
+                reading := Text {
+                    text: root.term-cols + "×" + root.term-rows;
+                    font-family: Theme.data-family;
+                    font-size: 22px;
+                    font-weight: 600;
+                    color: Theme.dark ? #10182d : #ffffff;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
 

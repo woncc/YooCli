@@ -26,6 +26,8 @@ pub(super) fn install_window_event_hook(
         let weak = window.as_weak();
         let sh = sftp_handles.clone();
         let wheel_bufs = bufs.clone();
+        let registry = Rc::downgrade(&ctx.registry);
+        let source_id = ctx.window_id;
         let ev_store = store.clone();
         // Cmd+Q can terminate Cocoa before CloseRequested reaches winit.
         #[cfg(target_os = "macos")]
@@ -256,6 +258,9 @@ pub(super) fn install_window_event_hook(
                         }
                     }
                     WEvent::Focused(f) => {
+                        if *f {
+                            if let Some(r) = registry.upgrade() { r.mark_focused(source_id); }
+                        }
                         #[cfg(target_os = "macos")]
                         if *f {
                             slint::Timer::single_shot(std::time::Duration::ZERO, tray::bind_menu);
@@ -335,6 +340,9 @@ pub(super) fn install_window_event_hook(
                         // Keep the maximize/restore icon (and resize-edge gating) in
                         // sync when the OS changes the window state (#119).
                         if let Some(win) = weak.upgrade() {
+                            if !minimized && ev_window_size_tracking_ready.get() {
+                                win.invoke_resize_gesture();
+                            }
                             let (maxed, fullscreen) = win
                                 .window()
                                 .with_winit_window(|ww| {

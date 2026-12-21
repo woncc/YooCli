@@ -68,7 +68,9 @@ pub(super) fn wire_key_input(
     store: Rc<RefCell<ConfigStore>>,
     ctx: ConnectCtx,
 ) {
+    let reconnect_request = Rc::new(std::cell::Cell::new(false));
     {
+        let explicit = reconnect_request.clone();
         let statuses = ctx.tab_statuses.clone();
         window.on_ssh_tab_state(move |id| {
             statuses.lock().unwrap().get(id.as_str())
@@ -90,7 +92,12 @@ pub(super) fn wire_key_input(
                         handle.close();
                     }
                 }
-                2 => win.invoke_send_key(id, "\n".into(), false, false, false),
+                2 => {
+                    // Only the explicit tab menu action may retry during sync.
+                    explicit.set(true);
+                    win.invoke_send_key(id, "\n".into(), false, false, false);
+                    explicit.set(false);
+                }
                 _ => {}
             }
         });
@@ -581,6 +588,7 @@ pub(super) fn wire_key_input(
             // pressing Enter re-spawns the shell + SFTP workers in the SAME tab
             // with a fresh screen instead of forcing the user to open a new one.
             if key.as_str() == "\n" && !ctrl && !alt {
+                let syncing = sync_window.upgrade().is_some_and(|w| w.get_sync_input());
                 let dead_session = {
                     let statuses = ctx.tab_statuses.lock().unwrap();
                     statuses
@@ -588,6 +596,7 @@ pub(super) fn wire_key_input(
                         .filter(|st| st.state == 2)
                         .map(|st| st.session_id.clone())
                 };
+                if syncing && !reconnect_request.get() && dead_session.is_some() { return; }
                 if let Some(session_id) = dead_session {
                     let Some(session) = store.borrow().get(&session_id).cloned() else {
                         return;
@@ -909,7 +918,7 @@ pub(super) fn wire_key_input(
             if !bytes.is_empty() {
                 let h = handles.borrow();
                 let Some(w) = sync_window.upgrade() else { return };
-                if super::workspace::includes(&w, &tab_id) {
+                if w.get_sync_input() && w.invoke_validate_sync(tab_id.clone()) {
                     super::workspace::send_keys(&w, &h, &bufs, tab_id, &bytes);
                 } else if let Some(handle) = h.get(tab_id.as_str()) {
                     if let Some(buffer) = term_buf(&bufs, tab_id.as_str()) {
