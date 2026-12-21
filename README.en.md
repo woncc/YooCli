@@ -15,11 +15,11 @@
   <a href="https://github.com/woncc/YooCli/issues">Report an issue</a>
 </p>
 
-Which of three servers is slowing down your service? Open their SSH sessions in **YooCli**, split the terminals, and use synchronized input to run `uptime` on all three. Compare logs and network graphs, stop synchronized input, then download the affected server’s configuration from the SFTP panel.
+Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
 [Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.14](https://github.com/woncc/YooCli/releases/tag/v0.8.14) · [Changelog](./CHANGELOG.md)
 
-![YooCli in dark mode with server metrics beside an SSH terminal and an SFTP directory tree](./docs/screenshots/terminal-en.png)
+![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
 ## Recent improvements
 
@@ -79,7 +79,21 @@ Create a session in **Quick connect** with a host, port, username, and password 
 - **Home** supports searching by name or host. Ctrl-click (⌘-click on Mac) to toggle rows or Shift-click to select a range. **Cancel** clears the selection. **Delete** lists saved connections for confirmation before removing their configurations.
 - Under **Settings → Sidebars → New tab**, choose Quick connect or Recent connections for startup, new windows, and new tabs. Both lists support relaxed, normal, and compact spacing.
 
-![Quick connect in light mode with sessions grouped by environment and columns for host, port, and username](./docs/screenshots/sessions-en.png)
+![Quick connect with four API hosts checked and Open selected in the upper right](./docs/screenshots/sessions-en.png)
+
+## Compare four hosts in focus mode
+
+Open four sessions, press `Ctrl+Alt+Z` (`⌥⌘Z` on Mac) to hide the sidebars, then click **2×2** at the bottom left. Compare the same row across panes. Several requests take longer on API 03 in the lower right.
+
+![Four terminals in focus mode with slow requests highlighted in yellow in the sample log for API 03](./docs/screenshots/focus-en.png)
+
+### Type once in four panes
+
+Select **Visible** at the bottom right and click **Sync**. Check that each intended pane has a red banner, then type `uptime`. To investigate API 03 separately, click **Stop** before switching to its terminal.
+
+![All four visible panes show uptime with Exclude and Stop controls in each red sync banner](./docs/screenshots/terminal-en.png)
+
+*Captured on macOS with YooCli v0.8.14. Hosts, accounts, addresses, and logs are sample data.*
 
 ## Keyboard shortcuts
 
@@ -100,10 +114,6 @@ Connected SSH sessions keep collecting metrics in the background. Switch back to
 Open **Settings → Appearance → Font** to configure the interface separately from the terminal. Keep the system font for menus and buttons while using a monospace font for addresses, permissions, and numbers.
 
 Choose a main terminal font and a separate Asian font. Chinese, Japanese, and Korean characters can inherit the main font’s size and weight or use their own. Preview line spacing, character spacing, and padding. Each edge supports automatic padding or an explicit value, including zero. The right edge reserves space for a visible scrollbar.
-
-![Font settings with an interface preview, data column font, terminal font, line spacing, and Asian font selector](./docs/screenshots/fonts-en.png)
-
-Screenshots show YooCli v0.8.9 on macOS. The hosts, command output, files, and metrics are sample data.
 
 ---
 

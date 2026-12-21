@@ -15,11 +15,11 @@
   <a href="https://github.com/woncc/YooCli/issues">反馈问题</a>
 </p>
 
-三台服务器里，哪一台拖慢了服务？用 **YooCli** 同时打开三个 SSH 会话，分屏后用同步输入运行 `uptime`，再对照各自的日志和网络曲线。找到异常节点后，停止同步，直接从下方的 SFTP 面板取回配置文件。
+四台 API 服务器，哪一台响应最慢？在 **YooCli** 的一个窗口里保留快速连接首页，另一个窗口左右分屏，对照同一时刻的请求日志。图中同一搜索接口在 API 02 上耗时 37 ms，在 API 03 上耗时 960 ms。
 
 [下载 Windows x64 或 macOS ARM64 版](https://github.com/woncc/YooCli/releases/latest) · [查看 v0.8.14 更新](https://github.com/woncc/YooCli/releases/tag/v0.8.14) · [完整更新日志](./CHANGELOG.md)
 
-![YooCli 深色界面，左侧显示服务器负载和网络流量，右侧是 SSH 终端和 SFTP 目录树](./docs/screenshots/terminal-zh.png)
+![YooCli 双窗口，后方是快速连接首页，前方左右分屏对照 API 03 和 API 02 的请求耗时](./docs/screenshots/windows-zh.png)
 
 ## 最近更新 · 从打开会话到定位问题
 
@@ -79,7 +79,21 @@ codesign --verify --deep --strict --verbose=2 "./YooCli.app"
 - **首页** 可按名称或主机地址搜索。按住 Ctrl（Mac 用 ⌘）点选多行，按 Shift 连选。**取消** 清空选择，**删除** 会先列出待删除的已保存连接，确认后才会删除配置。
 - 在 **设置 → 侧栏 → 新建标签页** 选择快速连接或最近连接作为首页。启动、新窗口和新标签页共用此设置，列表密度可选宽松、普通或紧凑。
 
-![浅色模式下的快速连接页，按环境列出会话名称、主机地址、端口和用户名](./docs/screenshots/sessions-zh.png)
+![快速连接首页按环境列出连接，已勾选四个 API 节点，可点击右上角的打开所选](./docs/screenshots/sessions-zh.png)
+
+## 专注模式下对照四台主机
+
+打开四个会话后，按 `Ctrl+Alt+Z`（Mac 用 `⌥⌘Z`）收起侧栏，再点左下角的 **2×2**。对照同一行的请求耗时，就能看到右下角 API 03 的多条慢请求。
+
+![专注模式下的四个终端，右下角 API 03 的示例日志以黄色标出较慢的请求](./docs/screenshots/focus-zh.png)
+
+### 同步输入一次，检查四个窗格
+
+在右下角选择 **可见窗格**，点击 **同步输入**。确认四个目标窗格上方都出现红色提示条，再输入 `uptime`。要单独排查 API 03，先点 **停止**，再切到它的终端。
+
+![四个可见窗格同时显示 uptime，红色提示条提供排除和停止按钮](./docs/screenshots/terminal-zh.png)
+
+*截图来自 macOS 版 YooCli v0.8.14。主机、账号、地址和日志均为演示数据。*
 
 ## 常用快捷键
 
@@ -100,10 +114,6 @@ codesign --verify --deep --strict --verbose=2 "./YooCli.app"
 打开 **设置 → 外观 → 字体**，分别调整界面和终端。菜单、按钮可以使用系统字体，地址、权限和数值列可以单独使用等宽字体。
 
 终端支持分别选择主字体和亚洲字体。中日韩文字的字号和字重可跟随主字体，也可以独立设置。行距、字符间距和四边留白都能预览，每一边都能单独设置，选「自动」沿用默认值，填 0 可取消该边留白。右侧会为可见的滚动条预留空间。
-
-![字体设置页，展示界面预览、数据列字体、终端主字体、行距和亚洲字体](./docs/screenshots/fonts-zh.png)
-
-以上截图来自 macOS 版 YooCli v0.8.9。主机、命令输出、文件和监控数据均为演示内容。
 
 ---
 
