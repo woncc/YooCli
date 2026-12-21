@@ -9,7 +9,9 @@
 use serde::{Deserialize, Serialize};
 
 /// How many connections are remembered.
-pub const RECENT_CONNECTIONS_CAP: usize = 20;
+pub const RECENT_CONNECTIONS_CAP: usize = 500;
+
+fn event_id() -> String { uuid::Uuid::new_v4().to_string() }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentConnection {
@@ -17,32 +19,35 @@ pub struct RecentConnection {
     pub id: String,
     /// When the connection was opened (Unix seconds).
     pub at: i64,
+    /// Independent of the saved session and timestamp, including legacy rows.
+    #[serde(default = "event_id")]
+    pub event_id: String,
 }
 
-/// Move `id` to the front with time `at`, keeping one entry per session and
+/// Prepend a visit, keeping
 /// at most [`RECENT_CONNECTIONS_CAP`] entries.
 pub fn record_recent_connection(list: &mut Vec<RecentConnection>, id: &str, at: i64) {
     let id = id.trim();
     if id.is_empty() {
         return;
     }
-    list.retain(|entry| entry.id != id);
     list.insert(
         0,
         RecentConnection {
             id: id.to_string(),
             at,
+            event_id: event_id(),
         },
     );
     list.truncate(RECENT_CONNECTIONS_CAP);
 }
 
 /// The list as a hand-edited or older config may carry it, cleaned up: no
-/// empty ids, one entry per id (the first, i.e. most recent, wins), capped.
+/// empty ids, one entry per event (the first, i.e. most recent, wins), capped.
 pub fn normalized_recent_connections(list: &[RecentConnection]) -> Vec<RecentConnection> {
     let mut seen = std::collections::HashSet::new();
     list.iter()
-        .filter(|entry| !entry.id.trim().is_empty() && seen.insert(entry.id.clone()))
+        .filter(|entry| !entry.id.trim().is_empty() && seen.insert(entry.event_id.clone()))
         .take(RECENT_CONNECTIONS_CAP)
         .cloned()
         .collect()
@@ -57,12 +62,17 @@ mod tests {
     }
 
     #[test]
-    fn reconnecting_moves_the_session_to_the_front_once() {
+    fn repeated_visits_survive_restart_and_independent_removal() {
         let mut list = Vec::new();
         record_recent_connection(&mut list, "a", 1);
         record_recent_connection(&mut list, "b", 2);
         record_recent_connection(&mut list, "a", 3);
-        assert_eq!(ids(&list), ["a", "b"]);
+        record_recent_connection(&mut list, "a", 3);
+        let mut list: Vec<RecentConnection> = serde_json::from_slice(&serde_json::to_vec(&list).unwrap()).unwrap();
+        assert_ne!(list[0].event_id, list[1].event_id);
+        let key = list[1].event_id.clone();
+        list.retain(|r| r.event_id != key);
+        assert_eq!(ids(&list), ["a", "b", "a"]);
         assert_eq!(list[0].at, 3);
     }
 
@@ -80,14 +90,7 @@ mod tests {
 
     #[test]
     fn hand_edited_lists_are_cleaned_up() {
-        let raw = vec![
-            RecentConnection { id: "a".into(), at: 5 },
-            RecentConnection { id: "".into(), at: 4 },
-            RecentConnection { id: "a".into(), at: 3 },
-            RecentConnection { id: "b".into(), at: 2 },
-        ];
-        let clean = normalized_recent_connections(&raw);
-        assert_eq!(ids(&clean), ["a", "b"]);
-        assert_eq!(clean[0].at, 5);
+        let raw: Vec<RecentConnection> = serde_json::from_str(r#"[{"id":"a","at":5},{"id":"","at":4},{"id":"a","at":3},{"id":"b","at":2}]"#).unwrap();
+        assert_eq!(ids(&normalized_recent_connections(&raw)), ["a", "a", "b"]);
     }
 }

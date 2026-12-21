@@ -16,13 +16,9 @@ use crate::config::{ConfigStore, RecentConnection, Session, SessionKind};
 use crate::i18n::{is_en, t};
 use crate::ui::{AppWindow, RecentSession};
 
-/// Upper bound on the rows handed to the UI: the panel shows as many as fit
-/// its height, the shelf as many tiles as fit its width.
-const SHOWN: usize = crate::config::RECENT_CONNECTIONS_CAP;
-
 /// Rebuild the window's recents model from the store.
 pub(super) fn publish(window: &AppWindow, store: &ConfigStore) {
-    let rows = rows(store, Local::now());
+    let rows = rows(store);
     window.set_recent_sessions(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -38,68 +34,45 @@ pub(super) fn record(window: &AppWindow, store: &RefCell<ConfigStore>, id: &str)
     publish(window, &store.borrow());
 }
 
-pub(super) fn wire(window: &AppWindow, store: Rc<RefCell<ConfigStore>>) {
-    {
-        let weak = window.as_weak();
-        let store = store.clone();
-        window.on_remove_recent(move |id| {
-            let Some(w) = weak.upgrade() else { return };
-            let mut s = store.borrow_mut();
-            s.remove_recent_connection(id.as_str());
-            if let Err(error) = s.save() {
-                tracing::warn!("failed to save recent connections: {error:#}");
-            }
-            publish(&w, &s);
+pub(super) fn wire(window: &AppWindow, store: Rc<RefCell<ConfigStore>>, registry: Rc<super::WindowRegistry<slint::Weak<AppWindow>>>) {
+    let weak = window.as_weak();
+    let source = store.clone();
+    window.on_apply_history(move |clear, rows, single| {
+        let keys: std::collections::HashSet<_> = rows.iter()
+            .filter(|r| r.checked && !r.event_id.is_empty())
+            .map(|r| r.event_id.to_string())
+            .chain((!single.is_empty()).then(|| single.to_string())).collect();
+        let mut s = source.borrow_mut();
+        let before = s.cache.recent_connections.clone();
+        if clear { s.clear_recent_connections(); } else { s.remove_recent_connections(&keys); }
+        if let Err(error) = s.save() {
+            s.cache.recent_connections = before;
+            tracing::warn!("Could not save history: {error}");
+            return;
+        }
+        drop(s);
+        registry.for_each(|win| {
+            if let Some(w) = win.upgrade() { publish(&w, &source.borrow()); }
         });
-    }
-    {
-        let weak = window.as_weak();
-        let store = store.clone();
-        window.on_clear_recents(move || {
-            let Some(w) = weak.upgrade() else { return };
-            let mut s = store.borrow_mut();
-            s.clear_recent_connections();
-            if let Err(error) = s.save() {
-                tracing::warn!("failed to save recent connections: {error:#}");
-            }
-            publish(&w, &s);
-        });
-    }
-    {
-        let weak = window.as_weak();
-        window.on_refresh_recents(move || {
-            if let Some(w) = weak.upgrade() {
-                refresh(&w, &store.borrow());
-            }
-        });
-    }
-}
-
-/// Minute tick: update the relative times in place. A connection opened in
-/// another window lands at the front of the list, so a different first entry
-/// gets a full rebuild instead.
-fn refresh(window: &AppWindow, store: &ConfigStore) {
-    let model = window.get_recent_sessions();
-    let entries = store.recent_connections();
-    let now = Local::now();
-    let front_shown = model.row_data(0).map(|row| row.id.to_string());
-    if front_shown.as_deref() != entries.first().map(|entry| entry.id.as_str()) {
-        publish(window, store);
-        return;
-    }
-    for i in 0..model.row_count() {
-        let Some(mut row) = model.row_data(i) else { continue };
-        if let Some(entry) = entries.iter().find(|entry| entry.id == row.id.as_str()) {
-            let when = when_label(at_local(entry.at), now, is_en());
-            if row.when.as_str() != when {
-                row.when = when.into();
-                model.set_row_data(i, row);
+    });
+    window.on_refresh_recents(move || {
+        if let Some(w) = weak.upgrade() {
+            let entries = rows(&store.borrow());
+            let model = w.get_recent_sessions();
+            if entries.len() != model.row_count() || entries.iter().zip(model.iter()).any(|(a,b)| a.event_id != b.event_id) {
+                w.set_recent_sessions(ModelRc::new(VecModel::from(entries)));
+            } else {
+                for (i, entry) in entries.into_iter().enumerate() {
+                    if model.row_data(i).is_some_and(|r| r.when != entry.when) {
+                        model.set_row_data(i, entry);
+                    }
+                }
             }
         }
-    }
+    });
 }
 
-fn rows(store: &ConfigStore, now: DateTime<Local>) -> Vec<RecentSession> {
+fn rows(store: &ConfigStore) -> Vec<RecentSession> {
     let entries = store.recent_connections();
     // Generated shells and agents are only looked up when one is in the list:
     // finding them scans the disk.
@@ -116,9 +89,9 @@ fn rows(store: &ConfigStore, now: DateTime<Local>) -> Vec<RecentSession> {
             } else {
                 store.get(&entry.id)
             }?;
-            Some(row(session, entry, now))
+            Some(row(session, entry))
         })
-        .take(SHOWN)
+        .take(store.recent_limit())
         .collect()
 }
 
@@ -126,12 +99,14 @@ fn is_generated(id: &str) -> bool {
     id.starts_with("system:") || id.starts_with(super::agents::AGENT_ID_PREFIX)
 }
 
-fn row(session: &Session, entry: &RecentConnection, now: DateTime<Local>) -> RecentSession {
+fn row(session: &Session, entry: &RecentConnection) -> RecentSession {
     RecentSession {
         id: entry.id.clone().into(),
         name: session.name.clone().into(),
         detail: detail(session).into(),
-        when: when_label(at_local(entry.at), now, is_en()).into(),
+        event_id: entry.event_id.clone().into(),
+        when: when_label(at_local(entry.at), Local::now(), is_en()).into(),
+        timestamp: at_local(entry.at).format("%Y-%m-%d %H:%M:%S").to_string().into(),
         icon: icon(session, &entry.id).into(),
     }
 }

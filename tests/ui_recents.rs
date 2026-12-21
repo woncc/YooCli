@@ -145,6 +145,8 @@ fn click(window: &MinimalSoftwareWindow, x: f32, y: f32) {
 fn recents() -> Vec<RecentSession> {
     let row = |id: &str, name: &str, detail: &str, when: &str, icon: &str| RecentSession {
         id: id.into(),
+        event_id: format!("visit-{id}").into(),
+        timestamp: "2026-12-21 10:20:30".into(),
         name: name.into(),
         detail: detail.into(),
         when: when.into(),
@@ -203,7 +205,7 @@ fn recents_card_and_shelf_connect_remove_and_clear() {
             let model = model.clone();
             ui.on_remove(move |id| {
                 events.borrow_mut().push(format!("remove {id}"));
-                if let Some(i) = (0..model.row_count()).find(|&i| model.row_data(i).unwrap().id == id) {
+                if let Some(i) = (0..model.row_count()).find(|&i| model.row_data(i).unwrap().event_id == id) {
                     model.remove(i);
                 }
             });
@@ -233,7 +235,7 @@ fn recents_card_and_shelf_connect_remove_and_clear() {
         assert_eq!(*events.borrow(), ["connect pve"]);
         // × sits where the time was, at the row's right edge.
         click(&window, card_x + card_w - 16. - 10.8 - 13.2, first_row_y);
-        assert_eq!(*events.borrow(), ["connect pve", "remove pve"]);
+        assert_eq!(*events.borrow(), ["connect pve", "remove visit-pve"]);
         assert_eq!(model.row_count(), 5);
 
         ui.set_dark(false);

@@ -49,6 +49,7 @@ pub(crate) struct TermBuffer {
     pub(crate) key_caps: Arc<crate::terminal::key_caps::KeyCaps>,
     /// Rows from earlier connections, outside this parser's resize replay.
     pub(crate) archived_rows: usize,
+    pub(crate) history_limit: usize,
     pub(crate) alt_history_enabled: bool,
     pub(crate) alt_lines: VecDeque<HistLine>,
     pub(crate) history: VecDeque<HistLine>,
@@ -66,6 +67,9 @@ pub(crate) struct TermBuffer {
     /// (#605), waiting for the output pump to apply it. Last write wins.
     pub(crate) osc52_clipboard: Option<String>,
     pub(crate) raw: VecDeque<u8>,
+    /// Replay overflow during an alternate-screen visit. Wait for the
+    /// primary screen before saving its current grid for future reflow.
+    pub(crate) pending_checkpoint: bool,
     /// Plain-text transcript of this tab's output, when session logging is
     /// on for it (#265). Dropping the buffer (tab close) closes the file.
     pub(crate) session_log: Option<crate::terminal::SessionLogger>,

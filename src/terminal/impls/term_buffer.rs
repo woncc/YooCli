@@ -94,6 +94,23 @@ fn focus_reporting_mode(sequence: &[u8]) -> Option<bool> {
 }
 
 impl TermBuffer {
+    pub(crate) fn set_history_limit(&mut self, limit: usize) {
+        self.history_limit = limit.clamp(1, MAX_HISTORY);
+        let evicted = self.history.len().saturating_sub(self.history_limit);
+        if evicted > 0 {
+            self.history.drain(..evicted);
+            self.archived_rows = self.archived_rows.saturating_sub(evicted);
+            self.shift_marks_after_eviction(evicted);
+        }
+        self.alt_lines.drain(..self.alt_lines.len().saturating_sub(self.history_limit));
+        let available = if self.parser.screen().alternate_screen() {
+            self.alt_lines.len()
+        } else {
+            self.history.len()
+        };
+        self.view_offset = self.view_offset.min(available);
+    }
+
     /// Release all retained terminal output and recreate the parser at the
     /// current size. This is used when the user explicitly clears the
     /// terminal, or reconnects into what is effectively a brand new session,
@@ -221,7 +238,7 @@ impl TermBuffer {
             old.extend(lines.iter().take(used).map(HistLine::from));
             self.release_scrollback();
         }
-        old.drain(..old.len().saturating_sub(MAX_HISTORY));
+        old.drain(..old.len().saturating_sub(self.history_limit));
         self.archived_rows = old.len();
         self.history = old;
     }
@@ -263,6 +280,7 @@ impl TermBuffer {
         self.displayed_text = Vec::new();
         self.csi_state = CsiState::Normal;
         self.csi_pending = Vec::new();
+        self.pending_checkpoint = false;
         self.raw = std::collections::VecDeque::new();
         self.charset = crate::terminal::CharsetTracker::default();
         self.mouse_tracked = false;
@@ -907,13 +925,8 @@ impl TermBuffer {
         if bytes.is_empty() {
             return;
         }
-        // CSI 3 J means "erase saved lines", and CSI 2 J ("erase display") is
-        // what `clear` and Ctrl+L send when the terminfo has no E3 capability.
-        // Both mean the pre-erase scrollback is gone. The vt100 crate clears its
-        // own scrollback, but MeatShell maintains a separate rendered history and
-        // a raw replay stream for resize reflow. Drop both sides of that history,
-        // including when the CSI sequence was split across SSH reads (#319).
-        //
+        // ED 2 repaints the visible grid (including top on the primary
+        // screen). Only ED 3 explicitly erases saved lines and resize replay.
         // Only the new bytes (plus a short tail from `self.raw`, for a sequence
         // split across SSH reads) can contain a new erase or alt-screen toggle.
         // Scanning the whole retained stream instead cost a 2 MiB memmove + scan
@@ -936,7 +949,6 @@ impl TermBuffer {
         if let Some(end) = erase_saved_through {
             self.raw.drain(..end);
         }
-        self.cap_raw();
         self.feed_batched(bytes);
         // Only clear MeatShell's scrollback history when an erase actually ran
         // on the normal screen (`clear` / Ctrl+L). When Vim exits it often emits
@@ -971,7 +983,9 @@ impl TermBuffer {
             self.history.clear();
             self.prev.clear();
             self.view_offset = 0;
+            self.pending_checkpoint = false;
         }
+        self.cap_raw();
     }
 
     /// Feed a (already HVP-rewritten) byte slice to vt100 in bounded batches,
@@ -1011,20 +1025,22 @@ impl TermBuffer {
         }
     }
 
-    /// Trim the retained stream to `RAW_CAP`, dropping from the front up to the
-    /// next line boundary so a replay never starts mid-escape / mid-wrapped-line.
+    // A long top/tmux visit can exhaust the byte budget without adding
+    // any primary rows. Replaying just the tail would lose those rows and
+    // could mistake an alternate-screen frame for shell output.
     fn cap_raw(&mut self) {
-        if self.raw.len() <= RAW_CAP {
+        if self.raw.len() <= RAW_CAP && !self.pending_checkpoint {
             return;
         }
-        let overflow = self.raw.len() - RAW_CAP;
-        self.raw.drain(0..overflow);
-        while let Some(&b) = self.raw.front() {
-            self.raw.pop_front();
-            if b == b'\n' {
-                break;
-            }
+        if self.parser.screen().alternate_screen() {
+            self.pending_checkpoint = true;
+            // Keep enough carry for split ED/DEC sequences.
+            self.raw.drain(..self.raw.len().saturating_sub(15));
+            return;
         }
+        self.pending_checkpoint = false;
+        self.archived_rows = self.history.len();
+        self.raw = self.parser.screen().state_formatted().into_bytes().into();
     }
 
     /// Resize-reflow (#169): rebuild the screen + scrollback at a new width by
@@ -1127,7 +1143,7 @@ impl TermBuffer {
                     .filter(|(a,_)| !a.0.trim().is_empty()).take(2).count();
                 if shift > 0 && overlap >= 2 {
                     self.alt_lines.extend(self.prev.iter().take(shift).map(HistLine::from));
-                    while self.alt_lines.len() > 10_000 { self.alt_lines.pop_front(); }
+                    while self.alt_lines.len() > self.history_limit { self.alt_lines.pop_front(); }
                     if self.view_offset > 0 {
                         self.view_offset = (self.view_offset + shift).min(self.alt_lines.len());
                     }
@@ -1153,7 +1169,7 @@ impl TermBuffer {
                 self.history.push_back(HistLine::from(line));
             }
             let mut evicted = 0usize;
-            while self.history.len() > MAX_HISTORY {
+            while self.history.len() > self.history_limit {
                 self.history.pop_front();
                 evicted += 1;
             }
@@ -1286,7 +1302,7 @@ impl TermBuffer {
 // Normal-screen erase detection (alt-screen aware)
 // ---------------------------------------------------------------------------
 
-/// Find the end offset (within `probe`) of the last `CSI 2J` or `CSI 3J`
+/// Find the end offset (within `probe`) of the last `CSI 3J`
 /// sequence that executed on the normal screen.
 ///
 /// Tracks DEC private alt-screen toggles (`?47`, `?1047`, `?1049`, including
@@ -1308,7 +1324,7 @@ fn last_normal_screen_erase(probe: &[u8], carry: usize, start_alt: bool) -> Opti
             continue;
         }
         if i + 4 <= probe.len()
-            && (probe[i + 2] == b'2' || probe[i + 2] == b'3')
+            && probe[i + 2] == b'3'
             && probe[i + 3] == b'J'
         {
             let end = i + 4;

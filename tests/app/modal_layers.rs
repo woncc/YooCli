@@ -719,3 +719,47 @@ fn quit_confirmation_dispatches_once_and_cancel_resets_scope() {
         assert_eq!((quits.get(), closes.get()), (1, 1));
     }).join().unwrap();
 }
+
+#[test]
+fn recent_picker_tracks_visits_across_search_refresh_and_clear() {
+    std::thread::spawn(|| {
+        let (ui, _, _) = host();
+        let dir = std::env::temp_dir().join(format!("yc-history-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = ["alpha", "beta"].map(|name| Session {
+            id: name.into(), name: name.into(), host: "example.invalid".into(),
+            ..Session::new_empty()
+        });
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            dir.join("sessions.json"), saved.into(),
+        )));
+        let registry = Rc::new(WindowRegistry::default());
+        registry.register(ui.as_weak());
+        recents::wire(&ui, store.clone(), registry.clone());
+        ssh_manager::wire(&ui, store.clone(), registry, Rc::new(VecModel::default()));
+        for id in ["alpha", "beta", "alpha"] { store.borrow_mut().record_connection(id); }
+        recents::publish(&ui, &store.borrow());
+        let rows = ui.invoke_quick_rows("alpha".into(), true);
+        assert_eq!(rows.row_count(), 2);
+        let first = rows.row_data(0).unwrap().event_id;
+        ui.invoke_quick_select(rows.clone(), 1, -1, false, false);
+        ui.invoke_quick_delete(rows.clone());
+        assert!(!ui.get_manager_open());
+        store.borrow_mut().record_connection("beta");
+        ui.invoke_refresh_recents();
+        ui.invoke_apply_history(false, rows, "".into());
+        assert_eq!(ui.get_recent_sessions().row_count(), 3);
+        assert_eq!(ui.get_recent_sessions().row_data(1).unwrap().event_id, first);
+        for _ in 0..501 { store.borrow_mut().record_connection("alpha"); }
+        for limit in [50, 100, 200, 500, 50] {
+            store.borrow_mut().cache.recent_limit = limit;
+            recents::publish(&ui, &store.borrow());
+            assert_eq!(ui.invoke_quick_rows("".into(), true).row_count(), limit);
+        }
+        ui.invoke_apply_history(true, Default::default(), "".into());
+        assert_eq!(ui.get_recent_sessions().row_count(), 0);
+        assert!(store.borrow().recent_connections().is_empty());
+        assert_eq!(store.borrow().sessions().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }).join().unwrap();
+}

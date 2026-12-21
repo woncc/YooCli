@@ -18,7 +18,8 @@ export struct SessionInfo {
     collapsed: bool,      // group is collapsed → this session row is hidden
     ssh: bool,
     checked: bool,
-    recent-index: int,
+    event-id: string,
+    event-time: string,
     builtin: bool,        // built-in local shell, not a saved server session
     // Presentation (#561) — filled by Rust after the rows are grouped.
     color: color,         // this session's own label colour

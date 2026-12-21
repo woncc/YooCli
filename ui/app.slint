@@ -565,7 +565,7 @@ component QuickList inherits VerticalLayout {
             key-pressed(e) => { return root.shortcut(e); }
         }
         GhostButton { min-width: 48px; text: @tr("Cancel"); clicked => { root.reload(); } }
-        DangerButton { min-width: 48px; text: @tr("Delete"); clicked => { root.remove(root.rows); } }
+        DangerButton { min-width: 48px; text: root.recent ? (root.lang-en ? "Remove" : "移除记录") : @tr("Delete"); clicked => { root.remove(root.rows); } }
         PrimaryButton {
             text: root.lang-en ? "Open selected" : "打开所选";
             clicked => { root.open(root.rows, -1); }
@@ -590,7 +590,7 @@ component QuickList inherits VerticalLayout {
                         color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
                     }
                     Text {
-                        width: 22%; text: root.masked ? "****" : root.recent && item.recent-index < root.history.length ? root.history[item.recent-index].when : item.group;
+                        width: root.recent ? 155px : parent.width * 0.22; text: root.masked ? "****" : root.recent ? item.event-time : item.group;
                         color: Theme.text-secondary; overflow: elide; vertical-alignment: center; font-size: Theme.fs-sm;
                     }
                     Text {
@@ -1476,6 +1476,10 @@ export component AppWindow inherits Window {
     // --- Session list ------------------------------------------------------
     in property <[SessionInfo]> sessions;
     // Each home page has its own search and selection.
+    in property <int> recent-limit;
+    callback set-recent-limit(int);
+    in property <int> history-lines;
+    callback set-history-lines(int);
     callback change-home(bool, int);
     in property <int> quick-revision;
     callback quick-delete([SessionInfo]);
@@ -1551,8 +1555,17 @@ export component AppWindow inherits Window {
     // Recent connections (see recents.rs): the card in the empty main area of
     // the welcome-sidebar layout, the shelf on the full welcome page.
     in property <[RecentSession]> recent-sessions;
-    callback remove-recent(string /* session-id */);
-    callback clear-recents();
+    callback apply-history(bool, [SessionInfo], string);
+    property <bool> history-confirm;
+    property <bool> clear-all;
+    property <string> single-event;
+    property <[SessionInfo]> history-targets;
+    function ask-history(clear: bool, rows: [SessionInfo], id: string) {
+        root.clear-all = clear;
+        root.history-targets = rows;
+        root.single-event = id;
+        root.history-confirm = true;
+    }
     Timer { running: Theme.home-recents; interval: 60s; triggered => { root.refresh-recents(); } }
     callback refresh-recents();   // minute tick: age the relative times
 
@@ -1710,7 +1723,7 @@ export component AppWindow inherits Window {
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
         root.transfer-action != 0 ? ModalKind.transfer-key :
-        (root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
+        (root.history-confirm || root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
         root.paste-confirm-open ? ModalKind.paste-confirm :
         root.param-prompt-open ? ModalKind.command-params :
         root.qcg-open ? ModalKind.command-group :
@@ -3038,6 +3051,10 @@ export component AppWindow inherits Window {
                                 color: Theme.text-primary; font-size: Theme.fs-md; font-weight: 600;
                                 vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
                             }
+                            if Theme.home-recents : DangerButton {
+                                text: root.lang-en ? "Clear history" : "清空历史记录";
+                                clicked => { root.ask-history(true, [], ""); }
+                            }
                             GhostButton {
                                 text: root.lang-en ? "Manage" : "管理连接";
                                 clicked => { content-home.managing = true; }
@@ -3050,7 +3067,10 @@ export component AppWindow inherits Window {
                         if !Theme.home-recents || root.recent-sessions.length > 0 : QuickList {
                             recent: Theme.home-recents; history: root.recent-sessions;
                             shortcut(e) => { return shortcut-scope.key-pressed(e); }
-                            remove(rows) => { root.quick-delete(rows); }
+                            remove(rows) => {
+                                if self.recent { root.ask-history(false, rows, ""); }
+                                else { root.quick-delete(rows); }
+                            }
                             lang-en: root.lang-en; masked: root.mask-list;
                             revision: root.quick-revision;
                             page: pane.active-id;
@@ -3073,8 +3093,8 @@ export component AppWindow inherits Window {
                             mask-list: root.mask-list;
                             sessions: root.sessions;
                             recents: root.recent-sessions;
-                            remove-recent(id) => { root.remove-recent(id); }
-                            clear-recents => { root.clear-recents(); }
+                            remove-recent(id) => { root.ask-history(false, [], id); }
+                            clear-recents => { root.ask-history(true, [], ""); }
                             refresh-recents => { root.refresh-recents(); }
                             import-hint: root.ssh-import-hint;
                             search-query <=> root.host-search-query;
@@ -6111,6 +6131,24 @@ export component AppWindow inherits Window {
     ConfirmDialog {
         width: parent.width;
         height: parent.height;
+        is-open <=> root.history-confirm;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.delete-confirm;
+        title: root.clear-all ? (root.lang-en ? "Clear history" : "清空历史记录") : (root.lang-en ? "Remove history entries" : "移除历史记录");
+        message: root.clear-all
+            ? (root.lang-en ? "Clear all recent connection history? Saved connections will not be deleted." : "确定清空全部最近连接历史记录吗？已保存的连接不会被删除。")
+            : (root.lang-en ? "Remove selected history entries? Saved connections will not be deleted." : "确定移除所选历史记录吗？已保存的连接不会被删除。");
+        confirm-label: root.clear-all ? (root.lang-en ? "Clear" : "清空") : (root.lang-en ? "Remove" : "移除");
+        confirm => {
+            root.history-confirm = false;
+            root.apply-history(root.clear-all, root.history-targets, root.single-event);
+            root.history-targets = [];
+        }
+        cancel => { root.history-confirm = false; root.history-targets = []; }
+    }
+    ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
         is-open <=> root.confirm-delete-open;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.delete-confirm;
@@ -6905,6 +6943,10 @@ export component AppWindow inherits Window {
                     confirm-busy-tab: root.confirm-busy-tab;
                     set-tab-options(a,b) => { root.set-tab-options(a,b); }
                     set-exit-options(a,b) => { root.set-exit-options(a,b); }
+                    recent-limit: root.recent-limit;
+                    set-recent-limit(v) => { root.set-recent-limit(v); }
+                    history-lines: root.history-lines;
+                    set-history-lines(v) => { root.set-history-lines(v); }
                     change-home(a,b) => { root.change-home(a,b); }
                     set-tab-density(i) => { root.set-tab-density(i); }
                     panel-density: root.panel-density;

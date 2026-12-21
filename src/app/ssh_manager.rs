@@ -36,10 +36,11 @@ pub(super) fn wire(
         rows.retain(|r| !r.id.is_empty());
         if recent {
             let Some(w) = weak.upgrade() else { return ModelRc::default() };
-            let mut by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id.to_string(), r)).collect();
-            rows = w.get_recent_sessions().iter().enumerate().filter_map(|(i, item)| {
-                let mut row = by_id.remove(item.id.as_str())?;
-                row.recent_index = i as i32;
+            let by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id.to_string(), r)).collect();
+            rows = w.get_recent_sessions().iter().filter_map(|item| {
+                let mut row = by_id.get(item.id.as_str())?.clone();
+                row.event_id = item.event_id;
+                row.event_time = item.timestamp;
                 Some(row)
             }).collect();
         }
@@ -62,6 +63,7 @@ pub(super) fn wire(
     let weak = window.as_weak();
     let source = store.clone();
     window.on_quick_delete(move |rows| {
+        if rows.iter().any(|r| !r.event_id.is_empty()) { return; }
         let Some(w) = weak.upgrade() else { return };
         let targets: Vec<_> = rows.iter().filter(|r| r.checked && !r.builtin).collect();
         if targets.is_empty() { return; }

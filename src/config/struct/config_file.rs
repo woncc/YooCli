@@ -462,6 +462,10 @@ pub struct ConfigFile {
     #[serde(default)]
     pub home_recents: bool,
     #[serde(default)]
+    pub recent_limit: usize,
+    #[serde(default)]
+    pub history_lines: usize,
+    #[serde(default)]
     pub quick_density: u8,
     #[serde(default)]
     pub hide_sync_warning: bool,

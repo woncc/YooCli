@@ -253,6 +253,45 @@ pub(super) fn wire_interface_toggles(
             }
         });
     }
+    window.set_recent_limit(store.borrow().recent_limit() as i32);
+    window.set_history_lines(store.borrow().history_lines() as i32);
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_recent_limit(move |value| {
+            let mut s = store.borrow_mut();
+            s.cache.recent_limit = value as usize;
+            let _ = s.save();
+            drop(s);
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() {
+                    w.set_recent_limit(store.borrow().recent_limit() as i32);
+                    super::recents::publish(&w, &store.borrow());
+                }
+            });
+        });
+    }
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_set_history_lines(move |value| {
+            let Some(core) = core.upgrade() else { return };
+            let mut s = store.borrow_mut();
+            let limit = value.clamp(1, 100_000) as usize;
+            s.cache.history_lines = limit;
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                state.main_win.set_history_lines(limit as i32);
+                let buffers: Vec<_> = state.bufs.lock().unwrap().iter()
+                    .map(|(id, h)| (id.clone(), h.clone())).collect();
+                for (id, h) in buffers {
+                    h.lock().unwrap().set_history_limit(limit);
+                    rebuild_tab_display(&state.main_win, &state.bufs, &id);
+                }
+            }
+        });
+    }
     window.set_alt_history(store.borrow().alt_history());
     {
         let store = store.clone();

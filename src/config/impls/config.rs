@@ -1107,7 +1107,7 @@ impl ConfigStore {
         let before = self.cache.clone();
         for id in ids {
             self.remove(id);
-            self.remove_recent_connection(id);
+            self.cache.recent_connections.retain(|visit| &visit.id != id);
         }
         if let Err(err) = self.save() {
             self.cache = before;
@@ -2482,8 +2482,16 @@ impl ConfigStore {
         self.cache.recent_connections = list;
     }
     /// Forget one session from the recent list.
-    pub fn remove_recent_connection(&mut self, id: &str) {
-        self.cache.recent_connections.retain(|entry| entry.id != id);
+    pub fn recent_limit(&self) -> usize {
+        match self.cache.recent_limit { v @ (100 | 200 | 500) => v, _ => 50 }
+    }
+
+    pub fn history_lines(&self) -> usize {
+        match self.cache.history_lines { 0 => 2048, v => v.min(100_000) }
+    }
+
+    pub fn remove_recent_connections(&mut self, events: &std::collections::HashSet<String>) {
+        self.cache.recent_connections.retain(|entry| !events.contains(&entry.event_id));
     }
     pub fn clear_recent_connections(&mut self) {
         self.cache.recent_connections.clear();
@@ -3497,6 +3505,46 @@ mod tests {
 
         store.cache = serde_json::from_str("{}").expect("legacy config must deserialize");
         assert_eq!(store.renderer_mode(), "auto");
+    }
+
+    #[test]
+    fn visits_are_independent_of_saved_sessions_and_display_limits() {
+        let mut s = temp_store();
+        s.cache.groups = vec!["group".into()];
+        for id in ["a", "b"] {
+            s.cache.sessions.push(Session { id: id.into(), group: "group".into(), ..sample_session(id) });
+        }
+        assert_eq!((s.recent_limit(), s.history_lines()), (50, 2048));
+        for id in ["a", "b", "a"] { s.record_connection(id); }
+        let old = s.recent_connections()[2].event_id.clone();
+        s.save().unwrap();
+        s.cache = reload(&s);
+        s.record_connection("b");
+        s.remove_recent_connections(&[old].into_iter().collect());
+        assert_eq!(s.recent_connections().iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["b","a","b"]);
+        for _ in 0..510 { s.record_connection("a"); }
+        s.cache.history_lines = 4096;
+        for limit in [500, 50, 100, 200, 500] {
+            s.cache.recent_limit = limit;
+            s.save().unwrap();
+            s.cache = reload(&s);
+            assert_eq!(s.recent_limit(), limit);
+            assert_eq!(s.history_lines(), 4096);
+            assert_eq!(s.recent_connections().len(), 500);
+        }
+        let keys = s.recent_connections().iter().take(2).map(|e| e.event_id.clone()).collect();
+        s.remove_recent_connections(&keys);
+        assert_eq!(s.recent_connections().len(), 498);
+        s.cache.recent_limit = 50;
+        s.clear_recent_connections();
+        s.save().unwrap();
+        s.cache = reload(&s);
+        assert!(s.recent_connections().is_empty());
+        assert_eq!(s.cache.groups, ["group"]);
+        for id in ["a", "b"] { assert_eq!(s.get(id).unwrap().group, "group"); }
+        s.record_connection("a");
+        assert_eq!(s.recent_connections().len(), 1);
+        let _ = std::fs::remove_file(s.path);
     }
 
     #[test]

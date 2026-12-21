@@ -12,6 +12,8 @@
 import { Theme } from "theme.slint";
 
 export struct RecentSession {
+    event-id: string,
+    timestamp: string,
     id: string,
     name: string,
     detail: string, // user@host, program, serial port…
@@ -234,7 +236,7 @@ export component RecentsCard inherits Rectangle {
             height: self.visible ? root.row-height : 0px;
             item: item; mask-list: root.mask-list;
             connect => { root.connect(item.id); }
-            remove => { root.remove(item.id); }
+            remove => { root.remove(item.event-id); }
         }
     }
 }
@@ -347,7 +349,7 @@ export component RecentsShelf inherits VerticalLayout {
             width: root.tile;
             item: item; mask-list: root.mask-list;
             connect => { root.connect(item.id); }
-            remove => { root.remove(item.id); }
+            remove => { root.remove(item.event-id); }
         }
     }
 }

@@ -38,6 +38,7 @@ pub(super) fn make_buf(
         modify_other_keys: 0,
         key_caps: crate::terminal::xterm_key_caps(),
         archived_rows: 0,
+        history_limit: 2048,
         alt_history_enabled: false,
         alt_lines: Default::default(),
         history: history.iter().map(|s| hist_line(s).into()).collect(),
@@ -48,6 +49,7 @@ pub(super) fn make_buf(
         csi_state: CsiState::Normal,
         csi_pending: Vec::new(),
         osc52_clipboard: None,
+        pending_checkpoint: false,
         raw: std::collections::VecDeque::new(),
         session_log: None,
         session_log_spec: None,
@@ -609,6 +611,7 @@ fn selection_stays_on_its_text_while_a_full_scrollback_evicts_lines() {
         .collect();
     let refs: Vec<&str> = history.iter().map(String::as_str).collect();
     let mut buf = make_buf(5, 20, &refs, &["live"], 1000);
+    buf.set_history_limit(crate::terminal::MAX_HISTORY);
     // Prime the previous-screen snapshot so later output is captured.
     let _ = buf.ingest(b"\r\nprime\r\n");
 
@@ -666,27 +669,69 @@ fn erasing_scrollback_keeps_a_selection_on_the_live_screen() {
 }
 
 #[test]
-fn plain_clear_without_erase_saved_lines_drops_preclear_scrollback() {
-    // bash `clear` (terminfo without E3) and readline's Ctrl+L send
-    // `CSI H CSI 2J` with no `CSI 3J`; wheeling up afterwards must not show
-    // the pre-clear output again.
-    let mut buf = make_buf(4, 30, &["old 1", "old 2"], &["live"], 0);
-    let _ = buf.ingest(b"\r\nprime\r\n");
-    assert!(!buf.history.is_empty());
-    buf.view_offset = buf.history.len();
+fn display_erase_preserves_scrollback_and_only_evicts_oldest_rows() {
+    for enabled in [false, true] {
+        for limit in [512, 2048] {
+            let mut buf = make_buf(8, 40, &[], &[], 0);
+            buf.alt_history_enabled = enabled;
+            buf.set_history_limit(limit);
+            for i in 0..limit+20 {
+                buf.ingest(format!("row-{i:04}\r\n").as_bytes());
+            }
+            assert_eq!(buf.history.len(), limit);
+            for _ in 0..2 {
+                buf.ingest(b"\x1b[H\x1b[2");
+                buf.ingest(b"Jtop\x1b[?1049h\x1b[2Jrefresh\x1b[?1049l\x1b[H\x1b[2Jprompt");
+                assert_eq!(buf.render().scroll_max, limit as i32);
+                buf.view_offset = limit;
+                buf.render();
+                assert!(buf.displayed_text[0].starts_with("row-0013"));
+                buf.reflow(8, 45);
+                assert_eq!(buf.history.len(), limit);
+            }
+            buf.set_history_limit(100);
+            assert_eq!(buf.history.len(), 100);
+            assert!(buf.view_offset <= 100);
+        }
+    }
+}
 
-    let _ = buf.ingest(b"\x1b[H\x1b[2Jfresh prompt");
-    assert!(buf.history.is_empty(), "CSI 2J erases the scrollback too");
-    assert_eq!(buf.view_offset, 0);
-    let built = buf.render();
-    assert!(
-        !built.spans.iter().any(|s| s.text.contains("old 1")),
-        "no pre-clear row may render"
-    );
-    // The raw replay stream lost the pre-clear bytes as well, so a resize
-    // cannot resurrect them through a reflow.
-    let raw: String = String::from_utf8_lossy(&buf.raw.iter().copied().collect::<Vec<_>>()).into();
-    assert!(!raw.contains("prime") && !raw.contains("old 1"));
+#[test]
+fn long_alternate_repaints_do_not_replace_primary_history_on_resize() {
+    let mut b = make_buf(8, 50, &["before top"], &["shell"], 0);
+    b.ingest(b"\x1b[?1049h\x1b[H\x1b[2Jrefresh");
+    b.raw.resize(crate::terminal::RAW_CAP, b' ');
+    b.ingest(b"\x1b[Htop");
+    assert!(b.pending_checkpoint);
+    b.ingest(b"\x1b[?1049l");
+    b.reflow(10, 60);
+    assert_eq!(b.history[0].plain(), "before top");
+    assert!(b.parser.screen().contents().contains("shell"));
+}
+
+#[test]
+fn top_exit_retains_numbered_rows_across_reflow_and_tabs() {
+    let mut other = make_buf(24, 100, &["independent"], &[], 0);
+    for enabled in [false, true] {
+        for limit in [2048, 512] {
+            let mut b = make_buf(24, 100, &[], &[], 0);
+            b.alt_history_enabled = enabled;
+            b.set_history_limit(limit);
+            for i in 1..=300 {
+                b.ingest(format!("{i}\r\n").as_bytes());
+            }
+            for _ in 0..2 {
+                b.ingest(b"\x1b[?1049h\x1b[H\x1b[2Jtop\x1b[Hrefresh\x1b[?1049l\x1b[H\x1b[2Jprompt");
+                for cols in [110, 100] {
+                    b.reflow(24, cols);
+                    b.view_offset = b.history.len();
+                    assert!(b.render().scroll_max >= 270);
+                    assert_eq!(b.displayed_text[0].trim(), "1");
+                }
+            }
+            assert_eq!(other.render().scroll_max, 1);
+        }
+    }
 }
 
 #[test]
@@ -759,10 +804,12 @@ fn vim_exit_clearing_alt_screen_before_leaving_keeps_normal_scrollback() {
     assert!(!buf.parser.screen().alternate_screen());
     assert_eq!(buf.history.len(), hist_len);
 
-    // A genuine normal-screen clear after leaving alt screen still clears it.
+    // A primary screen repaint after exit must not erase saved lines.
     let _ = buf.ingest(b"\x1b[?1049hvim again");
     let _ = buf.ingest(b"\x1b[?1049l\x1b[H\x1b[2Jfresh");
     assert!(!buf.parser.screen().alternate_screen());
+    assert_eq!(buf.history.len(), hist_len);
+    let _ = buf.ingest(b"\x1b[3J");
     assert!(buf.history.is_empty());
 }
 
