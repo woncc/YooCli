@@ -38,17 +38,8 @@ fn stop(w: &AppWindow) {
     w.set_sync_exclusions(Default::default());
     w.set_sync_input(false);
     w.set_sync_targets(ModelRc::default());
+    w.set_sync_offline_targets(ModelRc::default());
     w.set_sync_all_tabs(false);
-}
-
-fn offline_targets(w: &AppWindow, states: &TabStatuses, excluded: &std::collections::HashSet<String>) -> Vec<SharedString> {
-    let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
-    let states = states.lock().unwrap();
-    w.get_terminals().iter().map(|row| row.id)
-        .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
-        .filter(|id| !excluded.contains(id.as_str()))
-        .filter(|id| states.get(id.as_str()).is_some_and(|s| s.is_ssh && s.state == 2 && !s.disconnecting))
-        .collect()
 }
 
 pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
@@ -81,7 +72,6 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
     {
         let weak = window.as_weak();
         let states = statuses.clone();
-        let excluded = excluded.clone();
         window.on_ssh_control_key(move |source, cleanup, repeated| {
             let Some(w) = weak.upgrade() else { return false };
             if cleanup && !w.get_ctrl_d_cleanup() { return false; }
@@ -100,18 +90,16 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
                 if s.disconnecting { return true; }
                 s.state
             };
-            if repeated && (cleanup || state != 1) { return true; }
-            if state == 1 {
-                if !cleanup { return false; }
-                // Explicit SSH disconnect, never broadcast an EOF to peers.
-                w.invoke_ssh_tab_action(source, 1);
-                return true;
-            }
+            // The PTY owns Ctrl+D on a live connection, including the
+            // second byte of screen's Ctrl+A Ctrl+D detach sequence.
+            if state == 1 { return false; }
             if state != 2 { return cleanup || sync; }
+            if repeated { return true; }
             if !cleanup && !sync { return false; }
             if !cleanup && !w.get_sync_reconnect() { return true; }
             let targets = if sync {
-                let ids = offline_targets(&w, &states, &excluded.borrow());
+                w.invoke_validate_sync(source.clone());
+                let ids: Vec<_> = w.get_sync_offline_targets().iter().collect();
                 if !ids.contains(&source) { return true; }
                 ids
             } else { vec![source] };
@@ -125,24 +113,19 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
     {
         let weak = window.as_weak();
         let excluded = excluded.clone();
-        let states = statuses.clone();
         window.on_exclude_sync(move |id| {
             if let Some(w) = weak.upgrade() {
                 excluded.borrow_mut().insert(id.to_string());
                 w.set_sync_exclusions(ModelRc::new(VecModel::from(excluded.borrow().iter()
                     .map(|id| SharedString::from(id.as_str())).collect::<Vec<_>>())));
                 w.invoke_validate_sync(w.get_active_tab_id());
-                let offline = if w.get_ctrl_d_cleanup() || w.get_sync_reconnect() {
-                    offline_targets(&w, &states, &excluded.borrow()).len()
-                } else { 0 };
-                if offline + w.get_sync_targets().row_count() < 2 { stop(&w); }
+                if w.get_sync_count() < 2 { stop(&w); }
             }
         });
     }
     {
         let weak = window.as_weak();
         let excluded = excluded.clone();
-        let states = statuses.clone();
         window.on_set_sync_input(move |on| {
             let Some(w) = weak.upgrade() else { return };
             excluded.borrow_mut().clear();
@@ -150,13 +133,10 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
             w.set_sync_hint(false);
             if !on || w.get_term_fullscreen() { return stop(&w); }
             w.set_sync_input(true);
-            if !w.invoke_validate_sync(w.get_active_tab_id()) {
-                if w.get_ctrl_d_cleanup() || w.get_sync_reconnect() {
-                    let offline = offline_targets(&w, &states, &excluded.borrow());
-                    let active = w.get_active_tab_id();
-                    if offline.len() + w.get_sync_targets().row_count() >= 2
-                        && (offline.contains(&active) || includes(&w, &active)) { return; }
-                }
+            let active = w.get_active_tab_id();
+            w.invoke_validate_sync(active.clone());
+            if w.get_sync_count() < 2 || !(includes(&w, &active)
+                || w.get_sync_offline_targets().iter().any(|id| id == active)) {
                 stop(&w);
                 w.set_sync_hint(true);
             }
@@ -170,17 +150,29 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
             let Some(w) = weak.upgrade() else { return false };
             if !w.get_sync_input() { return false; }
             let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
-            let ids: Vec<_> = {
+            let mut ids = Vec::new();
+            let mut offline = Vec::new();
+            let all = w.get_sync_all_tabs();
+            let manage_offline = w.get_ctrl_d_cleanup() || w.get_sync_reconnect();
+            {
                 let handles = sessions.borrow();
                 let status = states.lock().unwrap();
                 let skip = excluded.borrow();
-                w.get_terminals().iter().map(|row| row.id)
-                    .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
-                    .filter(|id| !skip.contains(id.as_str()))
-                    .filter(|id| status.get(id.as_str()).is_some_and(|s| s.state == 1 && !s.disconnecting && !s.is_rdp))
-                    .filter(|id| handles.get(id.as_str()).is_some_and(|h| !h.commands.is_closed()))
-                    .collect()
-            };
+                for id in w.get_terminals().iter().map(|row| row.id) {
+                    if (!all && !visible.contains(&id)) || skip.contains(id.as_str()) { continue; }
+                    let Some(st) = status.get(id.as_str()) else { continue };
+                    if st.disconnecting || st.is_rdp { continue; }
+                    match st.state {
+                        1 if handles.get(id.as_str()).is_some_and(|h| !h.commands.is_closed()) => ids.push(id),
+                        2 if manage_offline && st.is_ssh => offline.push(id),
+                        _ => {}
+                    }
+                }
+            }
+            // Offline actions contribute to the footer, never to PTY broadcasts.
+            if !w.get_sync_offline_targets().iter().eq(offline.iter().cloned()) {
+                w.set_sync_offline_targets(ModelRc::new(VecModel::from(offline)));
+            }
             // Keep sync armed while a picker or an offline tab occupies a pane.
             let ok = ids.len() >= 2 && ids.contains(&source);
             if !w.get_sync_targets().iter().eq(ids.iter().cloned()) {
@@ -459,6 +451,73 @@ mod window_tests {
                 adapter.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: "x".into() });
                 assert_eq!(typed.borrow_mut().pop(), Some((id.to_owned(), "x".to_owned())));
             }
+            // Drive the real terminal key handler. Ctrl+A and Ctrl+D must
+            // reach the encoder separately, even with cleanup enabled.
+            for id in ["a", "b", "hidden"] {
+                let mut status = states.lock().unwrap();
+                let st = status.get_mut(id).unwrap();
+                st.is_ssh = true;
+                st.is_local = false;
+            }
+            w.set_is_mac(cfg!(target_os = "macos"));
+            let actions = Rc::new(RefCell::new(Vec::new()));
+            let calls = actions.clone();
+            w.on_ssh_tab_action(move |id, action| calls.borrow_mut().push((id, action)));
+            let encoded = Rc::new(RefCell::new(Vec::new()));
+            let log = encoded.clone();
+            let weak = w.as_weak();
+            let sessions = handles.clone();
+            w.on_send_key(move |id, key, ctrl, alt, shift| {
+                // Software-window events lack the native keyboard state that
+                // wire_key_input uses to discard bare modifier markers.
+                if should_drop_bare_ctrl_marker(&key, ctrl, true)
+                    || should_drop_macos_bare_ctrl_marker(&key, ctrl, cfg!(target_os = "macos")) {
+                    return;
+                }
+                let bytes = key_to_pty_bytes(&key, ctrl, alt, shift, false);
+                if bytes.is_empty() { return; }
+                log.borrow_mut().push((id.to_string(), bytes.clone()));
+                let win = weak.upgrade().unwrap();
+                if win.get_sync_input() {
+                    send_keys(&win, &sessions.borrow(), &TermBuffers::default(), id, &bytes);
+                }
+            });
+            let chord = |letters: &str| {
+                use slint::platform::{Key, WindowEvent};
+                let control = if w.get_is_mac() { Key::Meta } else { Key::Control };
+                adapter.dispatch_event(WindowEvent::KeyPressed { text: control.into() });
+                for ch in letters.chars() {
+                    adapter.dispatch_event(WindowEvent::KeyPressed { text: ch.to_string().into() });
+                    adapter.dispatch_event(WindowEvent::KeyReleased { text: ch.to_string().into() });
+                }
+                adapter.dispatch_event(WindowEvent::KeyReleased { text: control.into() });
+                assert!(actions.borrow().is_empty());
+            };
+            w.invoke_set_sync_input(false);
+            assert!(!w.get_ctrl_d_cleanup());
+            for cleanup in [false, true] {
+                w.set_ctrl_d_cleanup(cleanup);
+                chord("d");
+                assert_eq!(encoded.take(), [("b".to_owned(), vec![4])]);
+            }
+            for all in [false, true] {
+                w.set_sync_all_tabs(all);
+                w.invoke_set_sync_input(true);
+                assert_eq!(w.get_sync_count(), if all { 3 } else { 2 });
+                chord("d");
+                chord("ad");
+                for (i, rx) in receivers.iter_mut().enumerate() {
+                    if i < 2 || (all && i == 2) {
+                        for byte in [4, 1, 4] {
+                            assert!(matches!(rx.try_recv(), Ok(SessionCommand::RawInput(v)) if v == [byte]));
+                        }
+                    }
+                    assert!(rx.try_recv().is_err());
+                }
+                w.invoke_set_sync_input(false);
+                assert_eq!(w.get_sync_count(), 0);
+            }
+            w.set_ctrl_d_cleanup(false);
             w.set_active_tab_id("a".into());
             w.set_sync_all_tabs(true);
             w.invoke_set_sync_input(true);
@@ -513,13 +572,45 @@ mod window_tests {
             assert!(!key("b", false, false));
             w.set_ctrl_d_cleanup(true);
             assert!(!key("offline", true, false)); // local
-            assert!(key("a", true, false));
-            assert!(key("a", true, true));
-            assert_eq!(events.take(), ["a/1"]);
+            assert!(!key("a", true, false));
+            assert!(!key("a", true, true));
+            assert!(events.borrow().is_empty());
             assert!(key("b", true, false));
             assert_eq!(events.take(), ["close/b"]);
-            w.set_sync_input(true);
+            // A disconnected pane counts only when it can receive a
+            // cleanup or reconnect action. It never receives PTY bytes.
+            states.lock().unwrap().get_mut("a").unwrap().state = 2;
             w.set_sync_all_tabs(false);
+            for (cleanup, reconnect) in [(true, false), (false, true), (true, true)] {
+                w.set_ctrl_d_cleanup(cleanup);
+                w.set_sync_reconnect(reconnect);
+                w.invoke_set_sync_input(true);
+                assert!(w.get_sync_input());
+                assert_eq!(w.get_sync_count(), 2);
+                assert_eq!(w.get_sync_targets().row_count(), 0);
+                send_keys(&w, &handles.borrow(), &buffers, "b".into(), &[4]);
+                assert!(receivers.iter_mut().all(|rx| rx.try_recv().is_err()));
+                if cleanup {
+                    assert!(key("b", true, false));
+                    assert_eq!(events.take(), ["close/a", "close/b"]);
+                }
+                if reconnect {
+                    assert!(key("b", false, false));
+                    assert_eq!(events.take(), ["a/2", "b/2"]);
+                }
+                w.invoke_set_sync_input(false);
+            }
+            w.set_ctrl_d_cleanup(false);
+            w.set_sync_reconnect(false);
+            w.invoke_set_sync_input(true);
+            assert!(!w.get_sync_input());
+            assert_eq!(w.get_sync_count(), 0);
+            states.lock().unwrap().get_mut("a").unwrap().state = 1;
+            w.set_ctrl_d_cleanup(true);
+            w.invoke_set_sync_input(true);
+            assert_eq!(w.get_sync_count(), 2);
+            assert_eq!(w.get_sync_targets().row_count(), 1);
+            assert!(includes(&w, "a") && !includes(&w, "b"));
             assert!(key("b", false, false));
             assert!(events.borrow().is_empty());
             w.set_sync_reconnect(true);
@@ -529,12 +620,22 @@ mod window_tests {
             w.set_sync_all_tabs(true);
             assert!(key("b", true, false));
             assert_eq!(events.take(), ["close/b", "close/hidden"]);
+            // The fourth tab ("offline") is now a live local terminal.
+            assert_eq!(w.get_sync_count(), 4);
+            send_keys(&w, &handles.borrow(), &buffers, "a".into(), &[4]);
+            for (i, rx) in receivers.iter_mut().enumerate() {
+                if matches!(i, 0 | 3) {
+                    assert!(matches!(rx.try_recv(), Ok(SessionCommand::RawInput(v)) if v == [4]));
+                }
+                assert!(rx.try_recv().is_err());
+            }
             assert!(key("b", false, false));
             assert_eq!(events.take(), ["b/2", "hidden/2"]);
             w.invoke_exclude_sync("hidden".into());
             assert!(w.get_sync_input());
             assert!(key("b", true, false));
             assert!(key("hidden", false, false));
+            assert_eq!(w.get_sync_count(), 3);
             assert_eq!(events.take(), ["close/b"]);
             states.lock().unwrap().get_mut("hidden").unwrap().state = 0;
             assert!(key("b", false, false));
@@ -544,9 +645,15 @@ mod window_tests {
             assert!(events.take().is_empty());
             w.set_terminals(Default::default());
             w.set_tabs(Default::default());
+            w.set_ctrl_d_cleanup(false);
+            assert!(!key("welcome", true, false));
+            w.set_ctrl_d_cleanup(true);
             assert!(key("welcome", true, true));
             assert!(events.take().is_empty());
             assert!(key("welcome", true, false));
+            assert_eq!(events.take(), ["window"]);
+            w.invoke_set_sync_input(false);
+            assert!(key("picker-1", true, false));
             assert_eq!(events.take(), ["window"]);
             w.hide().unwrap();
         }).unwrap().join().unwrap();

@@ -27,6 +27,7 @@ slint::slint! {
         InterfacePanel {
             width: 100%; height: 100%;
             start-page: "backup";
+            term-font-size: 13px;
             lang-en: root.en;
             backup-inventory: root.en
                 ? "This profile has 12 connections, 3 groups, 2 saved logins and 5 quick commands."

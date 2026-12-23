@@ -1307,6 +1307,8 @@ export component AppWindow inherits Window {
     callback submit-group(string /* orig */, string /* parent */, string /* name */) -> string;
     callback toggle-theme();               // flip dark ↔ light
     in-out property <[string]> sync-targets;
+    in property <[string]> sync-offline-targets;
+    out property <int> sync-count: root.sync-input ? root.sync-targets.length + root.sync-offline-targets.length : 0;
     in-out property <bool> sync-all-tabs;
     in-out property <bool> sync-hint;
     in-out property <bool> hide-focus-status;
@@ -2952,7 +2954,7 @@ export component AppWindow inherits Window {
                             clicked => { root.sync-all-tabs = !root.sync-all-tabs; }
                         }
                         FocusButton {
-                            label: root.sync-input ? root.sync-scope + " " + root.sync-targets.length + (root.lang-en ? " · Stop" : " · 停止") : (root.lang-en ? "Sync" : "同步输入");
+                            label: root.sync-input ? root.sync-scope + " " + root.sync-count + (root.lang-en ? " · Stop" : " · 停止") : (root.lang-en ? "Sync" : "同步输入");
                             marked: root.sync-input;
                             clicked => { root.set-sync-input(!root.sync-input); }
                         }

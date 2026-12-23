@@ -3890,7 +3890,9 @@ export component InterfacePanel inherits Rectangle {
                 }
                 SettingRow {
                     label: root.lang-en ? "Ctrl+D closes disconnected SSH tabs and empty windows" : "允许 Ctrl+D 关闭断线会话和空窗口";
-                    desc: root.lang-en ? "Disconnect an online SSH tab first. Press again to close disconnected SSH tabs in scope. Press again on an empty window to close it." : "在线 SSH 先断开并保留标签。再次按键关闭断线标签，同步时仅关闭范围内的断线 SSH。仅剩新建标签页时再按一次关闭窗口。";
+                    desc: root.lang-en
+                        ? "Off by default. Ctrl+D always goes to the live terminal, or all live targets during sync. The shell or screen handles it and the tab stays open. Enable to close the current disconnected SSH tab, or all disconnected SSH tabs in sync scope. When only new tabs remain, press again to close the window."
+                        : "默认关闭。在线时 Ctrl+D 始终发送到当前终端，同步时发给范围内所有在线终端，由 Shell 或 screen 处理，保留标签。开启后，在断线 SSH 中按下可关闭当前标签，同步时关闭范围内所有断线 SSH。仅剩新建页时再按一次关闭窗口。";
                     Switch {
                         on: root.ctrl-d-cleanup;
                         toggled(v) => { root.set-ctrl-d-cleanup(v); }

@@ -27,7 +27,7 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 | --- | --- |
 | Open several hosts together | Click **+**. In Quick connect or Recent connections, click to select or double-click to open. Check several rows and choose **Open selected** to keep the current pane layout. |
 | Switch between panes | Click **⌄** on any tab bar to jump to any tab in the window. Drag a tab out to inherit the full source window’s size and focus mode. |
-| Compare results across servers | Sync input across **visible panes** or **all tabs in the window**. Exclude individual sessions as needed. SSH disconnects show your local time. In **Settings → Sync input**, optionally enable Enter to reconnect disconnected SSH tabs from an offline tab, or Ctrl+D to clean up. With cleanup enabled, Ctrl+D disconnects a live SSH session and keeps its tab open. |
+| Compare results across servers | Sync input across **visible panes** or **all tabs in the window**. Exclude individual sessions as needed. SSH disconnects show your local time. In **Settings → Sync input**, optionally enable Enter to reconnect disconnected SSH tabs from an offline tab, or Ctrl+D to clean up. Ctrl+D goes to the live terminal or all live targets during sync. Cleanup only affects disconnected SSH tabs and empty windows. |
 | Read older output | Enable **Local scrollback in alternate screen** to use the wheel or scrollbar in `screen` and `tmux`. The live cursor hides during scrollback. Hide the scrollbar or choose 1×, 2×, or 3× width. |
 | Size a terminal precisely | Drag the window edge or a pane divider to see columns × rows, such as `120×40`, in the center of the terminal. Pause briefly to dismiss the preview and update the status bar. |
 
