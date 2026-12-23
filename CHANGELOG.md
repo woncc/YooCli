@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.16] - 2026-12-23
+
+**小窗格管理连接与断线会话操作**
+
+- 分屏时，新建标签页中的快速连接、最近连接与 SSH 管理页可在各自窗格内滚动。矮窗格减少留白，方便查看和操作列表底部的记录。[#59](https://github.com/woncc/YooCli/issues/59)
+- 「设置 → 同步输入」新增两个独立开关，默认均关闭。开启 Ctrl+D 清理后，在在线 SSH 中按 Ctrl+D 会直接断开连接并保留标签，不向远端发送 EOF。在断线页按下可关闭该页，同步时可清理范围内的断线 SSH。仅剩新建页时再按一次可关闭窗口。[#60](https://github.com/woncc/YooCli/issues/60)
+- 开启批量重连后，在断线 SSH 页按 Enter 可重连当前窗口同步范围内的断线 SSH，跳过已排除的会话。在线页按 Enter 仍正常输入。断线提示随设置和同步状态更新。[#61](https://github.com/woncc/YooCli/issues/61)
+- 改进退出 `top` 后的回滚，保留重绘前仍在屏幕上的输出。使用 `screen` 或 `tmux` 时可开启「备用屏幕滚轮回看」。本地历史只能保存客户端收到的内容，复用器未发来的行请从其复制模式查看。[#58](https://github.com/woncc/YooCli/issues/58)
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.16</summary>
+
+- Scroll Quick Connect, recent connections and SSH management independently in each pane. Short panes use less padding.
+- Two independent options under Settings → Sync input are off by default. With cleanup enabled, Ctrl+D disconnects a live SSH session without sending EOF or closing its tab. From a disconnected tab it closes disconnected SSH tabs in scope. Press again in an empty window to close it.
+- With batch reconnect enabled, press Enter in an offline SSH tab to reconnect disconnected SSH sessions in the current sync scope. Excluded tabs are skipped. Enter in a live tab remains normal input.
+- Preserve visible output across full-screen redraws. For screen or tmux, enable local scrollback in the alternate screen. Use the multiplexer's copy mode for lines it never sent to the client.
+
+Windows x64 (MSI / ZIP) and Apple Silicon (DMG / ZIP).
+
+</details>
+
 ## [0.8.15] - 2026-12-21
 
 **最近连接与终端历史**

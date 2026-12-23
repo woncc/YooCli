@@ -17,7 +17,7 @@
 
 Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
-[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.15](https://github.com/woncc/YooCli/releases/tag/v0.8.15) · [Changelog](./CHANGELOG.md)
+[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.16](https://github.com/woncc/YooCli/releases/tag/v0.8.16) · [Changelog](./CHANGELOG.md)
 
 ![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
@@ -27,11 +27,11 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 | --- | --- |
 | Open several hosts together | Click **+**. In Quick connect or Recent connections, click to select or double-click to open. Check several rows and choose **Open selected** to keep the current pane layout. |
 | Switch between panes | Click **⌄** on any tab bar to jump to any tab in the window. Drag a tab out to inherit the full source window’s size and focus mode. |
-| Compare results across servers | Sync input across **visible panes** or **all tabs in the window**. Exclude individual sessions as needed. SSH disconnects show your local time. Pressing Enter during sync cannot reconnect a disconnected session. |
+| Compare results across servers | Sync input across **visible panes** or **all tabs in the window**. Exclude individual sessions as needed. SSH disconnects show your local time. In **Settings → Sync input**, optionally enable Enter to reconnect disconnected SSH tabs from an offline tab, or Ctrl+D to clean up. With cleanup enabled, Ctrl+D disconnects a live SSH session and keeps its tab open. |
 | Read older output | Enable **Local scrollback in alternate screen** to use the wheel or scrollbar in `screen` and `tmux`. The live cursor hides during scrollback. Hide the scrollbar or choose 1×, 2×, or 3× width. |
 | Size a terminal precisely | Drag the window edge or a pane divider to see columns × rows, such as `120×40`, in the center of the terminal. Pause briefly to dismiss the preview and update the status bar. |
 
-> **Check the recipients before typing.** Sessions that come online within the selected scope join automatically. Manual exclusions persist during sync. The **All tabs** scope includes background tabs. **Settings → Session sync** lets you hide the pane banners while keeping toolbar and status bar indicators visible.
+> **Check the recipients before typing.** Sessions that come online within the selected scope join automatically. Manual exclusions persist during sync. The **All tabs** scope includes background tabs. **Settings → Sync input** lets you hide the pane banners while keeping toolbar and status bar indicators visible.
 
 ## Download and install
 
