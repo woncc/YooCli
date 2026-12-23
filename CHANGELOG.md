@@ -1,5 +1,26 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.17] - 2026-12-23
+
+**同步输入与 SSH 断线清理** · [#62](https://github.com/woncc/YooCli/issues/62)
+
+- 在线 SSH 中的 Ctrl+D 交给远端程序处理，保留标签页。开启同步输入后，范围内所有在线终端都会收到按键。在空命令行按 Ctrl+D 可让 Shell 正常退出。在 GNU screen 中依次按 Ctrl+A、Ctrl+D 可脱离会话并返回外层 Shell。
+- 底栏同步计数现在包括可批量关闭或重连的断线 SSH。两个断线窗格在任一操作开启时显示 2，断线终端不接收键盘输入。
+- 「设置 → 同步输入」中的 Ctrl+D 清理默认关闭。开启后可在断线页关闭当前标签或同步范围内的断线 SSH。仅剩新建页时再按一次可关闭窗口。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.17</summary>
+
+- Ctrl+D now reaches the remote program and leaves the tab open. Sync sends the key to every live target in scope. In GNU screen, press Ctrl+A followed by Ctrl+D to detach and return to the outer shell.
+- The footer counts disconnected SSH tabs eligible for batch cleanup or reconnect. Only live targets receive keystrokes.
+- Ctrl+D cleanup remains off by default under Settings → Sync input. Enable it to close disconnected SSH tabs individually or in sync scope. Press again when only new tabs remain to close the window.
+
+Windows x64 (MSI / ZIP) and Apple Silicon (DMG / ZIP).
+
+</details>
+
 ## [0.8.16] - 2026-12-23
 
 **小窗格管理连接与断线会话操作**
