@@ -470,6 +470,10 @@ pub struct ConfigFile {
     #[serde(default)]
     pub hide_sync_warning: bool,
     #[serde(default)]
+    pub sync_reconnect: bool,
+    #[serde(default)]
+    pub ctrl_d_cleanup: bool,
+    #[serde(default)]
     pub scrollbar_scale: Option<u8>,
     /// 0 = 36px, 1 = 30px, 2 = 26px.
     #[serde(default)]

@@ -19,6 +19,7 @@ impl slint::platform::Platform for Backend {
 
 fn terminal_state() -> TerminalState {
     TerminalState {
+        disconnected_at: Default::default(),
         id: "t1".into(),
         ssh: true,
         status: "connected".into(),

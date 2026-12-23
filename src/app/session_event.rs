@@ -99,7 +99,10 @@ pub(super) fn apply_session_event_to_window(
                 collapse_home_after_connect(win);
             }
             update_tab(&|t| t.connected = true);
-            update_terminal(&|t| t.status = crate::i18n::t("已连接", "Connected").into());
+            update_terminal(&|t| {
+                t.disconnected_at = Default::default();
+                t.status = crate::i18n::t("已连接", "Connected").into();
+            });
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 1;
             }
@@ -131,10 +134,8 @@ pub(super) fn apply_session_event_to_window(
                 tab_id,
                 SessionEvent::Output(format!(
                     "\r\n\x1b[31m{}\x1b[0m\r\n",
-                    if ssh && win.get_sync_input() {
-                        format!("[{disconnected_at}] {}", t("连接已断开，同步输入期间请手动重连", "Disconnected — reconnect manually while sync is on"))
-                    } else if ssh {
-                        format!("[{disconnected_at}] {}", t("连接已断开，按 Enter 重新连接", "Disconnected — press Enter to reconnect"))
+                    if ssh {
+                        format!("[{disconnected_at}] {}", t("连接已断开", "Disconnected"))
                     } else { crate::i18n::t(
                         "连接已断开,按 Enter 重新连接",
                         "Disconnected — press Enter to reconnect"
@@ -149,6 +150,7 @@ pub(super) fn apply_session_event_to_window(
             update_tab(&|t| t.connected = false);
             update_terminal(&|t| {
                 if ssh {
+                    t.disconnected_at = disconnected_at.clone().into();
                     clear_remote_files(t);
                     t.tunnels = Default::default();
                     t.sftp_status = crate::i18n::t("SFTP 已断开", "SFTP disconnected").into();

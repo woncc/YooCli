@@ -62,6 +62,7 @@ export struct TransferInfo {
 // ProcRow now lives in proc_window.slint (the detachable process window).
 
 export struct TerminalState {
+    disconnected-at: string,
     ssh: bool,
     id: string,
     status: string,
@@ -559,6 +560,7 @@ component QuickList inherits VerticalLayout {
     HorizontalLayout {
         height: 32px; spacing: 8px;
         search := LineEdit {
+            min-width: 40px;
             horizontal-stretch: 1; enabled: !root.masked;
             placeholder-text: root.lang-en ? "Search name or host" : "搜索名称或主机";
             edited => { root.reload(); }
@@ -571,12 +573,9 @@ component QuickList inherits VerticalLayout {
             clicked => { root.open(root.rows, -1); }
         }
     }
-    list := ScrollView {
-        vertical-stretch: 1;
-        content-width: self.visible-width;
-        content-height: items.preferred-height;
-        items := VerticalLayout {
-            width: list.visible-width;
+    // The pane owns the scroll offset, including search and actions.
+    items := VerticalLayout {
+            vertical-stretch: 1;
             alignment: start; spacing: 2px;
             for item[i] in root.rows : Rectangle {
                 height: Theme.quick-density == 1 ? 48px : Theme.quick-density == 2 ? 30px : 38px;
@@ -590,7 +589,7 @@ component QuickList inherits VerticalLayout {
                         color: item.checked ? Theme.accent : Theme.text-secondary; vertical-alignment: center;
                     }
                     Text {
-                        width: root.recent ? 155px : parent.width * 0.22; text: root.masked ? "****" : root.recent ? item.event-time : item.group;
+                        width: root.recent ? 145px : parent.width * 0.22; text: root.masked ? "****" : root.recent ? item.event-time : item.group;
                         color: Theme.text-secondary; overflow: elide; vertical-alignment: center; font-size: Theme.fs-sm;
                     }
                     Text {
@@ -616,7 +615,6 @@ component QuickList inherits VerticalLayout {
                     double-clicked => { if self.mouse-x >= 36px { root.open(root.rows,i); } }
                 }
             }
-        }
     }
 }
 
@@ -1338,6 +1336,10 @@ export component AppWindow inherits Window {
         interval: 4s;
         triggered => { root.sync-hint = false; if !root.sync-input { root.sync-all-tabs = false; } }
     }
+    in property <bool> ctrl-d-cleanup;
+    callback set-ctrl-d-cleanup(bool);
+    in property <bool> sync-reconnect;
+    callback set-sync-reconnect(bool);
     in property <bool> hide-sync-warning;
     callback set-hide-sync-warning(bool);
     in property <int> scrollbar-scale: 1;
@@ -1840,6 +1842,8 @@ export component AppWindow inherits Window {
     // Open another connection to the same session as `tab-id` (a new tab).
     callback ssh-tab-state(string) -> int;
     callback ssh-tab-action(string, int);
+    callback ssh-control-key(string, bool, bool) -> bool;
+    in property <[string]> sync-exclusions;
     callback tab-duplicate(string /* tab-id */);
     // Rename an open session's tab. Request pre-fills the dialog (Rust reads
     // the current title); submit applies the new display name.
@@ -2233,7 +2237,12 @@ export component AppWindow inherits Window {
             // (welcome page, sidebars, a hidden tab's view).
             let act = root.match-shortcut(e.text, e.modifiers.control, e.modifiers.meta,
                                           e.modifiers.alt, e.modifiers.shift, false);
-            if (act == "new-tab" && !root.modal-open) {
+            if (root.ctrl-d-cleanup && !root.modal-open && root.is-home(root.active-tab-id)
+                    && (root.is-mac ? e.modifiers.meta && !e.modifiers.control : e.modifiers.control && !e.modifiers.meta)
+                    && !e.modifiers.alt && !e.modifiers.shift && (e.text == "d" || e.text == "D" || e.text == "\u{4}")
+                    && root.ssh-control-key(root.active-tab-id, true, e.repeat)) {
+                accept
+            } else if (act == "new-tab" && !root.modal-open) {
                 root.pane-new-tab(0);
                 accept
             } else if ((act == "next-tab" || act == "prev-tab") && !root.modal-open) {
@@ -3040,9 +3049,14 @@ export component AppWindow inherits Window {
                     property <bool> managing;
                     property <string> current: pane.active-id;
                     changed current => { self.managing = false; }
-                    if self.home && !self.managing : VerticalLayout {
-                        padding: min(16px, parent.width / 20);
-                        spacing: 8px;
+                    if self.home && !self.managing : picker-scroll := ScrollView {
+                      content-width: max(self.visible-width, 360px);
+                      content-height: max(self.visible-height, picker-stack.preferred-height);
+                      picker-stack := VerticalLayout {
+                        width: max(picker-scroll.visible-width, 360px);
+                        height: picker-scroll.content-height;
+                        padding: content-home.height < 300px ? 4px : min(16px, content-home.width / 20);
+                        spacing: content-home.height < 300px ? 4px : 8px;
                         HorizontalLayout {
                             height: 32px; spacing: 8px;
                             Text {
@@ -3083,12 +3097,20 @@ export component AppWindow inherits Window {
                             color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center;
                         }
                     }
-                    if self.home && self.managing : VerticalLayout {
+                    }
+                    if self.home && self.managing : manager-scroll := ScrollView {
+                      content-width: max(self.visible-width, 320px);
+                      content-height: max(self.visible-height, manager-stack.preferred-height);
+                      manager-stack := VerticalLayout {
+                        width: max(manager-scroll.visible-width, 320px);
+                        height: manager-scroll.content-height;
                         GhostButton {
                             height: 30px; text: root.lang-en ? "Back" : "返回首页";
                             clicked => { content-home.managing = false; }
                         }
                         Welcome {
+                            page-scroll: true;
+                            compact: content-home.width < 590px || content-home.height < 510px;
                             vertical-stretch: 1;
                             mask-list: root.mask-list;
                             sessions: root.sessions;
@@ -3148,6 +3170,8 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    }
+
                     // Terminal tabs — one TerminalView per terminal state. Only
                     // the one matching `active-tab-id` is visible. Slint doesn't
                     // allow nesting `if` directly inside a `for`, so we toggle
@@ -3167,6 +3191,12 @@ export component AppWindow inherits Window {
                         width: term.id == pane.active-id ? parent.width : 0px;
                         height: term.id == pane.active-id ? parent.height : 0px;
                         tab-id: term.id;
+                        ssh-control-key(close, repeated) => { return root.ssh-control-key(term.id, close, repeated); }
+                        disconnect-hint: term.disconnected-at == "" ? "" : "[" + term.disconnected-at + "] " +
+                            (!root.sync-input ? (root.lang-en ? "Disconnected — press Enter to reconnect" : "连接已断开，按 Enter 重新连接")
+                            : root.sync-reconnect && !root.sync-member(term.id, root.sync-exclusions)
+                                ? (root.lang-en ? "Disconnected — press Enter to reconnect the group" : "连接已断开，按 Enter 批量重连")
+                                : (root.lang-en ? "Disconnected — reconnect manually" : "连接已断开，请手动重连"));
                         status-line: root.mask-list && term.ssh ? "SSH  ****@****" : term.status;
                         spans: term.spans;
                         cursor-row: term.cursor-row;
@@ -4179,7 +4209,7 @@ export component AppWindow inherits Window {
         active: root.sync-input || (!root.zen-mode && root.sync-controls);
         tooltip: root.lang-en
             ? (root.sync-input ? "Sync input: ON" : "Sync input")
-            : (root.sync-input ? "会话同步：开" : "会话同步");
+            : (root.sync-input ? "同步输入：开" : "同步输入");
         clicked => {
             if root.sync-input { root.set-sync-input(false); }
             else if root.zen-mode || root.panes.length > 1 { root.set-sync-input(true); }
@@ -6843,6 +6873,10 @@ export component AppWindow inherits Window {
                     set-local-latency(v) => { root.set-local-latency(v); }
                     hide-shell-latency: root.hide-shell-latency;
                     set-hide-shell-latency(v) => { root.set-hide-shell-latency(v); }
+                    ctrl-d-cleanup: root.ctrl-d-cleanup;
+                    set-ctrl-d-cleanup(v) => { root.set-ctrl-d-cleanup(v); }
+                    sync-reconnect: root.sync-reconnect;
+                    set-sync-reconnect(v) => { root.set-sync-reconnect(v); }
                     hide-sync-warning: root.hide-sync-warning;
                     set-hide-sync-warning(v) => { root.set-hide-sync-warning(v); }
                     scrollbar-scale: root.scrollbar-scale;

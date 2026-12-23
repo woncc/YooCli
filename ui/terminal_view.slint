@@ -514,6 +514,8 @@ export component TerminalView inherits Rectangle {
     callback search-history(string /* query */, bool /* include-commands */);
 
     callback send-key(string, bool, bool, bool);
+    callback ssh-control-key(bool, bool) -> bool;
+    in property <string> disconnect-hint;
     // Temporary on-device diagnostics for #312. Rust redacts printable text.
     callback diagnose-key-event(string, bool, bool, bool, bool);
     callback new-tab();
@@ -806,6 +808,13 @@ export component TerminalView inherits Rectangle {
     VerticalLayout {
         spacing: 0;
 
+        if root.disconnect-hint != "" : Text {
+            text: root.disconnect-hint;
+            color: Theme.dark ? #ff8080 : #b42318;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+            vertical-stretch: 0;
+        }
         // --- Status strip ---------------------------------------------------
         Rectangle {
             visible: !root.zen-mode;
@@ -1680,7 +1689,13 @@ export component TerminalView inherits Rectangle {
                     // The password picker only takes Esc: every other key still
                     // belongs to the shell, so typing a password by hand is
                     // never intercepted (and Enter never fills a saved one).
-                    if (root.auth-prompt && !event.modifiers.control && !event.modifiers.meta
+                    let cleanup = (Theme.is-mac ? event.modifiers.meta && !event.modifiers.control : event.modifiers.control && !event.modifiers.meta)
+                        && (event.text == "d" || event.text == "D" || event.text == "\u{4}");
+                    let retry = !event.modifiers.control && !event.modifiers.meta && event.text == Key.Return;
+                    if (!event.modifiers.alt && !event.modifiers.shift && (cleanup || retry)
+                            && root.ssh-control-key(cleanup, event.repeat)) {
+                        accept
+                    } else if (root.auth-prompt && !event.modifiers.control && !event.modifiers.meta
                             && !event.modifiers.alt && event.text == Key.Escape) {
                         root.dismiss-auth();
                         accept

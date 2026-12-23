@@ -1726,6 +1726,7 @@ pub(super) fn wire_session_callbacks(
                     0,
                 ));
             terminals_model.push(TerminalState {
+                disconnected_at: Default::default(),
                 id: tab_id.clone().into(),
                 ssh: session.kind == SessionKind::Ssh,
                 status: t("连接中...", "Connecting...").into(),
@@ -1877,6 +1878,7 @@ pub(super) fn wire_session_callbacks(
                     modify_other_keys: 0,
                     key_caps: crate::terminal::terminal_key_caps(session.effective_term_type()),
                     archived_rows: 0,
+                    repaint_rows: [None; 2],
                     history_limit: store.borrow().history_lines(),
                     alt_history_enabled: store.borrow().alt_history(),
                     alt_lines: VecDeque::new(),

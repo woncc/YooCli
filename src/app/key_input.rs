@@ -93,7 +93,7 @@ pub(super) fn wire_key_input(
                     }
                 }
                 2 => {
-                    // Only the explicit tab menu action may retry during sync.
+                    // Only explicit retries (menu or scoped shortcut) bypass the sync guard.
                     explicit.set(true);
                     win.invoke_send_key(id, "\n".into(), false, false, false);
                     explicit.set(false);
@@ -640,6 +640,7 @@ pub(super) fn wire_key_input(
                                 t.sftp_loading = true;
                                 t.sftp_status = crate::i18n::t("SFTP 连接中...", "SFTP connecting...").into();
                             }
+                            t.disconnected_at = Default::default();
                             t.status =
                                 crate::i18n::t("重连中...", "Reconnecting...").into();
                         });

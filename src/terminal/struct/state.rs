@@ -49,6 +49,8 @@ pub(crate) struct TermBuffer {
     pub(crate) key_caps: Arc<crate::terminal::key_caps::KeyCaps>,
     /// Rows from earlier connections, outside this parser's resize replay.
     pub(crate) archived_rows: usize,
+    /// One saved visible grid per redraw sequence, independently for primary and alternate.
+    pub(crate) repaint_rows: [Option<usize>; 2],
     pub(crate) history_limit: usize,
     pub(crate) alt_history_enabled: bool,
     pub(crate) alt_lines: VecDeque<HistLine>,

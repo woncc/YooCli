@@ -763,3 +763,47 @@ fn recent_picker_tracks_visits_across_search_refresh_and_clear() {
         let _ = std::fs::remove_dir_all(dir);
     }).join().unwrap();
 }
+
+#[test]
+fn short_pickers_scroll_independently() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        ui.set_dock_central_w(1000.);
+        ui.set_dock_central_h(640.);
+        ui.set_central_inset_top(0.);
+        ui.set_central_inset_left(0.);
+        ui.set_central_inset_right(0.);
+        ui.set_central_inset_bottom(0.);
+        ui.set_zen_mode(true);
+        ui.set_active_tab_id("picker-1".into());
+        let rows = ModelRc::new(VecModel::from((0..40).map(|i| SessionInfo {
+            id: format!("host-{i}").into(), name: format!("Server {i}").into(),
+            host: "example.invalid".into(), ..Default::default()
+        }).collect::<Vec<_>>()));
+        ui.set_sessions(rows.clone());
+        ui.on_quick_rows(move |_, _| rows.clone());
+        ui.set_panes(ModelRc::new(VecModel::from((0..2).map(|i| PaneInfo {
+            active_id: format!("picker-{}", i+1).into(), x: i as f32 * 500.,
+            picker: true, w: 500., h: 220., ..Default::default()
+        }).collect::<Vec<_>>())));
+        let render = || {
+            settle(&window);
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+            window.request_redraw();
+            window.draw_if_needed(|r| { r.render(&mut pixels, 1000); });
+            pixels
+        };
+        render();
+        std::thread::sleep(std::time::Duration::from_millis(320));
+        let before = render();
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(125., 155.), delta_x: 0., delta_y: -400.,
+        });
+        let after = render();
+        let count = |x: usize| (0..240).flat_map(|y| y*1000+x..y*1000+x+490)
+            .filter(|&i| before[i] != after[i]).count();
+        assert!(count(0) > 100);
+        assert_eq!(count(505), 0);
+        ui.hide().unwrap();
+    }).join().unwrap();
+}

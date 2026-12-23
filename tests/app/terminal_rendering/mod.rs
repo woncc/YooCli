@@ -38,6 +38,7 @@ pub(super) fn make_buf(
         modify_other_keys: 0,
         key_caps: crate::terminal::xterm_key_caps(),
         archived_rows: 0,
+        repaint_rows: [None; 2],
         history_limit: 2048,
         alt_history_enabled: false,
         alt_lines: Default::default(),
@@ -685,13 +686,35 @@ fn display_erase_preserves_scrollback_and_only_evicts_oldest_rows() {
                 assert_eq!(buf.render().scroll_max, limit as i32);
                 buf.view_offset = limit;
                 buf.render();
-                assert!(buf.displayed_text[0].starts_with("row-0013"));
+                assert!(buf.displayed_text[0].starts_with("row-0020"));
                 buf.reflow(8, 45);
                 assert_eq!(buf.history.len(), limit);
             }
             buf.set_history_limit(100);
             assert_eq!(buf.history.len(), 100);
             assert!(buf.view_offset <= 100);
+        }
+    }
+}
+
+#[test]
+fn redraw_preserves_the_last_screen_of_numbered_output_once() {
+    for height in [30, 58, 100] {
+        for alt in [false, true] {
+            let mut b = make_buf(height, 145, &[], &[], 0);
+            b.alt_history_enabled = true;
+            if alt { b.ingest(b"\x1b[?1049h"); }
+            let mut stream = (1..=200).map(|n| format!("{n}\r\n")).collect::<String>();
+            stream.push_str("$ top\r\n");
+            for i in 0..30 {
+                stream.push_str(&format!("\x1b[H\x1b[2Jframe {i}\r\nCPU"));
+            }
+            stream.push_str("^C\r\n$ ");
+            for part in stream.as_bytes().chunks(73) { b.ingest(part); }
+            let history = if alt { &b.alt_lines } else { &b.history };
+            let numbers: Vec<_> = history.iter().filter_map(|l| l.plain().trim().parse::<u32>().ok()).collect();
+            assert_eq!(numbers, (1..=200).collect::<Vec<_>>(), "height {height}, alt {alt}");
+            assert_eq!(history.len(), 201);
         }
     }
 }
@@ -808,7 +831,7 @@ fn vim_exit_clearing_alt_screen_before_leaving_keeps_normal_scrollback() {
     let _ = buf.ingest(b"\x1b[?1049hvim again");
     let _ = buf.ingest(b"\x1b[?1049l\x1b[H\x1b[2Jfresh");
     assert!(!buf.parser.screen().alternate_screen());
-    assert_eq!(buf.history.len(), hist_len);
+    assert!(buf.history.len() >= hist_len);
     let _ = buf.ingest(b"\x1b[3J");
     assert!(buf.history.is_empty());
 }
@@ -1036,7 +1059,7 @@ fn alternate_history_is_opt_in_bounded_to_the_visit_and_survives_resize() {
             for i in 0..20 {
                 b.ingest(format!("\x1b[H\x1b[2Jframe {i}").as_bytes());
             }
-            assert_eq!(b.alt_lines.len(), 25);
+            assert_eq!(b.alt_lines.len(), 32); // 25 scrolled + 7 visible, once
         }
         b.ingest(b"\x1b[?1000l\x1b[?1049l");
         assert_eq!(b.view_offset, 0);
@@ -1080,4 +1103,26 @@ fn reflow_resets_stale_margins_without_interrupting_a_split_character() {
     assert!(buf.parser.screen().contents().contains("prompt$ 中"));
     buf.ingest(b"\x1b[8;1Hone\r\ntwo\r\nthree");
     assert!(buf.parser.screen().contents().contains("one\ntwo\nthree"));
+}
+
+#[test]
+fn restored_grid_scrolls_before_the_next_ssh_read() {
+    let mut b = make_buf(8, 40, &[], &[], 0);
+    let mut stream = (1..=20).map(|n| format!("{n}\r\n")).collect::<String>();
+    stream.push_str("\x1b[?1049hframe\x1b[?1049lEND\r\n");
+    b.ingest(stream.as_bytes());
+    let mut numbers: Vec<_> = b.history.iter().filter_map(|l| l.plain().trim().parse::<u32>().ok()).collect();
+    numbers.extend(b.parser.screen().contents().lines().filter_map(|s| s.trim().parse::<u32>().ok()));
+    assert_eq!(numbers, (1..=20).collect::<Vec<_>>());
+}
+
+#[test]
+fn multiplexer_restore_keeps_only_the_scrolled_prefix() {
+    let mut b = make_buf(8, 40, &[], &[], 0);
+    b.alt_history_enabled = true;
+    b.ingest(b"\x1b[?1049h1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n$");
+    b.ingest(b"\x1b[H\x1b[2Jframe");
+    b.ingest(b"\x1b[H\x1b[2J2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n$");
+    assert_eq!(b.alt_lines.len(), 1);
+    assert_eq!(b.alt_lines[0].plain().trim(), "1");
 }

@@ -916,6 +916,10 @@ export component InterfacePanel inherits Rectangle {
     callback set-hide-shell-latency(bool);
     in property <bool> alt-history: false;
     callback set-alt-history(bool);
+    in property <bool> ctrl-d-cleanup;
+    callback set-ctrl-d-cleanup(bool);
+    in property <bool> sync-reconnect;
+    callback set-sync-reconnect(bool);
     in property <bool> hide-sync-warning;
     callback set-hide-sync-warning(bool);
     in property <int> scrollbar-scale: 1;
@@ -1400,7 +1404,7 @@ export component InterfacePanel inherits Rectangle {
                 }
                 if root.sessions-expanded : NavItem {
                     nested: true;
-                    icon: "\u{E627}"; label: root.lang-en ? "Session sync" : "会话同步";
+                    icon: "\u{E627}"; label: root.lang-en ? "Sync input" : "同步输入";
                     active: root.ifd-page == "sync";
                     clicked => { root.select-page("sync"); }
                 }
@@ -3867,7 +3871,7 @@ export component InterfacePanel inherits Rectangle {
                 }
             }
 
-            // --- Session sync page -------------------------------------
+            // --- Sync input page -------------------------------------
             if root.ifd-page == "sync" : VerticalLayout {
                 padding-left: 20px;
                 padding-right: 20px;
@@ -3875,13 +3879,29 @@ export component InterfacePanel inherits Rectangle {
                 padding-bottom: 24px;
                 spacing: 0;
                 alignment: start;
-                SectionHeader { text: root.lang-en ? "SESSION SYNC" : "会话同步"; height: 24px; }
+                SectionHeader { text: root.lang-en ? "SYNC INPUT" : "同步输入"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Show sync warning in each pane" : "显示同步输入窗格警示条";
                     desc: root.lang-en ? "The toolbar and status bar still show sync activity." : "关闭后，工具栏和底栏仍会提示同步状态。";
                     Switch {
                         on: !root.hide-sync-warning;
                         toggled(v) => { root.set-hide-sync-warning(!v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Ctrl+D closes disconnected SSH tabs and empty windows" : "允许 Ctrl+D 关闭断线会话和空窗口";
+                    desc: root.lang-en ? "Disconnect an online SSH tab first. Press again to close disconnected SSH tabs in scope. Press again on an empty window to close it." : "在线 SSH 先断开并保留标签。再次按键关闭断线标签，同步时仅关闭范围内的断线 SSH。仅剩新建标签页时再按一次关闭窗口。";
+                    Switch {
+                        on: root.ctrl-d-cleanup;
+                        toggled(v) => { root.set-ctrl-d-cleanup(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Reconnect with Enter during sync" : "同步输入时按 Enter 批量重连";
+                    desc: root.lang-en ? "Press Enter in a disconnected SSH tab to reconnect all disconnected SSH tabs in the current sync scope." : "在已断开的 SSH 会话中按 Enter，重连当前窗口同步范围内所有已断开的 SSH 会话。";
+                    Switch {
+                        on: root.sync-reconnect;
+                        toggled(v) => { root.set-sync-reconnect(v); }
                     }
                 }
                 SettingRow {
@@ -3898,8 +3918,8 @@ export component InterfacePanel inherits Rectangle {
                 Rectangle { height: 6px; }
                 Text {
                     text: root.lang-en
-                        ? "Session sync itself is toggled from the sync icon in the top-right bar."
-                        : "会话同步本身从右上角的同步图标开关。";
+                        ? "Sync input itself is toggled from the sync icon in the top-right bar."
+                        : "同步输入本身从右上角的同步图标开关。";
                     color: Theme.text-muted; font-size: 11px * Theme.panel-text; wrap: word-wrap;
                 }
             }

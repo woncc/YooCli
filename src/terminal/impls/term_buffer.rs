@@ -267,6 +267,7 @@ impl TermBuffer {
     /// Shared bookkeeping reset between the two variants above: everything
     /// except the decision of whether to also recreate `self.parser`.
     fn reset_light_state(&mut self) {
+        self.repaint_rows = [None; 2];
         self.find_query.clear();
         self.find_cursor = None;
         self.alt_lines.clear();
@@ -949,7 +950,13 @@ impl TermBuffer {
         if let Some(end) = erase_saved_through {
             self.raw.drain(..end);
         }
-        self.feed_batched(bytes);
+        if erase_saved_through.is_some() {
+            // ED3 discards saved lines. Do not insert a repaint snapshot
+            // between the current selection and the live screen (#560).
+            self.feed_rows(bytes);
+        } else {
+            self.feed_batched(bytes);
+        }
         // Only clear MeatShell's scrollback history when an erase actually ran
         // on the normal screen (`clear` / Ctrl+L). When Vim exits it often emits
         // `CSI 2J` (clearing its own alt screen) followed by `CSI ?1049l` in the
@@ -981,6 +988,7 @@ impl TermBuffer {
             self.alt_lines.clear();
             self.archived_rows = 0;
             self.history.clear();
+            self.repaint_rows = [None; 2];
             self.prev.clear();
             self.view_offset = 0;
             self.pending_checkpoint = false;
@@ -995,6 +1003,57 @@ impl TermBuffer {
     /// containing `\n` (#385). Does NOT touch `self.raw`, so it is reused by
     /// both live ingest and resize-reflow replay.
     fn feed_batched(&mut self, bytes: &[u8]) {
+        // ingest() has already assembled split CSI sequences. Keep trailing
+        // shell output, screen switches and destructive repaints in order,
+        // even when a single SSH read (or a resize replay) contains all three.
+        let mut start = 0;
+        for (i, _) in bytes.iter().enumerate().filter(|(_, b)| **b == 0x1b) {
+            let seq = &bytes[i..];
+            let home = [b"\x1b[H".as_slice(), b"\x1b[1;1H", b"\x1b[;H", b"\x1b[1H"];
+            let switch = [b"\x1b[?1049".as_slice(), b"\x1b[?1047", b"\x1b[?47"];
+            let erase = seq.starts_with(b"\x1b[2J");
+            let erase_tail = seq.starts_with(b"\x1b[J") || seq.starts_with(b"\x1b[0J");
+            let to_home = home.iter().any(|p| seq.starts_with(p));
+            if let Some(prefix) = switch.iter().find(|p| seq.starts_with(p) && matches!(seq.get(p.len()), Some(b'h' | b'l'))) {
+                // Establish the restored grid before a following newline scrolls
+                // it, even when both arrive in the same SSH read.
+                self.feed_rows(&bytes[start..i]);
+                start = i + prefix.len() + 1;
+                self.ingest_chunk(&bytes[i..start]);
+                continue;
+            }
+            if !erase && !erase_tail && !to_home {
+                continue;
+            }
+            self.feed_rows(&bytes[start..i]);
+            start = i;
+            let screen = self.parser.screen();
+            let at_origin = screen.cursor_position() == (0, 0);
+            if erase || (erase_tail && at_origin) || (to_home && !at_origin) {
+                self.save_before_repaint();
+            }
+        }
+        self.feed_rows(&bytes[start..]);
+    }
+
+    fn save_before_repaint(&mut self) {
+        let alt = self.parser.screen().alternate_screen();
+        let slot = usize::from(alt);
+        if (alt && !self.alt_history_enabled) || self.repaint_rows[slot].is_some() {
+            return;
+        }
+        let (lines, used) = self.live_rows();
+        if used == 0 { return; }
+        self.repaint_rows[slot] = Some(used);
+        let history = if alt { &mut self.alt_lines } else { &mut self.history };
+        history.extend(lines.iter().take(used).map(HistLine::from));
+        if self.view_offset != 0 { self.view_offset += used; }
+        self.set_history_limit(self.history_limit);
+        self.prev.clear();
+    }
+
+    fn feed_rows(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() { return; }
         let (rows, cols) = self.parser.screen().dims();
         let rows = rows as usize;
         let batch_lines = (rows / 2).max(1);
@@ -1054,6 +1113,7 @@ impl TermBuffer {
         let stream: Vec<u8> = self.raw.iter().copied().collect();
         self.parser = crate::terminal::vt_parser(new_rows, new_cols, 5000);
         self.history.truncate(self.archived_rows);
+        self.repaint_rows = [None; 2];
         self.prev.clear();
         self.view_offset = 0;
         // Scrollback line count changes, so absolute selection coords no longer map.
@@ -1121,6 +1181,7 @@ impl TermBuffer {
             self.parser.screen_mut().clear_scrollback();
         }
         if is_alt != was_alt {
+            self.repaint_rows[1] = None;
             self.prev.clear();
             self.alt_lines.clear();
             self.view_offset = 0;
@@ -1134,6 +1195,29 @@ impl TermBuffer {
             }
             let screen = self.parser.screen();
             let current: Vec<_> = (0..rows).map(|r| build_row(screen, r, cols)).collect();
+            // A multiplexer may replay the saved shell grid when leaving top.
+            // Its prompt and status bar can differ. Keep the scrolled prefix
+            // but do not show a second copy of a restored block of text.
+            if let Some(saved) = self.repaint_rows[1] {
+                let base = self.alt_lines.len().saturating_sub(saved);
+                let tail = self.alt_lines.len() - base;
+                for skip in 0..=3.min(tail) {
+                    let block = self.alt_lines.iter().skip(base + skip).zip(&current)
+                        .take_while(|(line, row)| line.plain() == row.0);
+                    let mut matched = 0;
+                    let mut distinct = false;
+                    for (line, _) in block {
+                        matched += 1;
+                        distinct |= !line.plain().trim().is_empty() && line.plain() != current[0].0;
+                    }
+                    if distinct && matched >= 3 && matched + skip + 3 >= tail {
+                        self.alt_lines.truncate(base + skip);
+                        self.view_offset = self.view_offset.saturating_sub(tail - skip);
+                        self.repaint_rows[1] = None;
+                        break;
+                    }
+                }
+            }
             // Accept only a coherent upward shift of existing text. Ignore
             // stationary status lines at the bottom and unrelated redraws.
             if !is_fullscreen_refresh && self.prev.len() == current.len() {
@@ -1142,6 +1226,7 @@ impl TermBuffer {
                     .take_while(|(a,b)| a.0 == b.0)
                     .filter(|(a,_)| !a.0.trim().is_empty()).take(2).count();
                 if shift > 0 && overlap >= 2 {
+                    self.repaint_rows[1] = None;
                     self.alt_lines.extend(self.prev.iter().take(shift).map(HistLine::from));
                     while self.alt_lines.len() > self.history_limit { self.alt_lines.pop_front(); }
                     if self.view_offset > 0 {
@@ -1165,6 +1250,7 @@ impl TermBuffer {
         };
         if !self.prev.is_empty() {
             let k = detect_scroll(&self.prev, &curr);
+            if k > 0 { self.repaint_rows[0] = None; }
             for line in self.prev.iter().take(k) {
                 self.history.push_back(HistLine::from(line));
             }

@@ -48,6 +48,7 @@ fn terminal(
     local_pane_width: f32,
 ) -> TerminalState {
     TerminalState {
+        disconnected_at: Default::default(),
         id: "t1".into(),
         ssh: true,
         status: "connected".into(),

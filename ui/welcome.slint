@@ -575,6 +575,7 @@ export component Welcome inherits Rectangle {
     callback search-changed(string);
     // Recent connections, shown as a shelf on the full page (not in compact
     // mode: there the empty main area shows them instead).
+    in property <bool> page-scroll;
     in property <[RecentSession]> recents;
     callback remove-recent(string);
     callback clear-recents();
@@ -683,7 +684,7 @@ export component Welcome inherits Rectangle {
                 Rectangle {
                     height: header-row.preferred-height;
                     TouchArea {
-                        enabled: root.compact;
+                        enabled: root.compact && !root.page-scroll;
                         mouse-cursor: move;
                         moved => {
                             if (self.pressed) {
@@ -700,7 +701,7 @@ export component Welcome inherits Rectangle {
                     }
                     header-row := HorizontalLayout {
                         spacing: 8px;
-                        if root.compact && root.dock-edge != "left" : CollapseButton {
+                        if root.compact && !root.page-scroll && root.dock-edge != "left" : CollapseButton {
                             glyph: root.dock-edge == "right" ? "\u{E5CC}"
                                  : root.dock-edge == "top" ? "\u{E5CE}"
                                  : "\u{E5CF}";
@@ -714,7 +715,7 @@ export component Welcome inherits Rectangle {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
-                        if root.compact && root.dock-edge == "left" : CollapseButton {
+                        if root.compact && !root.page-scroll && root.dock-edge == "left" : CollapseButton {
                             glyph: "\u{E5CB}";
                             clicked => { root.collapse(); }
                         }
@@ -907,6 +908,7 @@ export component Welcome inherits Rectangle {
                     property <bool> inside: root.over(self.absolute-position.y, self.height);
                     vertical-stretch: 1;
                     content-width: self.visible-width;
+                    min-height: root.page-scroll ? sess-list.preferred-height : 0px;
                     content-height: max(self.visible-height, sess-list.preferred-height);
                     sess-list := VerticalLayout {
                     spacing: 0px;

@@ -35,18 +35,20 @@ pub(super) fn send_keys(
 }
 
 fn stop(w: &AppWindow) {
+    w.set_sync_exclusions(Default::default());
     w.set_sync_input(false);
     w.set_sync_targets(ModelRc::default());
     w.set_sync_all_tabs(false);
 }
 
-fn set_group(w: &AppWindow, ids: Vec<SharedString>) {
-    if ids.len() < 2 {
-        stop(w);
-        return;
-    }
-    w.set_sync_targets(ModelRc::from(Rc::new(VecModel::from(ids))));
-    w.set_sync_input(true);
+fn offline_targets(w: &AppWindow, states: &TabStatuses, excluded: &std::collections::HashSet<String>) -> Vec<SharedString> {
+    let visible: Vec<_> = w.get_panes().iter().map(|p| p.active_id).collect();
+    let states = states.lock().unwrap();
+    w.get_terminals().iter().map(|row| row.id)
+        .filter(|id| w.get_sync_all_tabs() || visible.contains(id))
+        .filter(|id| !excluded.contains(id.as_str()))
+        .filter(|id| states.get(id.as_str()).is_some_and(|s| s.is_ssh && s.state == 2 && !s.disconnecting))
+        .collect()
 }
 
 pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
@@ -78,24 +80,83 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
     let excluded = Rc::new(RefCell::new(std::collections::HashSet::<String>::new()));
     {
         let weak = window.as_weak();
+        let states = statuses.clone();
         let excluded = excluded.clone();
+        window.on_ssh_control_key(move |source, cleanup, repeated| {
+            let Some(w) = weak.upgrade() else { return false };
+            if cleanup && !w.get_ctrl_d_cleanup() { return false; }
+            if cleanup && w.invoke_is_home(source.clone()) {
+                let empty = w.get_terminals().row_count() == 0 && w.get_tabs().iter()
+                    .all(|tab| matches!(tab.kind.as_str(), "welcome" | "picker"));
+                if empty && !repeated { w.invoke_confirm_close_yes(); }
+                return empty;
+            }
+            // Snapshot eligible ids before closing any tabs. A pane may expose
+            // a different tab during removal. Never cascade onto that tab.
+            let sync = w.get_sync_input();
+            let state = {
+                let st = states.lock().unwrap();
+                let Some(s) = st.get(source.as_str()).filter(|s| s.is_ssh) else { return false };
+                if s.disconnecting { return true; }
+                s.state
+            };
+            if repeated && (cleanup || state != 1) { return true; }
+            if state == 1 {
+                if !cleanup { return false; }
+                // Explicit SSH disconnect, never broadcast an EOF to peers.
+                w.invoke_ssh_tab_action(source, 1);
+                return true;
+            }
+            if state != 2 { return cleanup || sync; }
+            if !cleanup && !sync { return false; }
+            if !cleanup && !w.get_sync_reconnect() { return true; }
+            let targets = if sync {
+                let ids = offline_targets(&w, &states, &excluded.borrow());
+                if !ids.contains(&source) { return true; }
+                ids
+            } else { vec![source] };
+            for id in targets {
+                if cleanup { w.invoke_pane_tab_closed(0, id); }
+                else { w.invoke_ssh_tab_action(id, 2); }
+            }
+            true
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let excluded = excluded.clone();
+        let states = statuses.clone();
         window.on_exclude_sync(move |id| {
             if let Some(w) = weak.upgrade() {
                 excluded.borrow_mut().insert(id.to_string());
-                set_group(&w, w.get_sync_targets().iter().filter(|x| x != &id).collect());
+                w.set_sync_exclusions(ModelRc::new(VecModel::from(excluded.borrow().iter()
+                    .map(|id| SharedString::from(id.as_str())).collect::<Vec<_>>())));
+                w.invoke_validate_sync(w.get_active_tab_id());
+                let offline = if w.get_ctrl_d_cleanup() || w.get_sync_reconnect() {
+                    offline_targets(&w, &states, &excluded.borrow()).len()
+                } else { 0 };
+                if offline + w.get_sync_targets().row_count() < 2 { stop(&w); }
             }
         });
     }
     {
         let weak = window.as_weak();
         let excluded = excluded.clone();
+        let states = statuses.clone();
         window.on_set_sync_input(move |on| {
             let Some(w) = weak.upgrade() else { return };
             excluded.borrow_mut().clear();
+            w.set_sync_exclusions(Default::default());
             w.set_sync_hint(false);
             if !on || w.get_term_fullscreen() { return stop(&w); }
             w.set_sync_input(true);
             if !w.invoke_validate_sync(w.get_active_tab_id()) {
+                if w.get_ctrl_d_cleanup() || w.get_sync_reconnect() {
+                    let offline = offline_targets(&w, &states, &excluded.borrow());
+                    let active = w.get_active_tab_id();
+                    if offline.len() + w.get_sync_targets().row_count() >= 2
+                        && (offline.contains(&active) || includes(&w, &active)) { return; }
+                }
                 stop(&w);
                 w.set_sync_hint(true);
             }
@@ -427,6 +488,66 @@ mod window_tests {
             assert!(includes(&w, "offline") && !includes(&w, "b"));
             w.invoke_set_sync_input(false);
             assert!(!w.get_sync_input());
+
+            // Offline keyboard actions use scope and exclusions but never the
+            // live broadcast channels. Record callbacks instead of opening SSH.
+            w.on_is_home(|id| id == "welcome" || id.starts_with("picker-"));
+            let events = Rc::new(RefCell::new(Vec::<String>::new()));
+            let log = events.clone();
+            w.on_ssh_tab_action(move |id, state| log.borrow_mut().push(format!("{id}/{state}")));
+            let log = events.clone();
+            w.on_pane_tab_closed(move |_, id| log.borrow_mut().push(format!("close/{id}")));
+            let log = events.clone();
+            w.on_confirm_close_yes(move || log.borrow_mut().push("window".into()));
+            {
+                let mut statuses = states.lock().unwrap();
+                for id in ["a", "b", "hidden"] {
+                    let s = statuses.get_mut(id).unwrap();
+                    s.is_ssh = true;
+                    s.is_local = false;
+                    s.state = if id == "a" { 1 } else { 2 };
+                }
+            }
+            let key = |id: &str, close, repeat| w.invoke_ssh_control_key(id.into(), close, repeat);
+            assert!(!key("b", true, false));
+            assert!(!key("b", false, false));
+            w.set_ctrl_d_cleanup(true);
+            assert!(!key("offline", true, false)); // local
+            assert!(key("a", true, false));
+            assert!(key("a", true, true));
+            assert_eq!(events.take(), ["a/1"]);
+            assert!(key("b", true, false));
+            assert_eq!(events.take(), ["close/b"]);
+            w.set_sync_input(true);
+            w.set_sync_all_tabs(false);
+            assert!(key("b", false, false));
+            assert!(events.borrow().is_empty());
+            w.set_sync_reconnect(true);
+            assert!(!key("a", false, false));
+            assert!(key("b", false, false));
+            assert_eq!(events.take(), ["b/2"]);
+            w.set_sync_all_tabs(true);
+            assert!(key("b", true, false));
+            assert_eq!(events.take(), ["close/b", "close/hidden"]);
+            assert!(key("b", false, false));
+            assert_eq!(events.take(), ["b/2", "hidden/2"]);
+            w.invoke_exclude_sync("hidden".into());
+            assert!(w.get_sync_input());
+            assert!(key("b", true, false));
+            assert!(key("hidden", false, false));
+            assert_eq!(events.take(), ["close/b"]);
+            states.lock().unwrap().get_mut("hidden").unwrap().state = 0;
+            assert!(key("b", false, false));
+            assert_eq!(events.take(), ["b/2"]);
+            assert!(key("hidden", false, true));
+            assert!(!key("welcome", true, false));
+            assert!(events.take().is_empty());
+            w.set_terminals(Default::default());
+            w.set_tabs(Default::default());
+            assert!(key("welcome", true, true));
+            assert!(events.take().is_empty());
+            assert!(key("welcome", true, false));
+            assert_eq!(events.take(), ["window"]);
             w.hide().unwrap();
         }).unwrap().join().unwrap();
     }
