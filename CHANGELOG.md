@@ -1,5 +1,22 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.19] - 2026-12-25
+
+**修复 macOS 终端粘贴快捷键**
+
+- [#63](https://github.com/woncc/YooCli/issues/63) 使用辅助工具发送 ⌘V 或 ⇧⌘V 时，终端有时会输入字母 v。YooCli 现在会核对当前按键的 Command 状态，单窗格和分屏中的粘贴都遵循所选同步范围。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.19</summary>
+
+- Fixed a macOS issue where pressing ⌘V or ⇧⌘V through accessibility tools could type the letter v instead of pasting. Pasting respects the selected sync scope in both single and split panes.
+
+Windows x64 (MSI / ZIP) and Apple Silicon (DMG / ZIP).
+
+</details>
+
 ## [0.8.18] - 2026-12-25
 
 **同步粘贴与整行复制**

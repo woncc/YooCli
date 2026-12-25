@@ -17,7 +17,7 @@
 
 四台 API 服务器，哪一台响应最慢？在 **YooCli** 的一个窗口里保留快速连接首页，另一个窗口左右分屏，对照同一时刻的请求日志。图中同一搜索接口在 API 02 上耗时 37 ms，在 API 03 上耗时 960 ms。
 
-[下载 Windows x64 或 macOS ARM64 版](https://github.com/woncc/YooCli/releases/latest) · [查看 v0.8.18 更新](https://github.com/woncc/YooCli/releases/tag/v0.8.18) · [完整更新日志](./CHANGELOG.md)
+[下载 Windows x64 或 macOS ARM64 版](https://github.com/woncc/YooCli/releases/latest) · [查看 v0.8.19 更新](https://github.com/woncc/YooCli/releases/tag/v0.8.19) · [完整更新日志](./CHANGELOG.md)
 
 ![YooCli 双窗口，后方是快速连接首页，前方左右分屏对照 API 03 和 API 02 的请求耗时](./docs/screenshots/windows-zh.png)
 
