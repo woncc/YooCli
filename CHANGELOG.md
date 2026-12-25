@@ -1,5 +1,26 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.18] - 2026-12-25
+
+**同步粘贴与整行复制**
+
+- [#63](https://github.com/woncc/YooCli/issues/63) 在单窗格和分屏中，终端粘贴和命令补全都遵循同步输入范围。每个在线终端按自己的粘贴模式接收文本。多行粘贴确认时会显示目标数量，目标或连接发生变化会取消本次粘贴。图片和文件同步受「文件上传同步」开关控制。
+- 隐藏标签不再处理终端快捷键。命令栏中的 Alt+Enter 切换全屏，不再误执行命令。
+- [#64](https://github.com/woncc/YooCli/issues/64) 在本地或 SSH 终端左键三击即可复制整行，自动拼接软折行，松手后保留高亮。新输出出现时选区跟随原文上移，选中内容全部移出历史后高亮消失。在 screen 或 tmux 中可开启「备用屏幕滚轮回看」查看本地历史。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.18</summary>
+
+- Text pastes and accepted completion suffixes follow the current sync scope. Each live terminal uses its own paste mode. Multiline review shows the recipient count and cancels the paste if the targets or connections change. File and image mirroring respects Sync file uploads.
+- Hidden terminals ignore shortcuts. Alt+Enter in the command bar toggles fullscreen without executing the command.
+- Triple-click a local or SSH terminal line to copy it across soft wraps. The highlight follows the text through scrollback until it leaves retained history. Enable local alternate-screen scrollback for screen and tmux.
+
+Windows x64 (MSI / ZIP) and Apple Silicon (DMG / ZIP).
+
+</details>
+
 ## [0.8.17] - 2026-12-23
 
 **同步输入与 SSH 断线清理** · [#62](https://github.com/woncc/YooCli/issues/62)
