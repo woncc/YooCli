@@ -15,6 +15,19 @@ pub(super) fn includes(w: &AppWindow, id: &str) -> bool {
     w.get_sync_input() && w.get_sync_targets().iter().any(|x| x.as_str() == id)
 }
 
+// Follow the live cursor under the same conditions as the focused PTY.
+pub(super) fn note_input(bufs: &TermBuffers, id: &str) {
+    if let Some(buffer) = term_buf(bufs, id) {
+        let mut b = buffer.lock().unwrap();
+        let screen = b.parser.screen();
+        if screen.alternate_screen()
+            || screen.cursor_position().0 as usize + b.view_offset >= screen.dims().0 as usize {
+            b.view_offset = 0;
+        }
+        b.interactive_echo_until = std::time::Instant::now() + INTERACTIVE_ECHO_WINDOW;
+    }
+}
+
 pub(super) fn send_keys(
     w: &AppWindow,
     handles: &HashMap<String, SessionHandle>,
@@ -25,10 +38,7 @@ pub(super) fn send_keys(
     if !w.invoke_validate_sync(source) { return; }
     for id in w.get_sync_targets().iter() {
         if let Some(handle) = handles.get(id.as_str()) {
-            if let Some(buffer) = term_buf(bufs, &id) {
-                buffer.lock().unwrap().interactive_echo_until =
-                    std::time::Instant::now() + INTERACTIVE_ECHO_WINDOW;
-            }
+            note_input(bufs, &id);
             handle.send_raw(bytes.to_vec());
         }
     }

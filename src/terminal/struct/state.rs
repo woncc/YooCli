@@ -200,6 +200,8 @@ pub(crate) struct HistLine {
     plain_len: u32,
     runs: Box<[HistRun]>,
     pub(crate) wrapped: bool,
+    /// Trailing spaces elided from a compact soft-wrapped row.
+    pub(crate) wrapped_spaces: u16,
 }
 
 impl HistLine {
@@ -282,6 +284,7 @@ impl From<&Line> for HistLine {
             plain_len: keep as u32,
             runs: runs.into_boxed_slice(),
             wrapped: *wrapped,
+            wrapped_spaces: if *wrapped { (plain.len() - keep) as u16 } else { 0 },
         }
     }
 }

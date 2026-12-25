@@ -278,6 +278,7 @@ pub(super) fn wire_tab_callbacks(
             if let Some(gate) = render_gates.lock().unwrap().remove(&id) {
                 gate.close();
             }
+            prompt_hint::forget(&id);
             bufs.lock().unwrap().remove(&id);
             if let Ok(mut routes) = tab_routes.lock() {
                 if let Some(route) = routes.remove(&id) {

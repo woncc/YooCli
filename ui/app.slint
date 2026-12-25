@@ -1777,6 +1777,8 @@ export component AppWindow inherits Window {
     callback agent-dir-browse();                   // native folder picker
     // Multi-line terminal paste safety prompt (#262).
     in-out property <bool> paste-confirm-open: false;
+    in property <int> paste-confirm-count: 1;
+    in-out property <bool> paste-targets-changed;
     in-out property <string> paste-confirm-tab;
     // Preview only — Rust truncates this before set. The full paste payload
     // lives on the Rust side until the user confirms (#434 / slint#12985).
@@ -2063,6 +2065,7 @@ export component AppWindow inherits Window {
     callback term-select-end(string /* tab-id */);
     callback term-select-clear(string /* tab-id */);   // drop the local selection (#542)
     callback term-select-word(string /* tab-id */, int /* row */, int /* col */);
+    callback term-select-line(string /* tab-id */, int /* row */);
     callback term-select-autoscroll(string /* tab-id */, int /* dir */);
 
     // Immersive wallpaper layer — painted behind everything, filling the window.
@@ -3515,6 +3518,7 @@ export component AppWindow inherits Window {
                         select-end() => { root.term-select-end(term.id); }
                         select-clear() => { root.term-select-clear(term.id); }
                         select-word(r, c) => { root.term-select-word(term.id, r, c); }
+                        select-line(r) => { root.term-select-line(term.id, r); }
                         select-autoscroll(dir) => { root.term-select-autoscroll(term.id, dir); }
                     }
 
@@ -6206,6 +6210,24 @@ export component AppWindow inherits Window {
     // Multi-line paste can execute several shell commands at once. Keep the
     // prompt explicit; clicking the backdrop never accepts the paste (#262),
     // while Enter provides the expected keyboard confirmation (#392).
+    Timer {
+        running: root.paste-targets-changed;
+        interval: 4s;
+        triggered => { root.paste-targets-changed = false; }
+    }
+    if root.paste-targets-changed : Rectangle {
+        width: min(440px, parent.width); height: 56px;
+        x: (parent.width - self.width) / 2;
+        y: 44px;
+        background: Theme.bg-elevated;
+        border-radius: Theme.radius-sm;
+        Text {
+            color: Theme.text-primary; wrap: word-wrap;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: root.lang-en ? "Paste cancelled. Targets changed. Paste again to review."
+                : "粘贴目标已变化，本次已取消。请重新粘贴并确认。";
+        }
+    }
     ConfirmDialog {
         width: parent.width;
         height: parent.height;
@@ -6214,7 +6236,9 @@ export component AppWindow inherits Window {
         covered: root.active-modal != ModalKind.paste-confirm;
         dismiss-on-backdrop: false;
         confirm-on-enter: true;
-        title: root.lang-en ? "Confirm multi-line paste" : "确认多行粘贴";
+        title: root.paste-confirm-count > 1
+            ? (root.lang-en ? "Paste to " + root.paste-confirm-count + " terminals?" : "确认粘贴到 " + root.paste-confirm-count + " 个终端")
+            : (root.lang-en ? "Confirm multi-line paste" : "确认多行粘贴");
         message: root.lang-en
             ? "The clipboard contains line breaks and may execute multiple commands. Review it before pasting."
             : "剪贴板内容包含换行，粘贴后可能连续执行多个命令，请确认内容后再继续。";

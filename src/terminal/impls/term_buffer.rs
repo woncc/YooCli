@@ -100,9 +100,12 @@ impl TermBuffer {
         if evicted > 0 {
             self.history.drain(..evicted);
             self.archived_rows = self.archived_rows.saturating_sub(evicted);
-            self.shift_marks_after_eviction(evicted);
         }
-        self.alt_lines.drain(..self.alt_lines.len().saturating_sub(self.history_limit));
+        let alt_evicted = self.alt_lines.len().saturating_sub(self.history_limit);
+        self.alt_lines.drain(..alt_evicted);
+        self.shift_marks_after_eviction(if self.parser.screen().alternate_screen() {
+            alt_evicted
+        } else { evicted });
         let available = if self.parser.screen().alternate_screen() {
             self.alt_lines.len()
         } else {
@@ -315,26 +318,59 @@ impl TermBuffer {
     /// slid the selection down by one row per new line and selected far more
     /// than was dragged over. A point whose row was evicted clamps to the top.
     fn shift_marks_after_eviction(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
         let shift = |(row, col): (usize, u16)| match row.checked_sub(n) {
             Some(row) => (row, col),
             None => (0, 0),
         };
-        self.sel_anchor = self.sel_anchor.map(shift);
-        self.sel_focus = self.sel_focus.map(shift);
-        self.sel_ranges.retain(|&(a, f)| a.0 >= n || f.0 >= n);
-        for (a, f) in &mut self.sel_ranges {
-            *a = shift(*a);
-            *f = shift(*f);
+        if !self.sel_ranges.is_empty() {
+            self.sel_ranges.retain(|&(a, f)| a.0 >= n || f.0 >= n);
+            for (a, f) in &mut self.sel_ranges {
+                *a = shift(*a);
+                *f = shift(*f);
+            }
+            if let Some(&(anchor, focus)) = self.sel_ranges.last() {
+                self.sel_anchor = Some(anchor);
+                self.sel_focus = Some(focus);
+            } else {
+                self.sel_anchor = None;
+                self.sel_focus = None;
+            }
+        } else if let (Some(a), Some(f)) = (self.sel_anchor, self.sel_focus) {
+            if a.0 >= n || f.0 >= n {
+                self.sel_anchor = Some(shift(a));
+                self.sel_focus = Some(shift(f));
+            } else {
+                self.sel_anchor = None;
+                self.sel_focus = None;
+            }
+        } else {
+            self.sel_anchor = None;
+            self.sel_focus = None;
         }
         self.find_cursor = self
             .find_cursor
             .and_then(|(row, idx)| row.checked_sub(n).map(|row| (row, idx)));
     }
 
+    /// History queue backing the currently rendered screen (normal scrollback
+    /// or alternate-screen local history when enabled for screen/tmux).
+    fn active_history(&self) -> Option<&std::collections::VecDeque<HistLine>> {
+        if !self.parser.screen().alternate_screen() {
+            Some(&self.history)
+        } else if self.alt_history_enabled {
+            Some(&self.alt_lines)
+        } else {
+            None
+        }
+    }
+
     /// Absolute combined-row index of the top visible row for the current view.
     fn view_top_abs(&self, _live_used: usize) -> usize {
         let rows = self.parser.screen().dims().0 as usize;
-        let hist_len = self.history.len();
+        let hist_len = self.active_history().map_or(0, |h| h.len());
         if self.view_offset == 0 {
             // Live view: visible row 0 is live screen row 0 = combined[hist_len].
             hist_len
@@ -649,6 +685,54 @@ impl TermBuffer {
         Some(chars[start..end].iter().collect())
     }
 
+    /// Select the complete logical line containing a visible row (joining
+    /// soft-wrapped rows) and return its trimmed text (#64).
+    pub(crate) fn select_line_at(&mut self, row: u16) -> Option<String> {
+        let (rows, cols) = self.parser.screen().dims();
+        if rows == 0 || cols == 0 || row >= rows {
+            return None;
+        }
+        let abs_row = self.vis_to_abs(row);
+        let (live, _live_used) = self.live_rows();
+        let hist = self.active_history();
+        let hist_len = hist.map_or(0, |h| h.len());
+        let combined_len = hist_len + live.len();
+        if abs_row >= combined_len {
+            return None;
+        }
+        let row_wrapped = |r: usize| -> bool {
+            if r < hist_len {
+                hist.map_or(false, |h| h[r].wrapped)
+            } else if r - hist_len < live.len() {
+                live[r - hist_len].2
+            } else {
+                false
+            }
+        };
+        let mut lo_r = abs_row;
+        while lo_r > 0 && row_wrapped(lo_r - 1) {
+            lo_r -= 1;
+        }
+        let mut hi_r = abs_row;
+        while hi_r + 1 < combined_len && row_wrapped(hi_r) {
+            hi_r += 1;
+        }
+        let end_col = cols.saturating_sub(1);
+        let range = ((lo_r, 0u16), (hi_r, end_col));
+        let extracted = self.extract_range_text(range.0, range.1);
+        if extracted.is_empty() {
+            self.sel_anchor = None;
+            self.sel_focus = None;
+            self.sel_ranges.clear();
+            return None;
+        }
+        self.sel_ranges.clear();
+        self.sel_ranges.push(range);
+        self.sel_anchor = Some(range.0);
+        self.sel_focus = Some(range.1);
+        Some(extracted)
+    }
+
     fn extract_range_text(&self, (ar, ac): (usize, u16), (fr, fc): (usize, u16)) -> String {
         let (lo_r, lo_c, hi_r, hi_c) = if (ar, ac) <= (fr, fc) {
             (ar, ac, fr, fc)
@@ -656,7 +740,8 @@ impl TermBuffer {
             (fr, fc, ar, ac)
         };
         let (live, live_used) = self.live_rows();
-        let hist_len = self.history.len();
+        let hist = self.active_history();
+        let hist_len = hist.map_or(0, |h| h.len());
         let combined_len = hist_len + live_used;
         // Clamp into real content so a focus parked on a blank row below the
         // prompt doesn't emit trailing empty lines.
@@ -664,13 +749,17 @@ impl TermBuffer {
         let mut out = String::new();
         for r in lo_r..=hi_r {
             let line: &str = if r < hist_len {
-                self.history[r].plain()
+                hist.map_or("", |h| h[r].plain())
             } else if r - hist_len < live.len() {
                 &live[r - hist_len].0
             } else {
                 ""
             };
-            let chars: Vec<char> = line.chars().collect();
+            let mut chars: Vec<char> = line.chars().collect();
+            if r < hist_len && r != hi_r {
+                let spaces = hist.map_or(0, |h| h[r].wrapped_spaces);
+                chars.resize(chars.len() + usize::from(spaces), ' ');
+            }
             // `c0`/`c1` are GRID COLUMNS (inclusive). The plain text keeps one
             // char per glyph, so wide (CJK) glyphs make char index != column;
             // map columns → char indices via the cell prefix so the copied text
@@ -692,14 +781,15 @@ impl TermBuffer {
             } else {
                 String::new()
             };
-            out.push_str(seg.trim_end());
             let wrapped = if r < hist_len {
-                self.history[r].wrapped
+                hist.map_or(false, |h| h[r].wrapped)
             } else if r - hist_len < live.len() {
                 live[r - hist_len].2
             } else {
                 false
             };
+            // Spaces at a soft wrap are inside a logical line.
+            out.push_str(if wrapped && r != hi_r { &seg } else { seg.trim_end() });
             if r != hi_r && !wrapped {
                 out.push('\n');
             }
@@ -972,7 +1062,7 @@ impl TermBuffer {
             // spinner does that several times a second — so clearing here made
             // their output impossible to select (#560). A selection that lay
             // only in the erased history still goes away.
-            let erased = self.history.len();
+            let erased = self.active_history().map_or(0, |h| h.len());
             let on_screen = |point: Option<(usize, u16)>| point.is_some_and(|(row, _)| row >= erased);
             let keep = on_screen(self.sel_anchor)
                 || on_screen(self.sel_focus)
@@ -1181,6 +1271,10 @@ impl TermBuffer {
             self.parser.screen_mut().clear_scrollback();
         }
         if is_alt != was_alt {
+            // The old grid's marks cannot be projected onto another screen.
+            self.sel_anchor = None;
+            self.sel_focus = None;
+            self.sel_ranges.clear();
             self.repaint_rows[1] = None;
             self.prev.clear();
             self.alt_lines.clear();
@@ -1228,7 +1322,14 @@ impl TermBuffer {
                 if shift > 0 && overlap >= 2 {
                     self.repaint_rows[1] = None;
                     self.alt_lines.extend(self.prev.iter().take(shift).map(HistLine::from));
-                    while self.alt_lines.len() > self.history_limit { self.alt_lines.pop_front(); }
+                    let mut evicted = 0usize;
+                    while self.alt_lines.len() > self.history_limit {
+                        self.alt_lines.pop_front();
+                        evicted += 1;
+                    }
+                    if evicted > 0 {
+                        self.shift_marks_after_eviction(evicted);
+                    }
                     if self.view_offset > 0 {
                         self.view_offset = (self.view_offset + shift).min(self.alt_lines.len());
                     }

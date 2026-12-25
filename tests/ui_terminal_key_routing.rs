@@ -98,3 +98,19 @@ fn scrollback_ime_anchor_stays_in_the_visible_tree_without_a_mouse_hitbox() {
     assert!(input.contains("width: 0px;"));
     assert!(input.contains("height: 0px;"));
 }
+
+#[test]
+fn hidden_terminal_view_rejects_all_key_events_before_shortcut_dispatch() {
+    let source = include_str!("../ui/terminal_view.slint");
+    let kp_start = source
+        .find("key-pressed(event) => {")
+        .expect("ime-input key-pressed handler");
+    let match_pos = source[kp_start..]
+        .find("let act = root.match-shortcut")
+        .expect("shortcut match in key-pressed");
+    let preamble = &source[kp_start..kp_start + match_pos];
+    assert!(
+        preamble.contains("if (!root.visible) {") && preamble.contains("return reject;"),
+        "hidden TerminalView must reject all keys before shortcut/PTY routing (#63)"
+    );
+}

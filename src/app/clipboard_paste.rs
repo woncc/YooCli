@@ -33,6 +33,7 @@ pub(super) enum PasteTarget {
 }
 
 /// Non-text clipboard content that can become file paths.
+#[derive(Clone)]
 pub(super) enum ClipboardPayload {
     /// A picture (screenshot, "Copy image"), already PNG-encoded.
     Image(Vec<u8>),

@@ -60,6 +60,172 @@ fn send_command_bar(
     }
 }
 
+/// A clipboard read and its confirmation may outlive a tab or an SSH
+/// connection. Bind both to the original recipients, including channel identity.
+struct PasteRoute {
+    sync: bool,
+    all_tabs: bool,
+    targets: Vec<(String, tokio::sync::mpsc::UnboundedSender<SessionCommand>)>,
+}
+
+impl PasteRoute {
+    fn matches(&self, other: &Self) -> bool {
+        self.sync == other.sync && self.all_tabs == other.all_tabs
+            && self.targets.len() == other.targets.len()
+            && self.targets.iter().zip(&other.targets)
+                .all(|((a, tx), (b, rx))| a == b && tx.same_channel(rx))
+    }
+
+    fn send(&self, bufs: &TermBuffers, text: &str) {
+        for (id, sender) in &self.targets {
+            let bracketed = terminal_uses_bracketed_paste(bufs, id);
+            workspace::note_input(bufs, id);
+            let _ = sender.send(SessionCommand::RawInput(encode_pasted_text(text, bracketed)));
+        }
+    }
+}
+
+fn collect_paste_targets(
+    w: &AppWindow,
+    handles: &HashMap<String, SessionHandle>,
+    statuses: &TabStatuses,
+    source: &str,
+) -> Option<PasteRoute> {
+    let sync = w.get_sync_input();
+    let ids = if sync && w.invoke_validate_sync(source.into()) {
+        w.get_sync_targets().iter().map(|id| id.to_string()).collect()
+    } else {
+        vec![source.to_owned()]
+    };
+    let statuses = statuses.lock().unwrap();
+    let mut targets = Vec::with_capacity(ids.len());
+    for id in ids {
+        let st = statuses.get(&id)?;
+        let handle = handles.get(&id)?;
+        if st.state != 1 || st.disconnecting || st.is_rdp || handle.commands.is_closed() {
+            return None;
+        }
+        targets.push((id, handle.commands.clone()));
+    }
+    Some(PasteRoute { sync, all_tabs: sync && w.get_sync_all_tabs(), targets })
+}
+
+#[derive(Default)]
+struct PasteReview {
+    text: PendingPaste,
+    route: RefCell<Option<PasteRoute>>,
+}
+
+impl PasteReview {
+    fn open(&self, w: &AppWindow, source: SharedString, route: PasteRoute, text: String) {
+        let large = paste_requires_large_review(&text);
+        let preview = store_pending_paste(&self.text, source.to_string(), text);
+        w.set_paste_confirm_count(route.targets.len() as i32);
+        *self.route.borrow_mut() = Some(route);
+        w.set_paste_targets_changed(false);
+        w.set_paste_confirm_tab(source);
+        w.set_paste_confirm_preview(preview.into());
+        w.set_paste_confirm_large(large);
+        w.set_paste_confirm_open(true);
+    }
+}
+
+fn wire_paste_review(
+    window: &AppWindow, review: Rc<PasteReview>,
+    handles: Rc<RefCell<HashMap<String, SessionHandle>>>, statuses: TabStatuses, bufs: TermBuffers,
+) {
+    let weak = window.as_weak();
+    let pending = review.clone();
+    window.on_paste_confirmed(move |tab_id| {
+        let Some(w) = weak.upgrade() else { return };
+        w.set_paste_confirm_open(false);
+        let Some(route) = pending.route.borrow_mut().take() else { return };
+        let Some(text) = take_pending_paste(&pending.text, &tab_id) else { return };
+        if collect_paste_targets(&w, &handles.borrow(), &statuses, &tab_id)
+            .is_some_and(|now| route.matches(&now)) {
+            route.send(&bufs, &text);
+        } else {
+            w.set_paste_targets_changed(true);
+        }
+    });
+    window.on_paste_confirm_cancelled(move || {
+        review.route.borrow_mut().take();
+        clear_pending_paste(&review.text);
+    });
+}
+
+enum ClipboardRead {
+    Text(String),
+    Payload(clipboard_paste::ClipboardPayload),
+}
+
+fn send_completion(
+    win: &AppWindow, handles: &HashMap<String, SessionHandle>, bufs: &TermBuffers,
+    source: SharedString, typed: &str, suffix: &str,
+) {
+    // Keep every popup dismissed until the echo of the accepted word arrives.
+    if win.get_sync_input() && win.invoke_validate_sync(source.clone()) {
+        for id in win.get_sync_targets().iter() {
+            prompt_hint::dismiss(&id, typed);
+            clear_hint(win, &id);
+        }
+        workspace::send_keys(win, handles, bufs, source, suffix.as_bytes());
+    } else {
+        prompt_hint::dismiss(&source, typed);
+        clear_hint(win, &source);
+        if let Some(handle) = handles.get(source.as_str()) {
+            workspace::note_input(bufs, &source);
+            handle.send_raw(suffix.as_bytes().to_vec());
+        }
+    }
+}
+
+/// Multi-click tracker for left-button triple-click full-line selection (#64).
+#[derive(Default)]
+struct TripleClickState {
+    last_tab: String,
+    last_row: i32,
+    last_at: Option<std::time::Instant>,
+    clicks: u8,
+    line_locked: bool,
+}
+
+impl TripleClickState {
+    const WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
+    fn record_down(&mut self, tab_id: &str, row: i32, ctrl: bool) -> u8 {
+        let now = std::time::Instant::now();
+        if ctrl {
+            self.reset();
+            return 0;
+        }
+        let same_spot = self.last_tab == tab_id
+            && self.last_row == row
+            && self.last_at.is_some_and(|t| now.duration_since(t) <= Self::WINDOW);
+        self.clicks = if same_spot {
+            if self.clicks >= 3 { 1 } else { self.clicks + 1 }
+        } else {
+            1
+        };
+        self.last_tab.clear();
+        self.last_tab.push_str(tab_id);
+        self.last_row = row;
+        if self.clicks == 1 { self.last_at = Some(now); }
+        self.line_locked = self.clicks == 3;
+        self.clicks
+    }
+
+    fn locked(&self, tab_id: &str) -> bool {
+        self.line_locked && self.last_tab == tab_id
+    }
+
+    fn reset(&mut self) {
+        self.clicks = 0;
+        self.line_locked = false;
+        self.last_at = None;
+    }
+}
+
 pub(super) fn wire_key_input(
     window: &AppWindow,
     handles: Rc<RefCell<HashMap<String, SessionHandle>>>,
@@ -1054,132 +1220,82 @@ pub(super) fn wire_key_input(
     }
     // Middle-click / Ctrl+Shift+V: paste clipboard text into PTY.
     // Full clipboard payload for an open multi-line review dialog lives only
-    // in `pending_paste` (not in a Slint string property): the software
+    // in `PasteReview` (not in a Slint string property): the software
     // renderer panics when a huge Text layout overflows i16 coordinates
     // (#434 / slint#12985).
-    let pending_paste: Arc<PendingPaste> = Arc::new(Mutex::new(None));
+    let review = Rc::new(PasteReview::default());
+    wire_paste_review(window, review.clone(), handles.clone(), paste_tab_statuses.clone(), bufs.clone());
     {
         let handles = handles.clone();
         let bufs = bufs.clone();
         let weak = window.as_weak();
-        let pending_paste = pending_paste.clone();
         let sftp_handles = paste_sftp_handles.clone();
-        let tab_statuses = paste_tab_statuses.clone();
-        window.on_paste_from_clipboard(move |tab_id: SharedString| {
-            // Clone the (Send) command sender for this tab so the clipboard read
-            // can run off the UI thread.  Reading arboard on the event-loop
-            // thread is what froze the app on middle-click / paste — see the
-            // copy handler above for the deadlock explanation.
-            let sender = handles
-                .borrow()
-                .get(tab_id.as_str())
-                .map(|h| h.commands.clone());
-            let Some(sender) = sender else { return };
-            let bracketed = terminal_uses_bracketed_paste(&bufs, tab_id.as_str());
-            let confirm_multiline = weak
-                .upgrade()
-                .map(|w| w.get_paste_confirm_enabled())
-                .unwrap_or(true);
-            // Where an image or copied file would have to go if the clipboard
-            // holds no text (#605): the tab's SFTP connection, or this
-            // machine for a local shell. Serial / Telnet tabs have neither.
-            let paste_target = sftp_handles
-                .lock()
-                .ok()
-                .and_then(|h| h.get(tab_id.as_str()).map(|s| s.commands.clone()))
-                .map(clipboard_paste::PasteTarget::Remote)
-                .or_else(|| {
-                    tab_statuses
-                        .lock()
-                        .ok()
-                        .and_then(|s| s.get(tab_id.as_str()).map(|status| status.is_local))
-                        .filter(|is_local| *is_local)
-                        .map(|_| clipboard_paste::PasteTarget::Local)
-                });
-            let weak = weak.clone();
-            let pending_paste = pending_paste.clone();
-            let tab_id = tab_id.to_string();
+        let statuses = paste_tab_statuses.clone();
+        window.on_paste_from_clipboard(move |tab_id| {
+            let Some(w) = weak.upgrade() else { return };
+            if w.get_paste_confirm_open() { return; }
+            let Some(route) = collect_paste_targets(&w, &handles.borrow(), &statuses, &tab_id)
+                else { return };
+            let mirror = w.get_sync_upload_enabled();
+            // Never open the OS clipboard on the UI thread. Return to that
+            // thread to revalidate live membership and publish one review.
+            let (tx, rx) = tokio::sync::oneshot::channel();
             std::thread::spawn(move || {
-                let mut clipboard = match arboard::Clipboard::new() {
-                    Ok(clipboard) => clipboard,
-                    Err(e) => {
-                        tracing::warn!("paste_from_clipboard: clipboard error: {}", e);
-                        return;
-                    }
-                };
-                let text = clipboard.get_text().ok().filter(|text| !text.is_empty());
-                if text.is_none() {
-                    if let Some(target) = paste_target {
-                        if let Some(payload) = clipboard_paste::read_clipboard_payload(&mut clipboard) {
-                            drop(clipboard);
-                            paste_clipboard_payload(&weak, &tab_id, &sender, bracketed, target, payload);
-                            return;
-                        }
-                    }
-                }
-                match text.ok_or(arboard::Error::ContentNotAvailable) {
-                    Ok(text) => {
-                        let force_review = text.len() > 100 * 1024;
-                        if text.contains(['\r', '\n']) && (confirm_multiline || force_review) {
-                            let large = paste_requires_large_review(&text);
-                            // Only a bounded preview enters the UI tree. Confirm
-                            // reads the full payload via take_pending_paste.
-                            let preview = store_pending_paste(&pending_paste, tab_id.clone(), text);
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = weak.upgrade() {
-                                    w.set_paste_confirm_tab(tab_id.into());
-                                    w.set_paste_confirm_preview(preview.into());
-                                    w.set_paste_confirm_large(large);
-                                    w.set_paste_confirm_open(true);
-                                }
-                            });
+                let Ok(mut clipboard) = arboard::Clipboard::new() else { return };
+                let data = clipboard.get_text().ok().filter(|s| !s.is_empty())
+                    .map(ClipboardRead::Text)
+                    .or_else(|| clipboard_paste::read_clipboard_payload(&mut clipboard)
+                        .map(ClipboardRead::Payload));
+                drop(clipboard);
+                if let Some(data) = data { let _ = tx.send(data); }
+            });
+            let weak = weak.clone();
+            let statuses = statuses.clone();
+            let handles = handles.clone();
+            let bufs = bufs.clone();
+            let sftp_handles = sftp_handles.clone();
+            let review = review.clone();
+            let _ = slint::spawn_local(async move {
+                let Ok(data) = rx.await else { return };
+                let Some(w) = weak.upgrade() else { return };
+                if w.get_paste_confirm_open() || !collect_paste_targets(&w, &handles.borrow(), &statuses, &tab_id)
+                    .is_some_and(|now| route.matches(&now)) { return; }
+                match data {
+                    ClipboardRead::Text(text) => {
+                        if text.contains(['\r', '\n']) && (w.get_paste_confirm_enabled() || text.len() > 100 * 1024) {
+                            review.open(&w, tab_id, route, text);
                         } else {
-                            let bytes = encode_pasted_text(&text, bracketed);
-                            let _ = sender.send(SessionCommand::RawInput(bytes));
+                            route.send(&bufs, &text);
                         }
                     }
-                    Err(e) => tracing::warn!("paste_from_clipboard: clipboard error: {}", e),
+                    ClipboardRead::Payload(payload) => {
+                        // File paths are host-specific. Only the originating
+                        // local shell saves a local file. Mirror to SFTP peers
+                        // only when upload sync was and still is enabled.
+                        let mirror = mirror && w.get_sync_upload_enabled();
+                        let mut jobs = Vec::new();
+                        for (id, sender) in route.targets {
+                            if id != tab_id.as_str() && !mirror { continue; }
+                            let target = sftp_handles.lock().unwrap().get(&id)
+                                .map(|s| clipboard_paste::PasteTarget::Remote(s.commands.clone()))
+                                .or_else(|| (id == tab_id.as_str() && statuses.lock().unwrap()
+                                    .get(&id).is_some_and(|s| s.is_local))
+                                    .then_some(clipboard_paste::PasteTarget::Local));
+                            if let Some(target) = target { jobs.push((id, sender, target)); }
+                        }
+                        let source = tab_id.to_string();
+                        if !jobs.iter().any(|(id, _, _)| id == &source) { return; }
+                        std::thread::spawn(move || {
+                            for (id, sender, target) in jobs {
+                                if sender.is_closed() { continue; }
+                                paste_clipboard_payload(&weak, &id, &sender, &bufs, target, payload.clone());
+                            }
+                        });
+                    }
                 }
             });
         });
     }
-
-    // Accept a previously reviewed multi-line paste (#262).
-    {
-        let handles_paste = handles.clone();
-        let bufs_paste = bufs.clone();
-        let pending_paste = pending_paste.clone();
-        let weak = window.as_weak();
-        window.on_paste_confirmed(move |tab_id: SharedString| {
-            let Some(sender) = handles_paste
-                .borrow()
-                .get(tab_id.as_str())
-                .map(|h| h.commands.clone())
-            else {
-                return;
-            };
-            let text = take_pending_paste(&pending_paste, tab_id.as_str());
-            if let Some(w) = weak.upgrade() {
-                w.set_paste_confirm_open(false);
-            }
-            let Some(text) = text else {
-                tracing::warn!("paste_confirmed: no pending paste payload for tab {tab_id}");
-                return;
-            };
-            let bracketed = terminal_uses_bracketed_paste(&bufs_paste, tab_id.as_str());
-            let _ = sender.send(SessionCommand::RawInput(encode_pasted_text(
-                &text, bracketed,
-            )));
-        });
-    }
-
-    {
-        let pending_paste = pending_paste.clone();
-        window.on_paste_confirm_cancelled(move || {
-            clear_pending_paste(&pending_paste);
-        });
-    }
-
     // Completion popup on the shell prompt line (#583 follow-up).
     //
     // Accepting a row types only the missing suffix into the PTY, so the shell
@@ -1197,26 +1313,12 @@ pub(super) fn wire_key_input(
                 Some((hint.typed, suffix))
             })
             .flatten();
-            // Hold the popup shut for the word that was just completed: on a
-            // slow link the echo can arrive a frame or two later, and without
-            // this the cached hint would pop the list back open in between.
-            if let Some((typed, _)) = accepted.as_ref() {
-                prompt_hint::dismiss(&tid, typed);
-            }
-            let suffix = accepted.map(|(_, suffix)| suffix);
-            if let Some(win) = weak.upgrade() {
+            let Some(win) = weak.upgrade() else { return };
+            let Some((typed, suffix)) = accepted else {
                 clear_hint(&win, &tid);
-            }
-            let (Some(suffix), Some(sender)) = (
-                suffix,
-                handles_hint
-                    .borrow()
-                    .get(tid.as_str())
-                    .map(|h| h.commands.clone()),
-            ) else {
                 return;
             };
-            let _ = sender.send(SessionCommand::RawInput(suffix.into_bytes()));
+            send_completion(&win, &handles_hint.borrow(), &bufs_hint, tab_id, &typed, &suffix);
         });
     }
     // Esc hides the popup for the word currently on screen; typing anything new
@@ -1518,142 +1620,22 @@ pub(super) fn wire_key_input(
         });
     }
 
-    // Drag-selection lifecycle.
+    // A double-click's word must never overwrite a later triple-click's line
+    // if clipboard access stalls. Serialize selection writes off the UI thread.
+    #[cfg(not(target_os = "linux"))]
     {
-        let bufs_sel = bufs.clone();
-        let weak = window.as_weak();
-        window.on_term_select_start(
-            move |tab_id: SharedString, row: i32, col: i32, ctrl: bool, shift: bool| {
-                let tid = tab_id.to_string();
-                with_term_buf(&bufs_sel, &tid, |buf| {
-                    let (rows, cols) = buf.parser.screen().dims();
-                    let r = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
-                    let c = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
-                    // Anchor + focus in absolute scrollback coordinates.
-                    let abs = buf.vis_to_abs(r);
-                    let point = (abs, c);
-                    if ctrl && !shift {
-                        buf.sel_ranges.push((point, point));
-                    } else if shift && !buf.sel_ranges.is_empty() {
-                        let anchor = buf.sel_ranges.last().map(|range| range.0).unwrap_or(point);
-                        if let Some(range) = buf.sel_ranges.last_mut() {
-                            *range = (anchor, point);
-                        }
-                    } else {
-                        buf.sel_ranges.clear();
-                        buf.sel_ranges.push((point, point));
-                    }
-                    let (anchor, focus) = buf.sel_ranges.last().copied().unwrap_or((point, point));
-                    buf.sel_anchor = Some(anchor);
-                    buf.sel_focus = Some(focus);
-                });
-                if let Some(win) = weak.upgrade() {
-                    refresh_terminal_selection(&win, &bufs_sel, &tid);
-                }
-            },
-        );
-    }
-    {
-        let bufs_sel = bufs.clone();
-        let weak = window.as_weak();
-        window.on_term_select_update(move |tab_id: SharedString, row: i32, col: i32| {
-            let tid = tab_id.to_string();
-            with_term_buf(&bufs_sel, &tid, |buf| {
-                let (rows, cols) = buf.parser.screen().dims();
-                let r = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
-                let c = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
-                if buf.sel_anchor.is_some() {
-                    let abs = buf.vis_to_abs(r);
-                    buf.sel_focus = Some((abs, c));
-                    if let Some(range) = buf.sel_ranges.last_mut() {
-                        range.1 = (abs, c);
-                    }
-                }
-            });
-            if let Some(win) = weak.upgrade() {
-                refresh_terminal_selection(&win, &bufs_sel, &tid);
-            }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for text in rx { clipboard_set_text(text); }
         });
+        wire_selection(window, &bufs, move |text| { let _ = tx.send(text); });
     }
-    {
-        let bufs_sel = bufs.clone();
-        let weak = window.as_weak();
-        window.on_term_select_end(move |tab_id: SharedString| {
-            let tid = tab_id.to_string();
-            // Extract the selected text; a zero-area selection (a plain click)
-            // is cleared instead of copied.
-            let text = with_term_buf(&bufs_sel, &tid, |buf| {
-                // Selection endpoints are inclusive, so extracting an
-                // anchor-only range returns the character under a plain click.
-                // Compare coordinates instead of using extracted text as the
-                // click-vs-drag signal (#319).
-                if !buf.selection_has_extent() {
-                    buf.sel_anchor = None;
-                    buf.sel_focus = None;
-                    buf.sel_ranges.clear();
-                    return None;
-                }
-                let extracted = buf.extract_selection_text();
-                if extracted.is_empty() {
-                    // Zero-area selection (a plain click) → clear it.
-                    buf.sel_anchor = None;
-                    buf.sel_focus = None;
-                    buf.sel_ranges.clear();
-                    None
-                } else {
-                    Some(extracted)
-                }
-            })
-            .flatten();
-            match text {
-                Some(t) if !t.is_empty() => {
-                    // Auto-copy on release (select-to-copy, PuTTY style).
-                    std::thread::spawn(move || clipboard_set_text(t));
-                }
-                _ => {}
-            }
-            if let Some(win) = weak.upgrade() {
-                refresh_terminal_selection(&win, &bufs_sel, &tid);
-            }
-        });
-    }
-    // Drop the local selection without touching the clipboard (#542): Esc
-    // while one is shown, or a plain click forwarded to a mouse-tracking app.
-    {
-        let bufs_sel = bufs.clone();
-        let weak = window.as_weak();
-        window.on_term_select_clear(move |tab_id: SharedString| {
-            let tid = tab_id.to_string();
-            with_term_buf(&bufs_sel, &tid, |buf| {
-                buf.sel_anchor = None;
-                buf.sel_focus = None;
-                buf.sel_ranges.clear();
-            });
-            if let Some(win) = weak.upgrade() {
-                refresh_terminal_selection(&win, &bufs_sel, &tid);
-            }
-        });
-    }
-    {
-        let bufs_sel = bufs.clone();
-        let weak = window.as_weak();
-        window.on_term_select_word(move |tab_id: SharedString, row: i32, col: i32| {
-            let tid = tab_id.to_string();
-            let text = with_term_buf(&bufs_sel, &tid, |buf| {
-                let (rows, cols) = buf.parser.screen().dims();
-                let row = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
-                let col = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
-                buf.select_word_at(row, col)
-            })
-            .flatten();
-            if let Some(text) = text.filter(|text| !text.is_empty()) {
-                std::thread::spawn(move || clipboard_set_text(text));
-            }
-            if let Some(win) = weak.upgrade() {
-                refresh_terminal_selection(&win, &bufs_sel, &tid);
-            }
-        });
-    }
+    #[cfg(target_os = "linux")]
+    wire_selection(window, &bufs, |text| {
+        // Linux owns the clipboard until another process takes it.
+        std::thread::spawn(move || clipboard_set_text(text));
+    });
+
     // Auto-scroll while drag-selecting past the visible top/bottom edge.  The
     // anchor is in absolute coordinates so it stays pinned no matter how far the
     // view moves; we only advance the scrollback view and re-point the focus at
@@ -1756,6 +1738,189 @@ pub(super) fn wire_key_input(
     }
 }
 
+fn wire_selection(window: &AppWindow, bufs: &TermBuffers, copy: impl Fn(String) + Clone + 'static) {
+    // Drag-selection and triple-click full-line selection lifecycle (#64).
+    let triple_click = Rc::new(RefCell::new(TripleClickState::default()));
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        let triple = triple_click.clone();
+        window.on_term_select_start(
+            move |tab_id: SharedString, row: i32, col: i32, ctrl: bool, shift: bool| {
+                let tid = tab_id.to_string();
+                if triple.borrow_mut().record_down(&tid, row, ctrl) == 3 {
+                    if let Some(win) = weak.upgrade() { win.invoke_term_select_line(tab_id, row); }
+                    return;
+                }
+                with_term_buf(&bufs_sel, &tid, |buf| {
+                    let (rows, cols) = buf.parser.screen().dims();
+                    let r = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
+                    let c = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
+                    // Anchor + focus in absolute scrollback coordinates.
+                    let abs = buf.vis_to_abs(r);
+                    let point = (abs, c);
+                    if ctrl && !shift {
+                        buf.sel_ranges.push((point, point));
+                    } else if shift && !buf.sel_ranges.is_empty() {
+                        let anchor = buf.sel_ranges.last().map(|range| range.0).unwrap_or(point);
+                        if let Some(range) = buf.sel_ranges.last_mut() {
+                            *range = (anchor, point);
+                        }
+                    } else {
+                        buf.sel_ranges.clear();
+                        buf.sel_ranges.push((point, point));
+                    }
+                    let (anchor, focus) = buf.sel_ranges.last().copied().unwrap_or((point, point));
+                    buf.sel_anchor = Some(anchor);
+                    buf.sel_focus = Some(focus);
+                });
+                if let Some(win) = weak.upgrade() {
+                    refresh_terminal_selection(&win, &bufs_sel, &tid);
+                }
+            },
+        );
+    }
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        let triple = triple_click.clone();
+        window.on_term_select_update(move |tab_id: SharedString, row: i32, col: i32| {
+            if triple.borrow().locked(&tab_id) {
+                return;
+            }
+            let tid = tab_id.to_string();
+            with_term_buf(&bufs_sel, &tid, |buf| {
+                let (rows, cols) = buf.parser.screen().dims();
+                let r = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
+                let c = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
+                if buf.sel_anchor.is_some() {
+                    let abs = buf.vis_to_abs(r);
+                    if buf.sel_anchor != Some((abs, c)) { triple.borrow_mut().reset(); }
+                    buf.sel_focus = Some((abs, c));
+                    if let Some(range) = buf.sel_ranges.last_mut() {
+                        range.1 = (abs, c);
+                    }
+                }
+            });
+            if let Some(win) = weak.upgrade() {
+                refresh_terminal_selection(&win, &bufs_sel, &tid);
+            }
+        });
+    }
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        let triple = triple_click.clone();
+        let copy = copy.clone();
+        window.on_term_select_end(move |tab_id: SharedString| {
+            {
+                let mut state = triple.borrow_mut();
+                if state.locked(&tab_id) {
+                    state.line_locked = false;
+                    return;
+                }
+            }
+            let tid = tab_id.to_string();
+            // Extract the selected text; a zero-area selection (a plain click)
+            // is cleared instead of copied.
+            let text = with_term_buf(&bufs_sel, &tid, |buf| {
+                // Selection endpoints are inclusive, so extracting an
+                // anchor-only range returns the character under a plain click.
+                // Compare coordinates instead of using extracted text as the
+                // click-vs-drag signal (#319).
+                if !buf.selection_has_extent() {
+                    buf.sel_anchor = None;
+                    buf.sel_focus = None;
+                    buf.sel_ranges.clear();
+                    return None;
+                }
+                let extracted = buf.extract_selection_text();
+                if extracted.is_empty() {
+                    // Zero-area selection (a plain click) → clear it.
+                    buf.sel_anchor = None;
+                    buf.sel_focus = None;
+                    buf.sel_ranges.clear();
+                    None
+                } else {
+                    Some(extracted)
+                }
+            })
+            .flatten();
+            match text {
+                Some(t) if !t.is_empty() => {
+                    // Auto-copy on release (select-to-copy, PuTTY style).
+                    copy(t);
+                }
+                _ => {}
+            }
+            if let Some(win) = weak.upgrade() {
+                refresh_terminal_selection(&win, &bufs_sel, &tid);
+            }
+        });
+    }
+    // Drop the local selection without touching the clipboard (#542): Esc
+    // while one is shown, or a plain click forwarded to a mouse-tracking app.
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        let triple = triple_click.clone();
+        window.on_term_select_clear(move |tab_id: SharedString| {
+            triple.borrow_mut().reset();
+            let tid = tab_id.to_string();
+            with_term_buf(&bufs_sel, &tid, |buf| {
+                buf.sel_anchor = None;
+                buf.sel_focus = None;
+                buf.sel_ranges.clear();
+            });
+            if let Some(win) = weak.upgrade() {
+                refresh_terminal_selection(&win, &bufs_sel, &tid);
+            }
+        });
+    }
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        let copy = copy.clone();
+        let triple = triple_click.clone();
+        window.on_term_select_word(move |tab_id: SharedString, row: i32, col: i32| {
+            if triple.borrow().clicks == 3 && triple.borrow().last_tab == tab_id.as_str() { return; }
+            let tid = tab_id.to_string();
+            let text = with_term_buf(&bufs_sel, &tid, |buf| {
+                let (rows, cols) = buf.parser.screen().dims();
+                let row = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
+                let col = col.clamp(0, cols.saturating_sub(1) as i32) as u16;
+                buf.select_word_at(row, col)
+            })
+            .flatten();
+            if let Some(text) = text.filter(|text| !text.is_empty()) {
+                copy(text);
+            }
+            if let Some(win) = weak.upgrade() {
+                refresh_terminal_selection(&win, &bufs_sel, &tid);
+            }
+        });
+    }
+    {
+        let bufs_sel = bufs.clone();
+        let weak = window.as_weak();
+        window.on_term_select_line(move |tab_id: SharedString, row: i32| {
+            let tid = tab_id.to_string();
+            let text = with_term_buf(&bufs_sel, &tid, |buf| {
+                let (rows, _) = buf.parser.screen().dims();
+                let row = row.clamp(0, rows.saturating_sub(1) as i32) as u16;
+                buf.select_line_at(row)
+            })
+            .flatten();
+            if let Some(text) = text.filter(|text| !text.is_empty()) {
+                copy(text);
+            }
+            if let Some(win) = weak.upgrade() {
+                refresh_terminal_selection(&win, &bufs_sel, &tid);
+            }
+        });
+    }
+}
+
 /// Turn an image or copied files on the clipboard into file paths the tab's
 /// program can open, and paste those (#605). Runs on the paste thread; the
 /// SFTP status line says what is happening, since an upload takes a moment
@@ -1764,7 +1929,7 @@ fn paste_clipboard_payload(
     weak: &slint::Weak<AppWindow>,
     tab_id: &str,
     sender: &tokio::sync::mpsc::UnboundedSender<SessionCommand>,
-    bracketed: bool,
+    bufs: &TermBuffers,
     target: clipboard_paste::PasteTarget,
     payload: clipboard_paste::ClipboardPayload,
 ) {
@@ -1788,6 +1953,8 @@ fn paste_clipboard_payload(
     });
     match clipboard_paste::store_payload(&target, payload) {
         Ok(paths) => {
+            workspace::note_input(bufs, tab_id);
+            let bracketed = terminal_uses_bracketed_paste(bufs, tab_id);
             let text = clipboard_paste::paths_to_paste(&paths, !remote);
             let _ = sender.send(SessionCommand::RawInput(encode_pasted_text(&text, bracketed)));
             status(format!("{}: {}", t("已粘贴", "Pasted"), paths.join(" ")));
@@ -1871,3 +2038,8 @@ pub(super) fn should_drop_macos_bare_ctrl_marker(key: &str, ctrl: bool, is_macos
 #[cfg(test)]
 #[path = "../../tests/app/right_click_copy.rs"]
 mod right_click_copy_tests;
+
+
+#[cfg(test)]
+#[path = "../../tests/app/sync_selection.rs"]
+mod sync_selection_tests;

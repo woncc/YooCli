@@ -183,18 +183,22 @@ thread_local! {
     /// The word a popup was dismissed for, per tab. Esc must stay dismissed
     /// while the same word is still on screen, otherwise the next repaint would
     /// pop the list straight back up; typing anything new clears it.
-    static DISMISSED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    static DISMISSED: RefCell<std::collections::HashMap<String, String>> = RefCell::default();
 }
 
 fn dismissed(tab: &str, typed: &str) -> bool {
     DISMISSED.with(|slot| {
-        matches!(slot.borrow().as_ref(), Some((tab_id, word)) if tab_id == tab && word == typed)
+        slot.borrow().get(tab).is_some_and(|word| word == typed)
     })
 }
 
 /// Hide the popup for the word currently on screen, until the user types more.
 pub(super) fn dismiss(tab: &str, typed: &str) {
-    DISMISSED.with(|slot| *slot.borrow_mut() = Some((tab.to_string(), typed.to_string())));
+    DISMISSED.with(|slot| { slot.borrow_mut().insert(tab.to_owned(), typed.to_owned()); });
+}
+
+pub(super) fn forget(tab: &str) {
+    DISMISSED.with(|slot| { slot.borrow_mut().remove(tab); });
 }
 
 /// `hint_for` behind a one-entry memo, for the per-frame render path.
@@ -220,10 +224,9 @@ pub(super) fn hint_for_cached(tab: &str, screen: &vt100::Screen) -> Option<Promp
         *cache = Some((tab.to_string(), key, hint.clone()));
         hint
     });
-    match hit {
-        Some(hint) if !dismissed(tab, &hint.typed) => Some(hint),
-        _ => None,
-    }
+    if hit.as_ref().is_some_and(|hint| dismissed(tab, &hint.typed)) { return None; }
+    forget(tab);
+    hit
 }
 
 #[cfg(test)]

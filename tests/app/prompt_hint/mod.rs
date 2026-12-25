@@ -171,3 +171,14 @@ fn the_render_path_never_builds_the_path_index() {
     // Sanity: the very same screen does complete once an index exists.
     assert!(hint_with(parser.screen(), &commands()).is_some());
 }
+
+#[test]
+fn synchronized_dismissals_are_independent() {
+    dismiss("one", "ec");
+    dismiss("two", "ec");
+    assert!(dismissed("one", "ec") && dismissed("two", "ec"));
+    assert!(!dismissed("one", "ech"));
+    forget("one");
+    assert!(dismissed("two", "ec") && !dismissed("one", "ec"));
+    forget("two");
+}

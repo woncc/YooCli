@@ -248,3 +248,17 @@ fn new_tab_uses_the_platform_modifier() {
     assert_eq!(pc().match_event(&ev(false, "T", true, false, false, true), false, true), Some("new-tab"));
     assert_eq!(mac().match_event(&ev(true, "T", true, false, false, true), false, true), Some("new-tab"));
 }
+
+#[test]
+fn all_eighteen_actions_resolve_for_both_platforms_and_screen_modes() {
+    assert_eq!(ACTIONS.len(), 18);
+    for is_mac in [false, true] {
+        let km = Keymap::resolve(&BTreeMap::new(), is_mac);
+        for action in ACTIONS {
+            let chord = km.chord(action.id).expect("default shortcut");
+            assert_eq!(km.match_event(chord, false, true), Some(action.id));
+            let in_tui = if !is_mac && action.id == "paste" { None } else { Some(action.id) };
+            assert_eq!(km.match_event(chord, true, true), in_tui);
+        }
+    }
+}

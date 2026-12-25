@@ -309,6 +309,9 @@ pub(super) fn wire_interface_toggles(
                     let mut b = h.lock().unwrap();
                     b.alt_history_enabled = value;
                     if b.parser.screen().alternate_screen() {
+                        b.sel_anchor = None;
+                        b.sel_focus = None;
+                        b.sel_ranges.clear();
                         b.alt_lines.clear();
                         b.prev.clear();
                         b.view_offset = 0;

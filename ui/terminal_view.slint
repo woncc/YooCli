@@ -624,6 +624,7 @@ export component TerminalView inherits Rectangle {
     callback select-end();                  // finish selection → copy to clipboard
     callback select-clear();                // drop the local selection, no copy (#542)
     callback select-word(int, int);         // double-click word → select + copy (#287)
+    callback select-line(int);              // triple-click line → select + copy (#64)
     callback select-autoscroll(int);        // auto-scroll while dragging past edge (dir: -1 up / +1 down)
     // Focus in/out, for programs that asked with DECSET ?1004 (vim, tmux,
     // neovim). Rust only forwards it while the mode is on, and only for a
@@ -1662,6 +1663,11 @@ export component TerminalView inherits Rectangle {
                 }
 
                 key-pressed(event) => {
+                    // Hidden TerminalViews (inactive tabs stacked inside each pane)
+                    // must never hijack shortcuts or forward keys (#63).
+                    if (!root.visible) {
+                        return reject;
+                    }
                     // Keep the caret visible while typing or moving it. Without
                     // this reset an old blink phase can hide the cursor halfway
                     // through a repeated arrow-key sequence (#319).
@@ -1716,11 +1722,6 @@ export component TerminalView inherits Rectangle {
                             root.dismiss-hint();
                         }
                         accept
-                    } else if (!root.visible && (act == "zen" || act == "fullscreen"
-                            || act == "zoom-in" || act == "zoom-out" || act == "zoom-reset"
-                            || act == "zoom-in-all" || act == "zoom-out-all"
-                            || act == "zoom-reset-all")) {
-                        reject
                     } else if (act == "new-tab") {
                         root.new-tab();
                         accept
@@ -1833,7 +1834,7 @@ export component TerminalView inherits Rectangle {
                 // skip in-progress compositions.
                 edited => {
                     if (self.preedit-text == "" && self.text != "") {
-                        root.send-key(self.text, false, false, false);
+                        if root.visible { root.send-key(self.text, false, false, false); }
                         self.text = "";
                     }
                 }
@@ -1948,6 +1949,7 @@ export component TerminalView inherits Rectangle {
                                 root.find-status = root.find-step(self.text, 0);
                             }
                             key-pressed(e) => {
+                                if (!root.visible) { return reject; }
                                 if (e.text == "\u{001b}") {       // Esc closes find
                                     root.find-active = false;
                                     root.find-query-changed("");
@@ -2152,35 +2154,47 @@ export component TerminalView inherits Rectangle {
                                     ? root.history-view.length - 1 : 0;
                             }
                             key-pressed(e) => {
-                                if (e.text == Key.Return && !e.modifiers.shift) {
+                                if (!root.visible) { return reject; }
+                                let action = root.match-shortcut(e.text, e.modifiers.control, e.modifiers.meta,
+                                    e.modifiers.alt, e.modifiers.shift, false);
+                                // Keep editing shortcuts inside the command field. Window actions
+                                // must win over Enter (notably Alt+Enter) and native text editing.
+                                if (action == "new-tab") {
+                                    root.new-tab();
+                                    accept
+                                } else if (action == "next-tab" || action == "prev-tab") {
+                                    root.cycle-tab(action == "prev-tab");
+                                    accept
+                                } else if (action == "close-tab") {
+                                    root.close-tab-key();
+                                    accept
+                                } else if (action == "new-window") {
+                                    root.new-window-key();
+                                    accept
+                                } else if (action == "fullscreen") {
+                                    root.fullscreen-key();
+                                    accept
+                                } else if (action == "zen") {
+                                    root.zen-key();
+                                    accept
+                                } else if (action == "find") {
+                                    root.find-active = true;
+                                    accept
+                                } else if (action == "zoom-in" || action == "zoom-out" || action == "zoom-reset"
+                                        || action == "zoom-in-all" || action == "zoom-out-all" || action == "zoom-reset-all") {
+                                    root.zoom-key(action == "zoom-in" || action == "zoom-in-all" ? 1
+                                        : action == "zoom-out" || action == "zoom-out-all" ? -1 : 0,
+                                        action == "zoom-in-all" || action == "zoom-out-all" || action == "zoom-reset-all");
+                                    accept
+                                } else if (e.text == Key.Return && !e.modifiers.shift && !e.modifiers.alt) {
                                     root.run-command(self.text, root.send-to-all);
                                     self.text = "";
                                     root.history-open = false;
                                     root.history-cursor = -1;
                                     root.focus-pending = true;
                                     accept
-                                // ⌘R / Ctrl+R opens the searchable history dropdown and
-                                // focuses its search box — full keyboard history recall
-                                // (#140). Esc closes it / returns to terminal. (The
-                                // Ctrl+E/K/U line-editing below stays on Ctrl — those
-                                // are the standard readline bindings on macOS too.)
-                                } else if (root.match-shortcut(e.text, e.modifiers.control,
-                                                e.modifiers.meta, e.modifiers.alt,
-                                                e.modifiers.shift, false) == "new-tab") {
-                                    root.new-tab();
-                                    accept
-                                } else if (root.match-shortcut(e.text, e.modifiers.control,
-                                                e.modifiers.meta, e.modifiers.alt,
-                                                e.modifiers.shift, false) == "next-tab") {
-                                    root.cycle-tab(false);
-                                    accept
-                                } else if (root.match-shortcut(e.text, e.modifiers.control,
-                                                e.modifiers.meta, e.modifiers.alt,
-                                                e.modifiers.shift, false) == "prev-tab") {
-                                    root.cycle-tab(true);
-                                    accept
-                                } else if ((Theme.is-mac ? e.modifiers.meta : e.modifiers.control)
-                                        && (e.text == "r" || e.text == "R" || e.text == "\u{0012}")) {
+                                } else if (action == "history-search" || ((Theme.is-mac ? e.modifiers.meta : e.modifiers.control)
+                                    && (e.text == "r" || e.text == "R" || e.text == "\u{0012}"))) {
                                     root.history-autocomplete = false;
                                     root.history-open = true;
                                     accept
@@ -2903,6 +2917,7 @@ export component TerminalView inherits Rectangle {
                                     // ↑/↓ move the selection, Enter runs it, Esc
                                     // closes and returns focus to the terminal (#140).
                                     key-pressed(e) => {
+                                if (!root.visible) { return reject; }
                                         if (e.text == Key.Escape) {
                                             root.history-open = false;
                                             ime-input.focus();
