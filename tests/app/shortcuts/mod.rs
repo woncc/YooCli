@@ -262,3 +262,14 @@ fn all_eighteen_actions_resolve_for_both_platforms_and_screen_modes() {
         }
     }
 }
+
+#[test]
+fn mac_command_recovery_requires_the_same_printable_key() {
+    for key in ["v", "W", "c", "f", "+"] {
+        assert!(matching_command_key(key, &key.to_ascii_uppercase()));
+    }
+    for key in ["", "w", "vv", "\u{16}", "文"] {
+        assert!(!matching_command_key(key, "v"));
+    }
+    assert!(!matching_command_key("\u{16}", "\u{16}"));
+}

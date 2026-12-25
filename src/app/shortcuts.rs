@@ -560,6 +560,37 @@ fn refresh_rows(window: &AppWindow, store: &RefCell<ConfigStore>) {
     window.set_shortcut_bindings(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
+// Accessibility-generated shortcuts can omit FlagsChanged. Only recover
+// Command chords from the current matching key-down, never global key state.
+// Slint calls Command "control" and physical Control "meta" on macOS.
+#[cfg(any(target_os = "macos", test))]
+fn matching_command_key(text: &str, native: &str) -> bool {
+    text.len() == 1 && text.is_ascii() && !text.as_bytes()[0].is_ascii_control()
+        && text.eq_ignore_ascii_case(native)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_shortcut_modifiers(
+    text: &str,
+    slint: (bool, bool, bool, bool),
+) -> (bool, bool, bool, bool) {
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags as Flags, NSEventType};
+    if slint.0 || text.len() != 1 {
+        return slint;
+    }
+    let Some(event) = objc2::MainThreadMarker::new()
+        .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
+    else { return slint };
+    let flags = event.modifierFlags();
+    if event.r#type() != NSEventType::KeyDown || !flags.contains(Flags::Command)
+        || !event.charactersIgnoringModifiers().is_some_and(|key| matching_command_key(text, &key.to_string()))
+    {
+        return slint;
+    }
+    (true, slint.1 || flags.contains(Flags::Control),
+        slint.2 || flags.contains(Flags::Option), slint.3 || flags.contains(Flags::Shift))
+}
+
 pub(super) fn wire_shortcuts(ctx: &WinCtx) {
     let WinCtx { store, window, .. } = ctx;
     refresh_rows(window, store);
@@ -568,22 +599,9 @@ pub(super) fn wire_shortcuts(ctx: &WinCtx) {
         let store = store.clone();
         let weak = window.as_weak();
         window.on_match_shortcut(move |text, control, meta, alt, shift, alt_screen| {
-            // Accessibility-generated shortcuts may arrive without preceding
-            // FlagsChanged events. Use only the matching native key-down and
-            // never promote a plain W into a close based on global key state.
             #[cfg(target_os = "macos")]
-            let control = control || (text.eq_ignore_ascii_case("w") && {
-                use objc2_app_kit::{NSApplication, NSEventModifierFlags as Flags, NSEventType};
-                objc2::MainThreadMarker::new()
-                    .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
-                    .is_some_and(|event| {
-                        event.r#type() == NSEventType::KeyDown
-                            && event.modifierFlags().contains(Flags::Command)
-                            && !event.modifierFlags().intersects(Flags::Control | Flags::Option | Flags::Shift)
-                            && event.charactersIgnoringModifiers()
-                                .is_some_and(|key| key.to_string().eq_ignore_ascii_case("w"))
-                    })
-            });
+            let (control, meta, alt, shift) =
+                mac_shortcut_modifiers(text.as_str(), (control, meta, alt, shift));
             let Some(chord) = Chord::from_event(
                 cfg!(target_os = "macos"),
                 text.as_str(),
