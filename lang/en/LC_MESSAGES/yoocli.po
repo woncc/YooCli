@@ -267,7 +267,7 @@ msgstr "Octal mode, e.g. 755"
 msgid "Read-only"
 msgstr "Read-only"
 
-msgid "Modified"
+msgid "Document modified"
 msgstr "Modified"
 
 msgid "View"
@@ -995,3 +995,15 @@ msgstr "Frame rate"
 
 msgid "Session traffic"
 msgstr "Session traffic"
+
+msgid "Undo"
+msgstr "Undo"
+
+msgid "Redo"
+msgstr "Redo"
+
+msgid "Replace"
+msgstr "Replace"
+
+msgid "Replace all"
+msgstr "Replace all"

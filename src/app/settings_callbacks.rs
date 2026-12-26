@@ -237,6 +237,32 @@ pub(super) fn wire_interface_toggles(
             }
         });
     }
+    const SECTIONS: [&str; 7] = ["sidebar", "stats", "remote", "latency", "process", "disk", "local"];
+    let flags = |hidden: &[String]| ModelRc::new(VecModel::from(
+        SECTIONS.map(|section| hidden.iter().any(|s| s == section)).to_vec()
+    ));
+    window.set_monitor_hidden(flags(&store.borrow().cache.hidden_monitor_sections));
+    {
+        let store = store.clone();
+        let core = Rc::downgrade(&ctx.core);
+        window.on_toggle_monitor_section(move |index, hidden| {
+            let Some(core) = core.upgrade() else { return };
+            let Some(&key) = SECTIONS.get(index as usize) else { return };
+            let mut s = store.borrow_mut();
+            let list = &mut s.cache.hidden_monitor_sections;
+            list.retain(|s| s != key);
+            if hidden { list.push(key.into()); }
+            let model = flags(list);
+            let _ = s.save();
+            drop(s);
+            for state in core.window_states.borrow().values() {
+                let win = &state.main_win;
+                win.set_monitor_hidden(model.clone());
+                win.invoke_dock_layout_changed();
+                win.invoke_refresh_sidebar();
+            }
+        });
+    }
     window.set_hide_shell_latency(store.borrow().hide_shell_latency());
     {
         let store = store.clone();
@@ -375,6 +401,10 @@ pub(super) fn wire_interface_toggles(
                     .and_then(|st| store.borrow().get(&st.session_id).cloned())
                     .filter(should_start_sftp);
                 if let Some(session) = session {
+                    if let Some(win) = rt.window.upgrade() {
+                        let collapsed = store.borrow().collapse_sftp_default();
+                        win.invoke_set_pane_sftp_collapsed(id.clone().into(), collapsed);
+                    }
                     if let Ok(jump) = resolve_jump(&store, &session) {
                         start_tab_sftp(&core.runtime, route, &id, session, jump);
                     }

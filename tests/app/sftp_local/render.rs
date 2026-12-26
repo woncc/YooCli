@@ -122,6 +122,7 @@ fn tab(id: &str) -> TabInfo {
         title: "host".into(),
         title_len: 4,
         kind: "terminal".into(),
+        disconnected: false,
         connected: true,
         local: false,
     }
@@ -1484,15 +1485,29 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_chart_minutes(), 10);
         assert!(ui.get_load_one().ends_with("1m 1.25"));
-        assert_eq!(ui.get_net_top_history().row_count(), 84);
+        assert_eq!(ui.get_net_top_history().row_count(), 100);
         assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
         send("t1", SessionEvent::Closed("end".into()));
         send("t1", ping(99.0));
         send("t1", sample(90, false));
         let tabs = statuses.lock().unwrap();
-        assert_eq!(tabs["t1"].net_hist.len(), 0);
-        assert_eq!(tabs["t1"].rtt_hist.len(), 0);
+        assert!(tabs["t1"].frozen_at.is_some());
+        assert!(tabs["t1"].net_hist.len() > 0);
+        assert_eq!(tabs["t1"].rtt_hist.len(), 1);
+        drop(tabs);
+        ui.set_active_tab_id("t1".into());
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_conn_state(), 2);
+        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  10.0 ms");
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-30");
+        send("t1", SessionEvent::Connected);
+        assert_eq!(ui.get_conn_state(), 1);
+        assert!(statuses.lock().unwrap()["t1"].frozen_at.is_none());
+        send("t1", sample(40, false));
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-40");
+        let tabs = statuses.lock().unwrap();
         assert_eq!(tabs["t2"].net_hist.len(), 1);
         assert_eq!(tabs["t2"].rtt_hist.len(), 1);
     }).join().unwrap();
@@ -1559,5 +1574,45 @@ fn panel_density_keeps_resize_hit_area_at_narrow_width() {
         }
         ui.set_flat_panels(true);
         assert_eq!(ui.get_effective_panel_gap(), 0.0);
+    }).join().unwrap();
+}
+
+#[test]
+fn hidden_monitor_has_no_dock_or_folded_strip_outside_focus_mode() {
+    std::thread::spawn(|| {
+        use super::super::panes::{panel_edge, strip_on_edge};
+        let (ui, _window) = build_ui(false, 400.0, 0.0, 1100, 800, "bottom");
+        ui.set_sidebar_dock("left".into());
+        ui.set_welcome_as_sidebar(false);
+        ui.set_quick_panel_open(false);
+        ui.set_sidebar_collapsed(false);
+        assert_eq!(panel_edge(&ui, "sidebar"), Some("left"));
+        ui.set_monitor_hidden(ModelRc::new(VecModel::from(vec![true; 7])));
+        assert!(panel_edge(&ui, "sidebar").is_none());
+        ui.set_sidebar_collapsed(true);
+        assert!(!strip_on_edge(&ui, "left"));
+        assert!(!ui.get_zen_mode() && !ui.get_term_fullscreen());
+        ui.set_monitor_hidden(ModelRc::new(VecModel::from(vec![false; 7])));
+        assert!(strip_on_edge(&ui, "left"));
+    }).join().unwrap();
+}
+
+#[test]
+fn collapsed_sftp_expands_from_the_middle_of_the_side_strip() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(false, 400.0, 0.0, 1100, 800, "right");
+        let terminals = ui.get_terminals();
+        let mut row = terminals.row_data(0).unwrap();
+        row.sftp_collapsed = true;
+        terminals.set_row_data(0, row);
+        let clicks = Rc::new(std::cell::Cell::new(0));
+        let result = clicks.clone();
+        ui.on_set_pane_sftp_collapsed(move |id, collapsed| {
+            if id == "t1" && !collapsed { result.set(result.get() + 1); }
+        });
+        render_frame(&window, 1100, 800);
+        press(&window, 1080., 400.);
+        release(&window, 1080., 400.);
+        assert_eq!(clicks.get(), 1);
     }).join().unwrap();
 }

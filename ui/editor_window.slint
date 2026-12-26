@@ -117,7 +117,7 @@ export component EditorWindow inherits Window {
                     text: root.editor-name + "  ·  " + root.editor-language
                         + (root.editor-readonly
                             ? "  ·  " + @tr("Read-only")
-                            : (root.editor-dirty ? "  ·  " + @tr("Modified") : ""));
+                            : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""));
                     color: Theme.text-secondary;
                     font-size: Theme.fs-sm;
                     horizontal-alignment: center;
@@ -154,7 +154,7 @@ export component EditorWindow inherits Window {
                         text: root.editor-name + "  ·  " + root.editor-language
                             + (root.editor-readonly
                                 ? "  ·  " + @tr("Read-only")
-                                : (root.editor-dirty ? "  ·  " + @tr("Modified") : ""));
+                                : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""));
                         color: Theme.text-secondary;
                         font-size: Theme.fs-sm;
                         horizontal-stretch: 1;

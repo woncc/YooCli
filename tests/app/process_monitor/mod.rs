@@ -101,10 +101,10 @@ fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
     let later = now + std::time::Duration::from_secs(61);
     tab.net_hist.push_pair(later, 512.0, 0.0);
     let view = |width| {
-        let (rx, tx) = tab.net_hist.directions(later, chart_minutes(width) * 60);
+        let (rx, tx) = tab.net_hist.directions(later, chart_seconds(width));
         chart_data(&rx, &tx, width, false)
     };
-    let (rx, tx, axis) = view(220.0);
+    let (rx, tx, axis) = view(120.0);
     assert_eq!(axis.high, "512 B/s");
     assert_eq!(rx.row_data(rx.row_count()-1), Some(1.0));
     assert_eq!(tx.row_data(tx.row_count()-1), Some(0.0));

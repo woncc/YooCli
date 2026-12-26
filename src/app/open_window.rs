@@ -222,6 +222,7 @@ pub(super) fn open_from(
         title_len: tab_title_len(&t("新标签页", "New tab")),
         title: t("新标签页", "New tab").into(),
         kind: "welcome".into(),
+        disconnected: false,
         connected: false,
         local: false,
     });
@@ -845,6 +846,7 @@ pub(super) fn open_from(
             let now = std::time::Instant::now();
             tick_net.lock().unwrap().expire(now);
             for tab in tick_statuses.lock().unwrap().values_mut() {
+                if tab.frozen_at.is_some() { continue; }
                 tab.net_hist.expire(now);
                 tab.rtt_hist.expire(now);
             }

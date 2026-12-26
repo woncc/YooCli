@@ -812,6 +812,7 @@ pub(super) fn wire_key_input(
                     // Fresh session: the first OSC 7 after reconnect follows.
                     ctx.sftp_last_cwd.lock().unwrap().remove(tab_id.as_str());
                     if let Some(w) = ctx.weak.upgrade() {
+                        super::session_event::set_tab_state(&w, tab_id.as_str(), 0);
                         if w.get_active_tab_id() == tab_id {
                             w.invoke_refresh_sidebar();
                         }

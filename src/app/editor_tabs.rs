@@ -51,6 +51,69 @@ thread_local! {
     static NEXT_EDITOR_TAB: Cell<u64> = const { Cell::new(1) };
 }
 
+// Slint strings share their backing storage. Bound both snapshot count and
+// retained bytes per direction, keeping at least one step for large documents.
+fn push_snapshot(stack: &mut ModelRc<SharedString>, text: SharedString) {
+    let mut items = vec![text];
+    let mut budget = (8usize * 1024 * 1024).saturating_sub(items[0].len());
+    for item in stack.iter().take(63) {
+        if item.len() > budget {
+            break;
+        }
+        budget -= item.len();
+        items.push(item);
+    }
+    *stack = ModelRc::new(VecModel::from(items));
+}
+
+fn record_edit(doc: &mut EditorDoc, next: SharedString) {
+    if doc.readonly || next == doc.content {
+        return;
+    }
+    push_snapshot(&mut doc.past, std::mem::replace(&mut doc.content, next));
+    doc.future = Default::default();
+    doc.dirty = doc.content != doc.saved;
+}
+
+fn history_step(doc: &mut EditorDoc, redo: bool) -> bool {
+    if doc.readonly {
+        return false;
+    }
+    let (from, to) = if redo {
+        (&mut doc.future, &mut doc.past)
+    } else {
+        (&mut doc.past, &mut doc.future)
+    };
+    let Some(next) = from.row_data(0) else {
+        return false;
+    };
+    *from = ModelRc::new(VecModel::from(from.iter().skip(1).collect::<Vec<_>>()));
+    push_snapshot(to, std::mem::replace(&mut doc.content, next));
+    doc.dirty = doc.content != doc.saved;
+    doc.revision += 1;
+    true
+}
+
+#[test]
+fn history_is_per_document_and_compares_to_the_last_save() {
+    let mut a = EditorDoc::default();
+    let mut b = EditorDoc::default();
+    record_edit(&mut a, "first".into());
+    a.saved = a.content.clone();
+    record_edit(&mut a, "second".into());
+    assert!(history_step(&mut a, false) && !a.dirty);
+    assert!(!history_step(&mut b, true));
+    assert!(history_step(&mut a, true) && a.dirty);
+    assert!(history_step(&mut a, false));
+    record_edit(&mut a, "branch".into());
+    assert!(!history_step(&mut a, true));
+    for i in 0..100 {
+        record_edit(&mut b, i.to_string().into());
+    }
+    assert_eq!(b.past.row_count(), 64);
+    assert_eq!(a.content.as_str(), "branch");
+}
+
 fn next_tab_id() -> String {
     NEXT_EDITOR_TAB.with(|n| {
         let id = n.get();
@@ -185,6 +248,9 @@ pub(super) fn wire_editor_tabs(
                         update_doc(docs, &id, |d| {
                             if !d.dirty {
                                 d.content = content.clone();
+                                d.saved = content.clone();
+                                d.past = Default::default();
+                                d.future = Default::default();
                                 d.revision += 1;
                                 d.readonly = readonly;
                                 recolour(d, dark);
@@ -199,6 +265,9 @@ pub(super) fn wire_editor_tabs(
                             owner,
                             path,
                             name: name.clone(),
+                            saved: content.clone(),
+                            past: Default::default(),
+                            future: Default::default(),
                             content,
                             revision: 0,
                             readonly,
@@ -215,6 +284,7 @@ pub(super) fn wire_editor_tabs(
                             title_len: tab_title_len(name.as_str()),
                             title: name,
                             kind: "editor".into(),
+                            disconnected: false,
                             connected: true,
                             local: false,
                         });
@@ -234,17 +304,28 @@ pub(super) fn wire_editor_tabs(
         let weak = window.as_weak();
         let models = models.clone();
         window.on_editor_doc_edited(move |id: SharedString, content: SharedString| {
-            let mut became_dirty = false;
+            let mut changed = None;
             update_doc(&models.docs, id.as_str(), |d| {
-                d.content = content;
-                became_dirty = !d.dirty;
-                d.dirty = true;
+                let before = d.dirty;
+                record_edit(d, content);
+                if before != d.dirty { changed = Some(!d.dirty); }
             });
-            if became_dirty {
-                if let Some(w) = weak.upgrade() {
-                    set_tab_saved(&w, &models.tabs, id.as_str(), false);
-                }
+            if let (Some(saved), Some(w)) = (changed, weak.upgrade()) {
+                set_tab_saved(&w, &models.tabs, id.as_str(), saved);
             }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let models = models.clone();
+        window.on_editor_doc_history(move |id, redo| {
+            let Some(w) = weak.upgrade() else { return };
+            update_doc(&models.docs, id.as_str(), |doc| {
+                if history_step(doc, redo) {
+                    recolour(doc, w.get_dark_mode());
+                    set_tab_saved(&w, &models.tabs, id.as_str(), !doc.dirty);
+                }
+            });
         });
     }
 
@@ -264,7 +345,6 @@ pub(super) fn wire_editor_tabs(
 
     // Save through the SFTP channel of the terminal the file came from.
     {
-        let weak = window.as_weak();
         let models = models.clone();
         window.on_editor_doc_save(move |id: SharedString| {
             let Some(doc) = find_doc(&models.docs, id.as_str()) else {
@@ -273,21 +353,25 @@ pub(super) fn wire_editor_tabs(
             if doc.readonly || doc.orphaned {
                 return;
             }
-            let sent = sftp_handles
-                .lock()
-                .ok()
-                .and_then(|handles| {
-                    handles.get(doc.owner.as_str()).map(|sftp| {
-                        sftp.write_text(doc.path.to_string(), doc.content.to_string());
-                    })
-                })
-                .is_some();
-            if !sent {
-                return;
+            if let Ok(handles) = sftp_handles.lock() {
+                if let Some(sftp) = handles.get(doc.owner.as_str()) {
+                    sftp.write_text(doc.path.to_string(), doc.content.to_string());
+                }
             }
-            update_doc(&models.docs, id.as_str(), |d| d.dirty = false);
-            if let Some(w) = weak.upgrade() {
-                set_tab_saved(&w, &models.tabs, id.as_str(), true);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let models = models.clone();
+        window.on_editor_doc_saved(move |owner, path, content| {
+            let Some(w) = weak.upgrade() else { return };
+            let target = models.docs.iter().find(|d| d.owner == owner && d.path == path);
+            if let Some(row) = target {
+                update_doc(&models.docs, row.id.as_str(), |d| {
+                    d.saved = content;
+                    d.dirty = d.content != d.saved;
+                    set_tab_saved(&w, &models.tabs, d.id.as_str(), !d.dirty);
+                });
             }
         });
     }
@@ -301,24 +385,19 @@ pub(super) fn wire_editor_tabs(
                     return;
                 }
                 let dark = weak.upgrade().map(|w| w.get_dark_mode()).unwrap_or(true);
-                let mut changed = false;
+                let mut saved = None;
                 update_doc(&models.docs, id.as_str(), |d| {
                     if d.readonly || !d.content.contains(query.as_str()) {
                         return;
                     }
-                    d.content = d
-                        .content
-                        .replace(query.as_str(), replacement.as_str())
-                        .into();
+                    let next = d.content.replace(query.as_str(), replacement.as_str()).into();
+                    record_edit(d, next);
                     d.revision += 1;
-                    d.dirty = true;
                     recolour(d, dark);
-                    changed = true;
+                    saved = Some(!d.dirty);
                 });
-                if changed {
-                    if let Some(w) = weak.upgrade() {
-                        set_tab_saved(&w, &models.tabs, id.as_str(), false);
-                    }
+                if let (Some(saved), Some(w)) = (saved, weak.upgrade()) {
+                    set_tab_saved(&w, &models.tabs, id.as_str(), saved);
                 }
             },
         );

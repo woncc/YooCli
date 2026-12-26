@@ -3034,7 +3034,7 @@ export component TerminalView inherits Rectangle {
         }
 
         // --- SFTP panel — positioned on the docked edge ---------------------
-        if root.sftp-available && !root.sftp-external : SftpPanel {
+        if root.sftp-available && !root.sftp-external && !root.focus-mode && !root.sftp-collapsed : SftpPanel {
             visible: !root.focus-mode;
             x: root.sftp-dock == "right"  ? parent.width - parent.sf-w : 0px;
             y: root.sftp-dock == "bottom" ? parent.height - parent.sf-h : 0px;

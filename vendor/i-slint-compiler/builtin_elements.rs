@@ -2249,6 +2249,7 @@ fn build(l: &mut Loader) {
         in property <string> syntax-source;
         in property <string> syntax-spans;
         in property <length> line-number-width;
+        callback gutter-selection(anchor: int, focus: int);
         /// The text rendered and editable by the user.
         /// \default ""
         in-out property <string> text;

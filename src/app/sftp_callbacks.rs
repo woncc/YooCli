@@ -737,7 +737,7 @@ pub(super) fn wire_sftp_callbacks(
         window.on_sftp_navigate(move |tab_id: SharedString, path: SharedString| {
             let tab_id = tab_id.to_string();
             // A pasted path may carry trailing whitespace / newline (#54).
-            let path = path.trim();
+            let path = path.trim_end_matches(['\r', '\n']);
             let resolved = if path == ".." {
                 let current = weak.upgrade().and_then(|w| {
                     let terminals_rc = w.get_terminals();

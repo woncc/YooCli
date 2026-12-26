@@ -296,8 +296,8 @@ component StatusBlock inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 border-radius: 4px;
                 background: root.conn-state == 1 ? Theme.success
-                          : root.conn-state == 2 ? Theme.warning
-                          : Theme.text-muted;
+                          : root.conn-state == 2 ? Theme.danger
+                          : Theme.warning;
             }
             Text { text: @tr("Status"); color: Theme.text-primary;
                    font-size: Theme.fs-md; font-weight: 600;
@@ -491,6 +491,7 @@ component NetBlock inherits VerticalLayout {
     in property <string> net-selected;
     // Names the top graph when it is not the remote NIC — on an RDP tab it is
     // the session's own stream, which is a different thing entirely.
+    in property <[bool]> monitor-hidden: [false,false,false,false,false,false,false];
     in property <int> chart-minutes: 1;
     in property <bool> local-panel: true;
     in property <bool> local-latency: true;
@@ -512,16 +513,18 @@ component NetBlock inherits VerticalLayout {
     // from their graph, and "Local" floats in the middle of nowhere.
     vertical-stretch: 0;
     spacing: 6px;
-    if root.net-top-label != "" : Text {
+    property <bool> show-top: root.local-source ? !root.monitor-hidden[6] && root.local-panel && (root.show-rtt || root.monitor-hidden[3]) : !root.monitor-hidden[2];
+    if root.show-top && root.net-top-label != "" : Text {
         text: root.net-top-label; color: Theme.text-muted; font-size: Theme.fs-xs;
     }
-    if root.net-top-up != "" && (!root.local-source || (root.local-panel && root.local-latency)) : NetGraph {
+    if root.net-top-up != "" && root.show-top : NetGraph {
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history; upload: root.net-top-upload; axis: root.net-top-axis;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
     }
-    property <bool> show-rtt: root.local-latency;
-    if root.local-panel && !(root.shell-no-latency && root.show-rtt) : Rectangle {
+    property <bool> show-rtt: !root.monitor-hidden[3] && (root.local-latency || root.monitor-hidden[6]);
+    property <bool> show-local: !root.monitor-hidden[6] && !(root.local-source && root.show-top);
+    if root.local-panel && (root.show-rtt ? !root.shell-no-latency : root.show-local) : Rectangle {
         height: 20px;
         border-radius: 3px;
         background: switch-graph.has-hover ? Theme.bg-hover : transparent;
@@ -543,7 +546,7 @@ component NetBlock inherits VerticalLayout {
                 vertical-alignment: center;
             }
             Text {
-                text: root.chart-minutes + " min";
+                text: (root.show-rtt ? root.rtt-history.length : root.net-bot-history.length) * 6 + " s";
                 horizontal-stretch: 1;
                 horizontal-alignment: right;
                 font-size: Theme.fs-xs;
@@ -552,12 +555,13 @@ component NetBlock inherits VerticalLayout {
             }
         }
         switch-graph := TouchArea {
-            mouse-cursor: pointer;
+            enabled: !root.monitor-hidden[3] && !root.monitor-hidden[6];
+            mouse-cursor: self.enabled ? pointer : default;
             clicked => { root.set-local-latency(!root.show-rtt); }
         }
     }
     if root.local-panel && root.show-rtt && !root.shell-no-latency : RatePlot { history: root.rtt-history; axis: root.rtt-axis; }
-    if root.local-panel && !root.show-rtt : NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; upload: root.net-bot-upload; axis: root.net-bot-axis; }
+    if root.local-panel && root.show-local && !root.show-rtt : NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; upload: root.net-bot-upload; axis: root.net-bot-axis; }
 }
 
 // Disk-usage list with a hover tooltip, self-contained.
@@ -604,7 +608,18 @@ component DiskBlock inherits Rectangle {
 // --- Sidebar ---------------------------------------------------------------
 // Left-hand panel showing local machine health, mimicking FinalShell's
 // @tr("Status") column but kept minimal for the v0.1 baseline.
+component TopCpu inherits VerticalLayout {
+    in property <[string]> rows;
+    vertical-stretch: 0;
+    Text { text: "CPU TOP 4"; color: Theme.text-muted; font-size: Theme.fs-xs; }
+    for row in root.rows : Text {
+        text: row; font-family: Theme.data-family; font-size: Theme.fs-xs;
+        color: Theme.text-secondary; overflow: elide; height: 16px;
+    }
+}
+
 export component Sidebar inherits Rectangle {
+    in property <[string]> top-processes;
     in property <string> connection-state: @tr("Not connected");
     in property <bool> system-info-available; // connected Linux session only (#268)
     in property <string> conn-host;                  // clean IP/host to copy (#192)
@@ -640,6 +655,7 @@ export component Sidebar inherits Rectangle {
     in property <bool> remote-session: false;
     in property <string> session-resolution;
     in property <string> session-fps;
+    in property <[bool]> monitor-hidden: [false,false,false,false,false,false,false];
     in property <int> chart-minutes: 1;
     in property <bool> local-panel: true;
     in property <bool> local-latency: true;
@@ -714,8 +730,8 @@ export component Sidebar inherits Rectangle {
         clip: true;
 
         VerticalLayout {
-            padding: Theme.panel-spacing;
-            spacing: Theme.panel-spacing;
+            padding: 6px;
+            spacing: 4px;
             StatusBlock {
                 conn-state: root.conn-state;
                 connection-state: root.connection-state;
@@ -726,8 +742,8 @@ export component Sidebar inherits Rectangle {
                 collapse() => { root.toggle-collapse(); }
                 copy-host(h) => { root.copy-host(h); }
             }
-            if root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
-            if root.resource-title != "" : StatsBlock {
+            if !root.monitor-hidden[1] && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
+            if !root.monitor-hidden[1] && root.resource-title != "" : StatsBlock {
                 resource-title: root.resource-title;
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
@@ -740,7 +756,11 @@ export component Sidebar inherits Rectangle {
                 show-processes() => { root.show-processes(); }
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }
+            if !root.monitor-hidden[4] && root.top-processes.length > 0 : TopCpu {
+                rows: root.top-processes;
+            }
             NetBlock {
+                monitor-hidden: root.monitor-hidden;
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 chart-minutes: root.chart-minutes;
@@ -755,11 +775,11 @@ export component Sidebar inherits Rectangle {
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history; net-bot-upload: root.net-bot-upload; net-bot-axis: root.net-bot-axis;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
-            if !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
-            if !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; }
             // A desktop has no disk list, so the slack sits here — empty —
             // instead of being spread through the graphs above.
-            if root.remote-session : Rectangle { vertical-stretch: 1; background: transparent; }
+            if root.remote-session || root.monitor-hidden[5] : Rectangle { vertical-stretch: 1; background: transparent; }
             Text {
                 text: "YooCli v" + root.app-version;
                 color: Theme.text-muted; font-size: Theme.fs-xs; horizontal-alignment: center;
@@ -780,8 +800,8 @@ export component Sidebar inherits Rectangle {
         clip: true;
 
         HorizontalLayout {
-            padding: Theme.panel-spacing;
-            spacing: Theme.panel-spacing;
+            padding: 6px;
+            spacing: 4px;
             // Status + server-resources share one container, stacked vertically:
             // the status sits as a compact two-row header *above* the CPU/Mem/Swap,
             // both left-aligned. `alignment: start` keeps them at the top instead of
@@ -798,7 +818,7 @@ export component Sidebar inherits Rectangle {
                     dock-drag-end() => { root.dock-drag-end(); }
                     collapse() => { root.toggle-collapse(); }
                 }
-                if root.resource-title != "" : StatsBlock {
+                if !root.monitor-hidden[1] && root.resource-title != "" : StatsBlock {
                     resource-title: root.resource-title;
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
@@ -812,7 +832,11 @@ export component Sidebar inherits Rectangle {
                 }
             }
             Rectangle { width: 1px; background: Theme.border-subtle; }
+            if !root.monitor-hidden[4] && root.top-processes.length > 0 : TopCpu {
+                rows: root.top-processes;
+            }
             NetBlock {
+                monitor-hidden: root.monitor-hidden;
                 min-width: 220px;
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history; net-top-upload: root.net-top-upload; net-top-axis: root.net-top-axis;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
@@ -828,9 +852,9 @@ export component Sidebar inherits Rectangle {
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history; net-bot-upload: root.net-bot-upload; net-bot-axis: root.net-bot-axis;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
-            if !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }
-            if !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; }
-            if root.remote-session : Rectangle { horizontal-stretch: 1; background: transparent; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; }
+            if root.remote-session || root.monitor-hidden[5] : Rectangle { horizontal-stretch: 1; background: transparent; }
         }
     }
 

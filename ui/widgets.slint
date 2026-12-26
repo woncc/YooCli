@@ -229,23 +229,23 @@ export component Sparkline inherits Rectangle {
     clip: true;
 
     in property <[float]> upload;
-    property <length> slot: self.width / max(1, values.length);
-    property <length> bar: max(1px, (self.slot - root.bar-gap) / (upload.length > 0 ? 2 : 1));
+    property <length> slot: 4px;
+    property <length> bar: 3px;
     for v[i] in values : Rectangle {
         visible: v > 0;
-        x: i * root.slot;
+        x: root.width - (root.values.length - i) * root.slot;
         width: root.bar;
         height: max(1px, parent.height * clamp(v, 0.0, 1.0));
         y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, root.line-color 0%, root.line-color.with-alpha(0.25) 100%) : root.line-color;
+        background: root.faded ? @linear-gradient(180deg, root.line-color.with-alpha(0.82) 0%, root.line-color.with-alpha(0.25) 100%) : root.line-color.with-alpha(0.78);
     }
     for v[i] in upload : Rectangle {
         visible: v > 0;
-        x: i * root.slot + root.bar;
+        x: root.width - (root.upload.length - i) * root.slot;
         width: root.bar;
         height: max(1px, parent.height * clamp(v, 0.0, 1.0));
         y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, Theme.success 0%, Theme.success.with-alpha(0.25) 100%) : Theme.success;
+        background: root.faded ? @linear-gradient(180deg, Theme.success.with-alpha(0.65) 0%, Theme.success.with-alpha(0.25) 100%) : Theme.success.with-alpha(0.57);
     }
 }
 
@@ -352,6 +352,15 @@ export component ToolStrip inherits Rectangle {
         width: root.horizontal ? parent.width : 1px;
         height: root.horizontal ? 1px : parent.height;
         background: Theme.border-subtle;
+    }
+    if root.enabled && (root.glyph == "\u{E2C7}" || root.second-glyph == "\u{E2C7}" || root.third-glyph == "\u{E2C7}") : TouchArea {
+        enabled: root.glyph == "\u{E2C7}" || (root.show-second && root.second-glyph == "\u{E2C7}") || root.show-third;
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.glyph == "\u{E2C7}") { root.expand(); }
+            else if (root.second-glyph == "\u{E2C7}") { root.expand-second(); }
+            else { root.expand-third(); }
+        }
     }
     // Tool icon, hugging the strip's near corner.
     Rectangle {

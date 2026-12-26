@@ -15,6 +15,8 @@ slint::slint! {
         out property <length> measured-height: input.preferred-height;
         out property <length> cursor-x;
         out property <length> cursor-y;
+        out property <int> start-byte: -1;
+        out property <int> end-byte: -1;
         public function select(start: int, end: int) {
             input.set-selection-offsets(start, end);
         }
@@ -32,6 +34,7 @@ slint::slint! {
             syntax-source: root.source;
             syntax-spans: root.spans;
             line-number-width: root.gutter-width;
+            gutter-selection(a, b) => { root.start-byte = a; root.end-byte = b; }
             cursor-position-changed(position) => {
                 root.cursor-x = position.x;
                 root.cursor-y = position.y;
@@ -199,12 +202,57 @@ fn editor_app_window_renders_highlighted_document() {
     }).join().unwrap();
 }
 
+#[test]
+fn gutter_hit_testing_tracks_soft_wrap_scroll_and_drag() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    std::thread::spawn(|| {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
+        let ui = EditorRenderTest::new().unwrap();
+        ui.show().unwrap();
+        window.set_size(slint::PhysicalSize::new(360, 240));
+        let line = "中文 abcdefghijklmnopqrstuvwxyz0123456789\n";
+        ui.set_content(format!("{line}end").into());
+        ui.set_text_width(120.0);
+        ui.set_gutter_width(42.0);
+        ui.set_scroll_y(-20.0);
+        let mut pixels = vec![Rgb8Pixel::default(); 360 * 240];
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 360);
+        });
+        let button = PointerEventButton::Left;
+        let pos = |y| slint::LogicalPosition::new(20., y);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: pos(12.),
+            button,
+        });
+        assert_eq!(
+            (ui.get_start_byte(), ui.get_end_byte()),
+            (0, line.len() as i32)
+        );
+        let last = ui.get_measured_height() - 20.;
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: pos(last),
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: pos(last),
+            button,
+        });
+        assert_eq!(ui.get_end_byte(), line.len() as i32 + 3);
+    })
+    .join()
+    .unwrap();
+}
+
 fn editor_doc(id: &str, owner: &str, path: &str, content: &str, dirty: bool) -> super::super::EditorDoc {
     super::super::EditorDoc {
         id: id.into(),
         owner: owner.into(),
         path: path.into(),
         name: path.rsplit('/').next().unwrap_or(path).into(),
+        saved: content.into(),
+        past: Default::default(),
+        future: Default::default(),
         content: content.into(),
         revision: 0,
         readonly: false,
@@ -222,6 +270,7 @@ fn tab(id: &str, title: &str, kind: &str, connected: bool) -> super::super::TabI
         title: title.into(),
         title_len: title.chars().count() as i32,
         kind: kind.into(),
+        disconnected: false,
         connected,
         local: false,
     }
@@ -259,6 +308,9 @@ fn editor_tab_renders_in_a_split_pane() {
             pane(1, 504.0, 600.0, vec![tab("editor-1", "example.rs", "editor", false)], "editor-1"),
         ]))));
         ui.show().unwrap();
+        ui.set_dock_central_w(1400.);
+        ui.set_dock_central_h(800.);
+        ui.set_active_tab_id("editor-1".into());
         window.set_size(slint::PhysicalSize::new(1400, 800));
         let mut pixels = vec![Rgb8Pixel::default(); 1400 * 800];
         window.request_redraw();
@@ -266,6 +318,24 @@ fn editor_tab_renders_in_a_split_pane() {
         let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/editor-tab-qa.png");
         image::save_buffer(path, &bytes, 1400, 800, image::ColorType::Rgb8).unwrap();
+
+        use slint::platform::{Key, WindowEvent};
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let saves = events.clone();
+        ui.on_editor_doc_save(move |id| saves.borrow_mut().push(format!("save {id}")));
+        let closes = events.clone();
+        ui.on_pane_tab_closed(move |pane, id| closes.borrow_mut().push(format!("close {pane} {id}")));
+        let history = events.clone();
+        ui.on_editor_doc_history(move |id, redo| history.borrow_mut().push(format!("history {id} {redo}")));
+        slint::platform::update_timers_and_animations();
+        window.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+        for key in ["s", "z", "y", "w"] {
+            window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        window.dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+        assert_eq!(&*events.borrow(), &["save editor-1", "history editor-1 false",
+                                      "history editor-1 true", "close 1 editor-1"]);
     }).join().unwrap();
 }
 

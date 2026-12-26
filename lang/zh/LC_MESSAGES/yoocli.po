@@ -267,7 +267,7 @@ msgstr "八进制权限,例如 755"
 msgid "Read-only"
 msgstr "只读"
 
-msgid "Modified"
+msgid "Document modified"
 msgstr "已修改"
 
 msgid "View"
@@ -1000,3 +1000,15 @@ msgstr "帧率"
 
 msgid "Session traffic"
 msgstr "会话带宽"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Redo"
+msgstr "恢复"
+
+msgid "Replace"
+msgstr "替换"
+
+msgid "Replace all"
+msgstr "全部替换"

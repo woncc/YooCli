@@ -7,7 +7,7 @@ fn dynamic_sidebar_visible(visible: bool, collapsed: bool) -> bool {
 pub(super) fn sidebar_updates_visible(win: &AppWindow) -> bool {
     dynamic_sidebar_visible(
         win.get_dynamic_ui_active() && win.window().is_visible(),
-        win.get_sidebar_collapsed() || win.get_zen_mode() || win.get_term_fullscreen(),
+        win.get_monitor_disabled() || win.get_sidebar_collapsed() || win.get_zen_mode() || win.get_term_fullscreen(),
     )
 }
 
@@ -92,9 +92,9 @@ pub(super) fn refresh_sidebar(
     };
     let snap = local.lock().unwrap().clone();
     let now = std::time::Instant::now();
-    let minutes = chart_minutes(win.get_sidebar_width());
-    win.set_chart_minutes(minutes as i32);
-    let seconds = minutes * 60;
+    let seconds = chart_seconds(win.get_sidebar_width());
+    win.set_chart_minutes(seconds.div_ceil(60) as i32);
+    win.set_top_processes(Default::default());
     let width = win.get_sidebar_width();
     let local_series = local_net_hist.lock().unwrap().window(now, seconds);
 
@@ -302,7 +302,7 @@ pub(super) fn refresh_sidebar(
     win.set_local_source(status.as_ref().is_none_or(|s| s.is_local));
     win.set_shell_no_latency(win.get_hide_shell_latency() && status.as_ref().is_some_and(|s|
         s.is_local && matches!(s.session_id.as_str(), "system:cmd" | "system:powershell" | "system:pwsh")));
-    if !status.as_ref().is_some_and(|st| st.is_ssh && st.state == 1) {
+    if !status.as_ref().is_some_and(|st| st.is_ssh && (st.state == 1 || st.frozen_at.is_some())) {
         win.set_ssh_rtt("".into());
         win.set_rtt_axis(Default::default());
         win.set_rtt_history(Default::default());
@@ -393,9 +393,15 @@ pub(super) fn refresh_sidebar(
             win.set_system_info_available(false);
         }
         // A live remote session tab → remote resources + remote NIC on top.
-        Some(st) if st.state == 1 => {
-            win.set_conn_state(1);
-            win.set_connection_state(st.host.clone().into());
+        Some(st) if st.state == 1 || st.frozen_at.is_some() => {
+            let now = st.frozen_at.unwrap_or(now);
+            win.set_conn_state(st.state.into());
+            let title = if st.state == 0 {
+                format!("{} {} · {}", t("连接中", "Connecting"), st.host, t("断线快照", "Offline snapshot"))
+            } else if st.frozen_at.is_some() {
+                format!("{} · {}", st.host, t("断线快照", "Offline snapshot"))
+            } else { st.host.clone() };
+            win.set_connection_state(title.into());
             win.set_conn_host(conn_ip(&st.host).into());
             win.set_resource_title(t("服务器资源", "Server resources").into());
             win.set_cpu_percent(st.cpu);
@@ -444,9 +450,15 @@ pub(super) fn refresh_sidebar(
             let ifaces: Vec<SharedString> = st.net.iter().map(|e| e.0.clone().into()).collect();
             win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::from(ifaces))));
             win.set_disks(disk_model(&st.disks));
-            win.set_proc_available(true);
+            let mut top = st.procs.iter().collect::<Vec<_>>();
+            top.sort_by(|a,b| b.cpu.total_cmp(&a.cpu));
+            win.set_top_processes(ModelRc::new(VecModel::from(top.into_iter().take(4)
+                .map(|p| SharedString::from(format!("{:>5.1}%  {}", p.cpu,
+                    p.command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or(""))))
+                .collect::<Vec<_>>())));
+            win.set_proc_available(st.state == 1);
             win.set_system_info_available(true);
-            set_procs(win, &st.procs, &st.user, &active);
+            if st.state == 1 { set_procs(win, &st.procs, &st.user, &active); }
             set_system_models(
                 win,
                 st.cpu,

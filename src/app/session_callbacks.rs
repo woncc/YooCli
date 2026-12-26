@@ -1615,6 +1615,7 @@ pub(super) fn wire_session_callbacks(
                     kind: "rdp".into(),
                     // "Running" from the strip's point of view; the card turns
                     // the dot amber once the client exits.
+                    disconnected: false,
                     connected: true,
                     local: false,
                 });
@@ -1680,6 +1681,7 @@ pub(super) fn wire_session_callbacks(
                 title_len: tab_title_len(&tab_title),
                 title: tab_title.into(),
                 kind: "terminal".into(),
+                disconnected: false,
                 connected: false,
                 // Local shells offer "Add to session list" (#501).
                 local: session.kind == SessionKind::Local,
@@ -1702,7 +1704,7 @@ pub(super) fn wire_session_callbacks(
                 .upgrade()
                 .map(|w| {
                     (
-                        w.get_collapse_sftp_default(),
+                        store.borrow().collapse_sftp_default(),
                         w.get_sftp_panel_height(),
                         w.get_sftp_panel_width(),
                         w.get_sftp_split_enabled(),

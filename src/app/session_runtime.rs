@@ -446,6 +446,12 @@ pub(super) fn start_tab_sftp(
                         // The file transport uses the same SSH dialer as the PTY.
                         // Its handshake must not overwrite the shell status.
                         let sftp_evt = match sftp_evt {
+                            // A failed listing must not suppress the next prompt's
+                            // cwd notification as an already completed navigation.
+                            SessionEvent::SftpError(msg) => {
+                                rt_s.sftp_last_cwd.lock().unwrap().remove(&tid);
+                                SessionEvent::SftpError(msg)
+                            }
                             SessionEvent::Status(msg) => SessionEvent::SftpStatus(msg),
                             other => other,
                         };

@@ -222,7 +222,7 @@ pub(super) fn app_content_area(win: &AppWindow) -> LogicalRect {
     if win.get_welcome_as_sidebar() {
         let dock = win.get_welcome_sidebar_dock().to_string();
         let sidebar_strip_outside = !win.get_welcome_collapsed()
-            && win.get_sidebar_collapsed()
+            && !win.get_monitor_disabled() && win.get_sidebar_collapsed()
             && win.get_sidebar_dock().as_str() == dock.as_str();
         let welcome_taken = (if win.get_welcome_collapsed() {
             36.0
@@ -246,7 +246,7 @@ pub(super) fn app_content_area(win: &AppWindow) -> LogicalRect {
         super::panes::sftp_merge_state(win),
         Some((edge, false)) if edge == side_dock
     );
-    let side_take = if win.get_sidebar_collapsed() {
+    let side_take = if win.get_monitor_disabled() { 0.0 } else if win.get_sidebar_collapsed() {
         if sftp_took_over { 0.0 } else { 36.0 }
     } else if side_dock == "left" || side_dock == "right" {
         win.get_sidebar_width() + 4.0
@@ -267,7 +267,7 @@ pub(super) fn app_content_area(win: &AppWindow) -> LogicalRect {
             && ((win.get_welcome_as_sidebar()
                 && win.get_welcome_collapsed()
                 && win.get_welcome_sidebar_dock().as_str() == quick_dock.as_str())
-                || (win.get_sidebar_collapsed() && side_dock.as_str() == quick_dock.as_str()));
+                || (!win.get_monitor_disabled() && win.get_sidebar_collapsed() && side_dock.as_str() == quick_dock.as_str()));
         if quick_merged {
             return area;
         }

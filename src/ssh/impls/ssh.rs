@@ -245,7 +245,7 @@ const PROMPT_SETUP_DONE: &str = "\u{1b}]699;ready\u{07}";
 // runtime guard, so a shell swapped by an rc file just skips it.
 macro_rules! prompt_setup_head {
     () => {
-        "test -z \"$FISH_VERSION\" && eval '__msc(){ __c=\"$(fc -ln -1 2>/dev/null)\"; [ -n \"$__c\" ] && [ \"$__c\" != \"$__cl\" ] && { __cl=\"$__c\"; printf \"\\033]697;%s\\007\" \"$__c\"; }; }; __ms7(){ printf \"\\033]7;file://%s%s\\007\" \"$HOSTNAME\" \"$PWD\"; __msc; }; "
+        "test -z \"$FISH_VERSION\" && eval '__msc(){ __c=\"$(fc -ln -1 2>/dev/null)\"; [ -n \"$__c\" ] && [ \"$__c\" != \"$__cl\" ] && { __cl=\"$__c\"; printf \"\\033]697;%s\\007\" \"$__c\"; }; }; __ms7(){ printf \"\\033]7;file://%s%s\\007\" \"$HOSTNAME\" \"${PWD//[%]/%25}\"; __msc; }; "
     };
 }
 macro_rules! prompt_setup_tail {

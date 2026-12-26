@@ -17,6 +17,9 @@ export struct EditorDoc {
     path: string,        // remote path
     name: string,        // file name shown on the tab
     content: string,     // latest text, updated on every edit
+    saved: string,
+    past: [string],
+    future: [string],
     revision: int,       // bumped when Rust replaces `content` (open, replace all)
     readonly: bool,      // opened with View
     dirty: bool,         // edited since load / last save
@@ -63,6 +66,9 @@ export component EditorPane inherits Rectangle {
     in-out property <int> editor-find-position: -1;
     in-out property <bool> highlight-pending: false;
 
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    callback history-step(bool);
     callback save-file();
     callback request-close();
     callback content-changed();          // the user typed; host marks dirty
@@ -119,14 +125,23 @@ export component EditorPane inherits Rectangle {
                 root.request-close();
                 return accept;
             }
-            reject
-        }
-        key-pressed(e) => {
-            // ⌘S on macOS, Ctrl+S elsewhere. Slint maps `control` to Cmd on
-            // macOS, where Cmd+S can arrive as the C0 char "\u{13}" (#158).
-            if (e.modifiers.control && (e.text == "s" || e.text == "S" || e.text == "\u{0013}")) {
-                root.save-file();
-                return accept;
+            if ((e.modifiers.control || (Theme.is-mac && e.modifiers.meta)) && !e.modifiers.alt) {
+                if (!e.modifiers.shift && (e.text == "s" || e.text == "S" || e.text == "\u{0013}")) {
+                    if root.can-save && !root.editor-readonly { root.save-file(); }
+                    return accept;
+                }
+                if (!e.modifiers.shift && (e.text == "w" || e.text == "W" || e.text == "\u{0017}")) {
+                    root.request-close();
+                    return accept;
+                }
+                if root.doc-mode && edit-input.has-focus {
+                    let z = e.text == "z" || e.text == "Z" || e.text == "\u{001a}";
+                    let y = e.text == "y" || e.text == "Y" || e.text == "\u{0019}";
+                    if z || y {
+                        root.history-step(y || e.modifiers.shift);
+                        return accept;
+                    }
+                }
             }
             reject
         }
@@ -145,13 +160,31 @@ export component EditorPane inherits Rectangle {
                         text: root.editor-name + "  ·  " + root.editor-language
                             + (root.editor-readonly
                                 ? "  ·  " + @tr("Read-only")
-                                : (root.editor-dirty ? "  ·  " + @tr("Modified") : ""))
+                                : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""))
                             + (root.status-note == "" ? "" : "  ·  " + root.status-note);
                         color: Theme.text-secondary;
                         font-size: Theme.fs-sm;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                         overflow: elide;
+                    }
+                    for redo in [false, true] : Rectangle {
+                        visible: root.doc-mode && !root.editor-readonly;
+                        width: self.visible ? 54px : 0px; height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-sm;
+                        background: action.has-hover ? Theme.bg-hover : Theme.bg-panel-alt;
+                        action := TouchArea {
+                            enabled: redo ? root.can-redo : root.can-undo;
+                            mouse-cursor: pointer;
+                            clicked => { root.history-step(redo); edit-input.focus(); }
+                        }
+                        Text {
+                            text: redo ? @tr("Redo") : @tr("Undo");
+                            color: action.enabled ? Theme.text-primary : Theme.text-muted;
+                            font-size: Theme.fs-sm;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
                     }
                     if !root.editor-readonly && root.can-save : Rectangle {
                         width: 76px;
@@ -296,7 +329,10 @@ export component EditorPane inherits Rectangle {
                             syntax-source: root.editor-content;
                             line-number-width: parent.width - 6px;
                             read-only: true;
-                            enabled: false;
+                            gutter-selection(anchor, focus) => {
+                                edit-input.focus();
+                                edit-input.set-selection-offsets(anchor, focus);
+                            }
                             single-line: false;
                             wrap: edit-input.wrap;
                             font-family: edit-input.font-family;

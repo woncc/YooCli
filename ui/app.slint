@@ -677,6 +677,8 @@ export component AppWindow inherits Window {
     in property <bool> remote-session: false;
     in property <string> session-resolution;   // e.g. "1374 × 1040"
     in property <string> session-fps;          // e.g. "58 fps"
+    out property <bool> monitor-disabled: root.monitor-hidden[0];
+    in property <[string]> top-processes;
     in property <int> chart-minutes: 1;
     in property <bool> shell-no-latency;
     in property <bool> local-source;
@@ -1112,6 +1114,8 @@ export component AppWindow inherits Window {
     callback set-local-panel(bool);
     in property <bool> local-latency: true;
     callback set-local-latency(bool);
+    in property <[bool]> monitor-hidden: [false,false,false,false,false,false,false];
+    callback toggle-monitor-section(int, bool);
     in property <bool> hide-shell-latency: false;
     callback set-hide-shell-latency(bool);
     in property <bool> alt-history: false;
@@ -1467,6 +1471,8 @@ export component AppWindow inherits Window {
                              string /* content */, bool /* readonly */);
     callback editor-doc-edited(string /* id */, string /* content */);
     callback editor-doc-highlight(string /* id */, string /* content */);
+    callback editor-doc-saved(string, string, string);
+    callback editor-doc-history(string, bool);
     callback editor-doc-save(string /* id */);
     callback editor-doc-replace-all(string /* id */, string /* query */, string /* replacement */);
     callback refresh-editor-syntax();         // theme changed: recolour every doc
@@ -2392,7 +2398,7 @@ export component AppWindow inherits Window {
             // panel itself (welcome-w) only while expanded — one or the other.
             property <bool> sidebar-strip-outside:
                 !root.hide-panels && root.welcome-as-sidebar && !root.welcome-collapsed
-                && root.sidebar-collapsed && root.sidebar-dock == root.welcome-sidebar-dock;
+                && !root.monitor-disabled && root.sidebar-collapsed && root.sidebar-dock == root.welcome-sidebar-dock;
             property <length> sidebar-outside-strip: dock-area.sidebar-strip-outside ? 36px : 0px;
             property <length> welcome-strip: (!root.hide-panels && root.welcome-as-sidebar && root.welcome-collapsed) ? 36px : 0px;
             property <length> welcome-size: (!root.hide-panels && root.welcome-as-sidebar && !root.welcome-collapsed) ? root.welcome-sidebar-width : 0px;
@@ -2401,7 +2407,7 @@ export component AppWindow inherits Window {
             property <bool> welcome-sidebar-dragging;
             property <bool> combine-collapsed-tools:
                 root.welcome-as-sidebar && root.welcome-collapsed
-                && root.sidebar-collapsed && root.sidebar-dock == root.welcome-sidebar-dock;
+                && !root.monitor-disabled && root.sidebar-collapsed && root.sidebar-dock == root.welcome-sidebar-dock;
             // A collapsed quick-command sidebar joins an existing collapsed strip
             // on the same edge. Only when no such strip exists does it reserve its
             // own outermost 36px slot (#215).
@@ -2411,7 +2417,7 @@ export component AppWindow inherits Window {
                 && root.quick-panel-dock == root.welcome-sidebar-dock;
             property <bool> quick-merge-sidebar:
                 root.quick-panel-open && root.quick-panel-collapsed
-                && !dock-area.quick-merge-welcome && root.sidebar-collapsed
+                && !dock-area.quick-merge-welcome && !root.monitor-disabled && root.sidebar-collapsed
                 && root.quick-panel-dock == root.sidebar-dock;
             // A folded SFTP panel docked on the same side as the collapsed
             // resource panel rides in the same ToolStrip instead of opening a
@@ -2448,7 +2454,7 @@ export component AppWindow inherits Window {
             }
 
             // Collapsed welcome → a thin left icon strip (click the icon to re-open).
-            if root.welcome-as-sidebar && root.welcome-collapsed : ToolStrip {
+            if !root.hide-panels && root.welcome-as-sidebar && root.welcome-collapsed : ToolStrip {
                 x: root.welcome-sidebar-dock == "right"
                     ? parent.width - parent.quick-right - parent.welcome-strip
                     : root.welcome-sidebar-dock == "left" ? parent.quick-left : parent.quick-left;
@@ -2490,7 +2496,7 @@ export component AppWindow inherits Window {
             // Collapsed resource panel → a ToolStrip icon bar at the same docked
             // edge (M5), anchored to the OUTER edge of dock-area so it lines up
             // with the 36px band the Rust dock engine reserves for it (#dock-stack).
-            if !root.hide-panels && root.sidebar-collapsed && !dock-area.combine-collapsed-tools && !dock-area.sidebar-strip-outside
+            if !root.hide-panels && !root.monitor-disabled && root.sidebar-collapsed && !dock-area.combine-collapsed-tools && !dock-area.sidebar-strip-outside
                 && !(root.sftp-merged && root.sftp-merged-expanded) : ToolStrip {
                 x: root.sidebar-dock == "right"
                     ? parent.width - 36px - parent.quick-right
@@ -2723,9 +2729,9 @@ export component AppWindow inherits Window {
             // welcome panel is expanded, or by the merged welcome strip while both
             // panels are collapsed. Do not reserve the same 36px a second time.
             property <length> sb-w: root.hide-panels ? 0px
-                : root.sidebar-collapsed ? 36px : 0px;
+                : !root.monitor-disabled && root.sidebar-collapsed ? 36px : 0px;
             property <length> sb-h: root.hide-panels ? 0px
-                : root.sidebar-collapsed ? 36px : 0px;
+                : !root.monitor-disabled && root.sidebar-collapsed ? 36px : 0px;
             property <length> sp: 0px;
             // The collapsed bar (sb-h) already reserves the bottom strip now.
             property <length> bottom-strip-h: 0px;
@@ -2768,7 +2774,9 @@ export component AppWindow inherits Window {
                 net-ifaces: root.net-ifaces;
                 net-selected: root.net-selected;
                 net-show-selector: root.net-show-selector;
-                chart-minutes: root.chart-minutes;
+                monitor-hidden: root.monitor-hidden;
+                    top-processes: root.top-processes;
+                    chart-minutes: root.chart-minutes;
                 local-panel: root.local-panel;
                 local-latency: root.local-latency;
                 local-source: root.local-source;
@@ -3546,6 +3554,10 @@ export component AppWindow inherits Window {
                         editor-syntax-source: doc.syntax-source;
                         editor-syntax-spans: doc.syntax-spans;
                         content-changed => { root.editor-doc-edited(doc.id, self.editor-content); }
+                        can-undo: doc.past.length > 0;
+                        can-redo: doc.future.length > 0;
+                        history-step(redo) => { root.editor-doc-history(doc.id, redo); }
+                        request-close => { if !root.modal-open { root.pane-tab-closed(pane.id, doc.id); } }
                         save-file => { root.editor-doc-save(doc.id); }
                         editor-highlight(text) => { root.editor-doc-highlight(doc.id, text); }
                         editor-count-matches(content, query) => { return root.editor-count-matches(content, query); }
@@ -3787,6 +3799,8 @@ export component AppWindow inherits Window {
                     net-ifaces: root.net-ifaces;
                     net-selected: root.net-selected;
                     net-show-selector: root.net-show-selector;
+                    monitor-hidden: root.monitor-hidden;
+                    top-processes: root.top-processes;
                     chart-minutes: root.chart-minutes;
                     local-panel: root.local-panel;
                 local-latency: root.local-latency;
@@ -6897,6 +6911,8 @@ export component AppWindow inherits Window {
                     set-local-panel(v) => { root.set-local-panel(v); }
                     local-latency: root.local-latency;
                     set-local-latency(v) => { root.set-local-latency(v); }
+                    monitor-hidden: root.monitor-hidden;
+                    toggle-monitor-section(i,v) => { root.toggle-monitor-section(i,v); }
                     hide-shell-latency: root.hide-shell-latency;
                     set-hide-shell-latency(v) => { root.set-hide-shell-latency(v); }
                     ctrl-d-cleanup: root.ctrl-d-cleanup;

@@ -260,7 +260,7 @@ pub(super) fn panel_edge(window: &AppWindow, kind: &str) -> Option<&'static str>
     };
     match kind {
         "sidebar" => {
-            (!window.get_sidebar_collapsed()).then(|| norm(window.get_sidebar_dock().as_str()))
+            (!window.get_monitor_disabled() && !window.get_sidebar_collapsed()).then(|| norm(window.get_sidebar_dock().as_str()))
         }
         "welcome" => (window.get_welcome_as_sidebar() && !window.get_welcome_collapsed())
             .then(|| norm(window.get_welcome_sidebar_dock().as_str())),
@@ -311,7 +311,7 @@ pub(super) fn sftp_merge_state(window: &AppWindow) -> Option<(&'static str, bool
         return None;
     }
     sftp_merge_decision(
-        window.get_sidebar_collapsed(),
+        !window.get_monitor_disabled() && window.get_sidebar_collapsed(),
         window.get_sftp_dock().as_str(),
         window.get_sidebar_dock().as_str(),
         window.get_welcome_as_sidebar(),
@@ -371,7 +371,7 @@ pub(super) fn strip_on_edge(window: &AppWindow, edge: &str) -> bool {
     // panel's column (#616), that 36px band is gone — the panel itself covers
     // the edge, so the central area must expand to the window edge.
     let sftp_took_over = matches!(sftp_merge_state(window), Some((e, false)) if e == edge);
-    (window.get_sidebar_collapsed() && docks(window.get_sidebar_dock()) && !sftp_took_over)
+    (!window.get_monitor_disabled() && window.get_sidebar_collapsed() && docks(window.get_sidebar_dock()) && !sftp_took_over)
         || (window.get_welcome_as_sidebar()
             && window.get_welcome_collapsed()
             && docks(window.get_welcome_sidebar_dock()))

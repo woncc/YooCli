@@ -1,39 +1,49 @@
 use super::*;
 
-/// The sidebar ranges from 160 to 520 logical pixels. Wide views group
-/// adjacent seconds into peak bars; missing intervals stay transparent.
-pub(super) fn chart_minutes(width: f32) -> usize {
-    match width as usize {
-        0..=269 => 1,
-        270..=359 => 2,
-        360..=459 => 5,
-        _ => 10,
-    }
+/// Each 4px slot spans six seconds, independent of the current dock width.
+pub(super) fn chart_seconds(width: f32) -> usize {
+    ((width as usize).saturating_sub(80) / 4).clamp(1, 100) * 6
 }
 
-// Reserve the axis and panel padding. One group occupies five logical pixels.
-pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
-    -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis)
-{
-    let count = ((width as usize).saturating_sub(100) / 5).clamp(1, rx.len());
+pub(super) fn chart_data(
+    rx: &[f32],
+    tx: &[f32],
+    width: f32,
+    latency: bool,
+) -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis) {
+    let count = (chart_seconds(width) / 6).min(rx.len().div_ceil(6));
     let peak = rx.iter().chain(tx).copied().fold(0.0_f32, f32::max);
     let scale = peak.max(if latency { 0.1 } else { 2.0 });
     let project = |values: &[f32]| {
-        let bars = (0..count).map(|i| {
-            let group = &values[i * values.len() / count..(i+1) * values.len() / count];
-            let v = group.iter().copied().fold(-1.0, f32::max);
-            if v < 0.0 { -1.0 } else { v / scale }
-        }).collect::<Vec<_>>();
+        let bars = (0..count)
+            .map(|i| {
+                let group = &values[i * values.len() / count..(i + 1) * values.len() / count];
+                let v = group.iter().copied().fold(-1.0, f32::max);
+                if v < 0.0 {
+                    -1.0
+                } else {
+                    v / scale
+                }
+            })
+            .collect::<Vec<_>>();
         ModelRc::from(Rc::new(VecModel::from(bars)))
     };
     let label = |v: f32| -> SharedString {
-        if latency { format!("{v:.2} ms").into() }
-        else { format_bytes_per_sec(v.round() as u64).into() }
+        if latency {
+            format!("{v:.2} ms").into()
+        } else {
+            format_bytes_per_sec(v.round() as u64).into()
+        }
     };
-    (project(rx), project(tx), crate::ui::ChartAxis {
-        high: label(scale), middle: label(scale / 2.0),
-        zero: if latency { "0 ms" } else { "0 B/s" }.into(),
-    })
+    (
+        project(rx),
+        project(tx),
+        crate::ui::ChartAxis {
+            high: label(scale),
+            middle: label(scale / 2.0),
+            zero: if latency { "0 ms" } else { "0 B/s" }.into(),
+        },
+    )
 }
 
 /// One collapsed sidebar row for all GPUs.

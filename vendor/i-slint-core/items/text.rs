@@ -766,6 +766,7 @@ pub struct TextInput {
     pub syntax_source: Property<SharedString>,
     pub syntax_spans: Property<SharedString>,
     pub line_number_width: Property<LogicalLength>,
+    pub gutter_selection: Callback<(i32, i32)>,
     pub text: Property<SharedString>,
     pub font_family: Property<SharedString>,
     pub font_size: Property<LogicalLength>,
@@ -920,6 +921,14 @@ impl Item for TextInput {
             } => {
                 let (clicked_offset, clicked_affinity) =
                     self.byte_offset_for_position(*position, window_adapter, self_rc);
+                if self.line_number_width().get() > 0. {
+                    self.as_ref().pressed.set(1);
+                    if !window_adapter.window().0.context().0.modifiers.get().shift() {
+                        self.as_ref().anchor_position_byte_offset.set(clicked_offset as i32);
+                    }
+                    self.select_gutter_lines(clicked_offset);
+                    return InputEventResult::GrabMouse;
+                }
                 let clicked_offset = clicked_offset as i32;
                 self.as_ref().pressed.set((click_count % 3) + 1);
 
@@ -978,6 +987,10 @@ impl Item for TextInput {
                 if pressed > 0 {
                     let (clicked_offset, clicked_affinity) =
                         self.byte_offset_for_position(*position, window_adapter, self_rc);
+                    if self.line_number_width().get() > 0. {
+                        self.select_gutter_lines(clicked_offset);
+                        return InputEventResult::GrabMouse;
+                    }
                     self.set_cursor_position_with_affinity(
                         clicked_offset as i32,
                         clicked_affinity,
@@ -2242,6 +2255,21 @@ impl TextInput {
             window_adapter,
             self_rc,
         )
+    }
+
+    // The gutter uses the same wrapping, viewport and renderer hit test as the
+    // editable input. Extend its logical selection through the final newline.
+    fn select_gutter_lines(self: Pin<&Self>, offset: usize) {
+        let text = self.text();
+        let anchor = (self.anchor_position_byte_offset().max(0) as usize).min(text.len());
+        let focus = offset.min(text.len());
+        let start = text.as_bytes()[..anchor.min(focus)].iter()
+            .rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let last = anchor.max(focus);
+        let end = text.as_bytes()[last..].iter()
+            .position(|&b| b == b'\n').map_or(text.len(), |i| last + i + 1);
+        let pair = if focus < anchor { (end as i32, start as i32) } else { (start as i32, end as i32) };
+        Self::FIELD_OFFSETS.gutter_selection().apply_pin(self).call(&pair);
     }
 
     pub fn byte_offset_for_position(

@@ -239,6 +239,8 @@ pub struct ConfigFile {
     pub prefer_local_speed: bool,
     #[serde(default)]
     pub hide_shell_latency: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_monitor_sections: Vec<String>,
     #[serde(default)]
     pub alt_history: bool,
     #[serde(default)]

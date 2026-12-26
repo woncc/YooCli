@@ -525,7 +525,7 @@ async fn run_sftp(
     }
     // Share the session + connection so transfers can run on their own task,
     // leaving the command loop free to list/switch directories meanwhile (#116-2).
-    let sftp = std::sync::Arc::new(sftp);
+    let mut sftp = std::sync::Arc::new(sftp);
     let source = format!("{}\0{}\0{}\0{}", session.id, addr, user, elevation.label());
     let handle = std::sync::Arc::new(SftpLink::new(handle, elevation, source));
 
@@ -560,7 +560,8 @@ async fn run_sftp(
         t("SFTP 加载", "SFTP loading"),
         home
     )));
-    match list_dir_impl(&sftp, &home).await {
+    let mut current_dir = home.clone();
+    match browse_dir(&sftp, &home).await {
         Ok(entries) => {
             // Prefer painting names with the listing: wait briefly for the
             // connect-time full getent dump that started above.
@@ -640,6 +641,7 @@ async fn run_sftp(
             SftpCommand::Close => break,
 
             SftpCommand::EnrichEntries { path, entries } => {
+                if path != current_dir { continue; }
                 let (entries, _) = enrich_entries_with_owners(&handle, &owner_cache, entries).await;
                 // Repaint when any name is available — the deferred home listing
                 // already painted with numbers/placeholders.
@@ -649,13 +651,15 @@ async fn run_sftp(
             }
 
             SftpCommand::ListDir(path) => {
+                let path = navigation_path(&current_dir, &home, &path);
                 let _ = events.send(SessionEvent::SftpStatus(format!(
                     "{} {}...",
                     t("加载", "Loading"),
                     path
                 )));
-                match list_dir_impl(&sftp, &path).await {
+                match navigate_dir(&handle, &mut sftp, &path).await {
                     Ok(entries) => {
+                        current_dir.clone_from(&path);
                         publish_dir_entries(&handle, &owner_cache, &names_ready_rx, &events, path.clone(), entries)
                             .await;
                         let _ = events.send(SessionEvent::SftpStatus(path));
@@ -669,7 +673,7 @@ async fn run_sftp(
             // Path completion: folder names only. No navigation, status line or
             // tree round-trip — the panel must stay exactly where it is.
             SftpCommand::PeekDir(path) => {
-                let names = match list_dir_impl(&sftp, &path).await {
+                let names = match browse_dir(&sftp, &path).await {
                     Ok(entries) => entries
                         .into_iter()
                         .filter(|entry| entry.is_dir)
@@ -702,8 +706,9 @@ async fn run_sftp(
                     t("加载", "Loading"),
                     path
                 )));
-                match list_dir_impl(&sftp, &path).await {
+                match navigate_dir(&handle, &mut sftp, &path).await {
                     Ok(entries) => {
+                        current_dir.clone_from(&path);
                         publish_dir_entries(&handle, &owner_cache, &names_ready_rx, &events, path.clone(), entries)
                             .await;
                         let _ = events.send(SessionEvent::SftpStatus(path.clone()));
@@ -1527,7 +1532,7 @@ async fn run_sftp(
                 // works on an empty dir, so an uploaded folder couldn't be
                 // deleted); files via remove_file.
                 let is_dir = sftp
-                    .metadata(&path)
+                    .symlink_metadata(&path)
                     .await
                     .ok()
                     .map(|m| (m.permissions.unwrap_or(0) & 0o170_000) == 0o040_000)
@@ -1828,6 +1833,7 @@ async fn run_sftp(
                 let name = base_name(&remote);
                 match write_text_file(&sftp, &remote, &content).await {
                     Ok(_) => {
+                        let _ = events.send(SessionEvent::SftpFileSaved { path: remote.clone(), content });
                         let _ = events.send(SessionEvent::SftpStatus(format!(
                             "{}: {}",
                             t("已保存", "Saved"),
@@ -3152,13 +3158,177 @@ async fn stage_remote_for_copy(
 
 /// A friendlier message for a failed directory listing, calling out the common
 /// permission-denied case explicitly rather than dumping the raw error (#112).
-fn list_error_msg(path: &str, e: &impl std::fmt::Display) -> String {
-    let raw = e.to_string();
-    let low = raw.to_lowercase();
-    if low.contains("permission") || low.contains("denied") {
-        format!("{}: {}", t("权限不足,无法访问", "Permission denied"), path)
-    } else {
-        format!("{} {}: {}", t("无法访问", "Cannot open"), path, raw)
+fn navigation_path(current: &str, home: &str, input: &str) -> String {
+    let (base, rest) = match input {
+        "~" => (home, ""),
+        s if s.starts_with("~/") => (home, &s[2..]),
+        s if s.starts_with('/') => ("", s),
+        s => (current, s),
+    };
+    let mut parts = Vec::new();
+    for component in base.split('/').chain(rest.split('/')) {
+        match component {
+            "" | "." => (),
+            ".." => {
+                parts.pop();
+            }
+            name => parts.push(name),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+fn channel_failed(e: &anyhow::Error) -> bool {
+    match e.downcast_ref::<SftpError>() {
+        Some(SftpError::IO(_) | SftpError::Timeout) => true,
+        Some(SftpError::Status(s)) => matches!(
+            s.status_code,
+            StatusCode::NoConnection | StatusCode::ConnectionLost
+        ),
+        Some(SftpError::UnexpectedBehavior(msg)) => {
+            msg.contains("SendError") || msg.contains("RecvError") || msg.contains("closed")
+        }
+        _ => false,
+    }
+}
+
+// Retry only a read, once. Transfers keep their own Arc to the original session.
+async fn navigate_dir(
+    link: &SftpLink,
+    sftp: &mut Arc<SftpSession>,
+    path: &str,
+) -> Result<Vec<RemoteEntry>> {
+    match browse_dir(sftp, path).await {
+        Err(err) if channel_failed(&err) => {
+            let stream =
+                crate::ssh::network_stage("reopen SFTP", link.elevation.open_stream(&link.handle))
+                    .await?;
+            *sftp = Arc::new(
+                crate::ssh::network_stage("SFTP handshake", SftpSession::new(stream)).await?,
+            );
+            browse_dir(sftp, path).await
+        }
+        result => result,
+    }
+}
+
+fn list_error_msg(path: &str, e: &anyhow::Error) -> String {
+    let reason = match e.downcast_ref::<SftpError>() {
+        Some(SftpError::Status(s)) if s.status_code == StatusCode::PermissionDenied => {
+            t("权限不足", "Permission denied")
+        }
+        Some(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
+            t("路径不存在或链接已失效", "Path not found or broken link")
+        }
+        _ if channel_failed(e) => t(
+            "SFTP 通道已断开，请重新连接",
+            "SFTP channel lost, please reconnect",
+        ),
+        _ => return format!("{} {}: {e:#}", t("无法访问", "Cannot open"), path),
+    };
+    format!("{reason}: {path}")
+}
+
+// Follow directory links only for browsing. Recursive transfers and deletes
+// must keep using the lstat-like attributes from the original listing.
+async fn browse_dir(sftp: &SftpSession, path: &str) -> Result<Vec<RemoteEntry>> {
+    let mut entries = list_dir_impl(sftp, path).await?;
+    futures::stream::iter(entries.iter_mut().filter(|e| e.file_type == "symlink"))
+        .for_each_concurrent(8, |entry| async move {
+            entry.is_dir = sftp
+                .metadata(&entry.full_path)
+                .await
+                .is_ok_and(|m| m.is_dir());
+        })
+        .await;
+    entries.sort_by_key(|entry| !entry.is_dir);
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    // OpenSSH's real SFTP subsystem over a private socket pair. No sshd,
+    // credentials, or access to an existing server is needed.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn openssh_nested_directories_and_links_are_browsable_but_not_recursive() {
+        use std::os::{
+            fd::OwnedFd,
+            unix::{fs::symlink, net::UnixStream},
+        };
+        use std::process::Command;
+        let root = std::env::temp_dir().join(format!("yoocli-sftp-{}", Uuid::new_v4()));
+        let nested = root.join("a b/#中文%");
+        std::fs::create_dir_all(&nested).unwrap();
+        symlink(&nested, root.join("link")).unwrap();
+        symlink(root.join("missing"), root.join("dangling")).unwrap();
+        let (socket, peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let mut child = Command::new("/usr/libexec/sftp-server")
+            .stdin(OwnedFd::from(peer.try_clone().unwrap()))
+            .stdout(OwnedFd::from(peer))
+            .spawn()
+            .unwrap();
+        let client = SftpSession::new(tokio::net::UnixStream::from_std(socket).unwrap())
+            .await
+            .unwrap();
+        let path = root.to_str().unwrap();
+        let items = browse_dir(&client, path).await.unwrap();
+        let link = items.iter().find(|e| e.name == "link").unwrap();
+        assert!(link.is_dir);
+        assert!(!items.iter().find(|e| e.name == "dangling").unwrap().is_dir);
+        assert!(browse_dir(&client, &link.full_path)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(browse_dir(&client, nested.to_str().unwrap())
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(
+            !list_dir_impl(&client, path)
+                .await
+                .unwrap()
+                .iter()
+                .find(|e| e.name == "link")
+                .unwrap()
+                .is_dir
+        );
+        let err = browse_dir(&client, &format!("{path}/missing"))
+            .await
+            .err()
+            .unwrap();
+        assert!(!channel_failed(&err));
+        assert!(
+            matches!(err.downcast_ref::<SftpError>(), Some(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile)
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let err = browse_dir(&client, path).await.err().unwrap();
+        assert!(channel_failed(&err), "{err:#}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remote_paths_preserve_literal_names_and_clamp_at_root() {
+        let resolve = |p| navigation_path("/a/b/", "/home/test", p);
+        assert_eq!(resolve("../../../../"), "/");
+        assert_eq!(resolve("~"), "/home/test");
+        assert_eq!(resolve("~/c"), "/home/test/c");
+        assert_eq!(resolve("./d//file %20#中文 "), "/a/b/d/file %20#中文 ");
+        assert_eq!(resolve("/var/../tmp"), "/tmp");
+    }
+
+    #[test]
+    fn errors_retain_their_cause_and_only_transport_loss_is_retried() {
+        let closed = anyhow::Error::from(SftpError::UnexpectedBehavior("SendError: closed".into()))
+            .context("list");
+        assert!(channel_failed(&closed));
+        let denied = anyhow!("server refused access").context("list");
+        assert!(!channel_failed(&denied));
+        assert!(list_error_msg("/a", &denied).contains("server refused access"));
     }
 }
 
@@ -3512,7 +3682,7 @@ async fn resolve_owner_names(
 
 /// List only the subdirectories of `path` (no files). Used to build the tree.
 async fn list_dirs_only_impl(sftp: &SftpSession, path: &str) -> Result<Vec<(String, String)>> {
-    let entries = list_dir_impl(sftp, path).await?;
+    let entries = browse_dir(sftp, path).await?;
     Ok(entries
         .into_iter()
         .filter(|e| e.is_dir)

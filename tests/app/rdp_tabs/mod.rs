@@ -32,6 +32,7 @@ fn window() -> AppWindow {
         title: "New tab".into(),
         title_len: 7,
         kind: "welcome".into(),
+        disconnected: false,
         connected: false,
         local: false,
     });
@@ -67,6 +68,7 @@ fn add_tab(ui: &AppWindow, id: &str) {
         title: "Windows box".into(),
         title_len: 11,
         kind: "rdp".into(),
+        disconnected: false,
         connected: true,
         local: false,
     });

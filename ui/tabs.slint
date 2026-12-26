@@ -9,6 +9,7 @@ export struct TabInfo {
     kind: string,   // welcome, picker, terminal, rdp or editor
     // terminal: session connected. editor: no unsaved edits.
     connected: bool,
+    disconnected: bool,
     // terminal: a local shell, which can save the ssh it runs (#501).
     local: bool,
 }
@@ -143,9 +144,9 @@ component SingleTab inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: 4px;
             // Editor tabs (#494): accent while there are unsaved edits.
-            background: info.kind == "welcome" ? Theme.text-muted
+            background: info.kind == "welcome" || info.kind == "picker" ? Theme.text-muted
                 : info.kind == "editor" ? (info.connected ? Theme.text-muted : Theme.accent)
-                : (info.connected ? Theme.success : Theme.warning);
+                : (info.connected ? Theme.success : info.disconnected ? Theme.danger : Theme.warning);
         }
 
         title-text := Text {

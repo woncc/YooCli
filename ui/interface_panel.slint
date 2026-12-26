@@ -912,6 +912,8 @@ export component InterfacePanel inherits Rectangle {
     callback set-local-panel(bool);
     in property <bool> local-latency: true;
     callback set-local-latency(bool);
+    in property <[bool]> monitor-hidden: [false,false,false,false,false,false,false];
+    callback toggle-monitor-section(int, bool);
     in property <bool> hide-shell-latency: false;
     callback set-hide-shell-latency(bool);
     in property <bool> alt-history: false;
@@ -3796,6 +3798,55 @@ export component InterfacePanel inherits Rectangle {
                 }
                 SectionHeader { text: root.lang-en ? "SIDEBARS" : "侧栏"; height: 24px; }
                 SettingRow {
+                    label: root.lang-en ? "Hide the resource sidebar completely" : "完全隐藏资源视图侧栏";
+                    Switch {
+                        on: root.monitor-hidden[0];
+                        toggled(v) => { root.toggle-monitor-section(0, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide CPU, memory, swap and GPU" : "隐藏 CPU、内存、交换和 GPU";
+                    Switch {
+                        on: root.monitor-hidden[1];
+                        toggled(v) => { root.toggle-monitor-section(1, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide server traffic" : "隐藏服务器网速";
+                    Switch {
+                        on: root.monitor-hidden[2];
+                        toggled(v) => { root.toggle-monitor-section(2, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide SSH latency" : "隐藏 SSH 延迟";
+                    Switch {
+                        on: root.monitor-hidden[3];
+                        toggled(v) => { root.toggle-monitor-section(3, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide top four processes" : "隐藏 CPU 占用前四的进程";
+                    Switch {
+                        on: root.monitor-hidden[4];
+                        toggled(v) => { root.toggle-monitor-section(4, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide disk usage and paths" : "隐藏磁盘容量与路径";
+                    Switch {
+                        on: root.monitor-hidden[5];
+                        toggled(v) => { root.toggle-monitor-section(5, v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Hide local traffic" : "隐藏本机网速";
+                    Switch {
+                        on: root.monitor-hidden[6];
+                        toggled(v) => { root.toggle-monitor-section(6, v); }
+                    }
+                }
+                SettingRow {
                     label: root.lang-en ? "Collapse the resource panel by default" : "默认收起资源视图面板";
                     Switch {
                         on: root.collapse-sidebar-default;
@@ -3843,16 +3894,16 @@ export component InterfacePanel inherits Rectangle {
                 // Welcome page as a sidebar — lived on its own "Welcome page"
                 // settings page before; it is a sidebar option like the rest.
                 SettingRow {
-                    label: root.lang-en ? "Show the welcome page as a sidebar" : "欢迎页设为侧栏";
+                    label: root.lang-en ? "Hide the Quick connect sidebar" : "完全隐藏快速连接侧栏";
                     desc: root.lang-en
-                        ? "Dock the session list on the left and keep new tabs available in the center."
-                        : "将会话列表停靠在左侧，仍可在中央区域新建标签页。";
+                        ? "Remove the sidebar and its collapsed strip. Quick connect stays available on new tabs."
+                        : "不保留折叠条，新标签页仍可快速连接和管理会话。";
                     Switch {
-                        on: root.welcome-as-sidebar;
+                        on: !root.welcome-as-sidebar;
                         // Applying this binding destroys/recreates the Welcome
                         // subtree. Rust defers that work until this Switch
                         // callback has returned, so do not mutate it here (#323).
-                        toggled(v) => { root.set-welcome-as-sidebar(v); }
+                        toggled(v) => { root.set-welcome-as-sidebar(!v); }
                     }
                 }
                 SettingRow {

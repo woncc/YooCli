@@ -637,7 +637,7 @@ pub(super) fn start(win: &AppWindow, host: &Arc<Mutex<RdpHost>>, tab_id: &str) {
         row.status = t("正在连接…", "Connecting…").into();
         row.detail = String::new().into();
     });
-    set_tab_connected(win, tab_id, false);
+    set_tab_connected(win, tab_id, false, false);
     // The panel goes back to "connecting" with the session: the last run's
     // frame rate and throughput belong to a connection that no longer exists.
     note_status(host, tab_id, |status| {
@@ -710,7 +710,7 @@ pub(super) fn start(win: &AppWindow, host: &Arc<Mutex<RdpHost>>, tab_id: &str) {
                         row.status = t("远程桌面运行中", "Remote desktop running").into();
                         row.detail = String::new().into();
                     });
-                    set_tab_connected(&win, &tab_id, true);
+                    set_tab_connected(&win, &tab_id, true, false);
                     note_status(&host, &tab_id, |status| {
                         status.state = 1;
                         status.resolution = format!("{width} × {height}");
@@ -765,7 +765,7 @@ pub(super) fn start(win: &AppWindow, host: &Arc<Mutex<RdpHost>>, tab_id: &str) {
                     let mut ended = false;
                     update_row(&win, &tab_id, |row| ended = end_row(row));
                     if ended {
-                        set_tab_connected(&win, &tab_id, false);
+                        set_tab_connected(&win, &tab_id, false, true);
                     }
                 }
                 rdp_live::Event::Failed(message) => {
@@ -1150,7 +1150,7 @@ pub(super) fn disconnect(win: &AppWindow, host: &Arc<Mutex<RdpHost>>, tab_id: &s
             row.detail = t("已手动断开", "Disconnected from the tab").into();
         });
     }
-    set_tab_connected(win, tab_id, false);
+    set_tab_connected(win, tab_id, false, true);
 }
 
 /// Tab closed: forget the session and hang up.
@@ -1180,7 +1180,7 @@ fn fail(win: &AppWindow, tab_id: &str, message: String) {
         row.status = t("无法连接远程桌面", "Could not connect to the remote desktop").into();
         row.detail = message.clone().into();
     });
-    set_tab_connected(win, tab_id, false);
+    set_tab_connected(win, tab_id, false, true);
 }
 
 /// Show a session the far side ended, and say whether the row was still there
@@ -1350,12 +1350,13 @@ fn update_row(win: &AppWindow, tab_id: &str, mut mutate: impl FnMut(&mut RdpTabS
 
 /// Flip the tab's status dot. The strip renders per-pane snapshots, so both the
 /// window model and every pane's copy have to be updated (as session events do).
-fn set_tab_connected(win: &AppWindow, tab_id: &str, connected: bool) {
+fn set_tab_connected(win: &AppWindow, tab_id: &str, connected: bool, disconnected: bool) {
     let apply = |model: &VecModel<TabInfo>| {
         for i in 0..model.row_count() {
             if let Some(mut row) = model.row_data(i) {
                 if row.id.as_str() == tab_id {
-                    if row.connected != connected {
+                    if row.connected != connected || row.disconnected != disconnected {
+                        row.disconnected = disconnected;
                         row.connected = connected;
                         model.set_row_data(i, row);
                     }

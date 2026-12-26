@@ -12,6 +12,53 @@ pub(super) fn clear_remote_files(t: &mut TerminalState) {
     t.sftp_status = "".into();
 }
 
+pub(super) fn set_tab_state(win: &AppWindow, tab_id: &str, state: u8) {
+    let tabs_rc = win.get_tabs();
+    let mutator = |t: &mut TabInfo| {
+        t.connected = state == 1;
+        t.disconnected = state == 2;
+    };
+    let tabs = tabs_rc
+        .as_any()
+        .downcast_ref::<VecModel<TabInfo>>()
+        .expect("tabs model must be a VecModel");
+
+    for i in 0..tabs.row_count() {
+        if let Some(mut row) = tabs.row_data(i) {
+            if row.id.as_str() == tab_id {
+                mutator(&mut row);
+                tabs.set_row_data(i, row);
+                break;
+            }
+        }
+    }
+    // The per-pane tab strips (v0.5 split panes) render snapshots copied from
+    // `tabs_model`, so they don't track this change on their own — propagate
+    // it into each pane's tab sub-model too (e.g. so the connected dot turns
+    // green without needing a tab switch).
+    let panes = win.get_panes();
+    if let Some(pm) = panes.as_any().downcast_ref::<VecModel<PaneInfo>>() {
+        for pi in 0..pm.row_count() {
+            let Some(pane) = pm.row_data(pi) else {
+                continue;
+            };
+            let Some(tm) = pane.tabs.as_any().downcast_ref::<VecModel<TabInfo>>() else {
+                continue;
+            };
+            for ti in 0..tm.row_count() {
+                if let Some(mut row) = tm.row_data(ti) {
+                    if row.id.as_str() == tab_id {
+                        mutator(&mut row);
+                        tm.set_row_data(ti, row);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+}
+
 pub(super) fn apply_session_event_to_window(
     win: &AppWindow,
     editor: &EditorWindow,
@@ -24,13 +71,8 @@ pub(super) fn apply_session_event_to_window(
     local: &LocalSnap,
     local_net_hist: &NetHist,
 ) {
-    let tabs_rc = win.get_tabs();
     let terminals_rc = win.get_terminals();
     // `ModelRc::as_any` lets us downcast to the concrete `VecModel<T>`.
-    let tabs = tabs_rc
-        .as_any()
-        .downcast_ref::<VecModel<TabInfo>>()
-        .expect("tabs model must be a VecModel");
     let terminals = terminals_rc
         .as_any()
         .downcast_ref::<VecModel<TerminalState>>()
@@ -47,42 +89,6 @@ pub(super) fn apply_session_event_to_window(
             }
         }
     };
-    let update_tab = |mutator: &dyn Fn(&mut TabInfo)| {
-        for i in 0..tabs.row_count() {
-            if let Some(mut row) = tabs.row_data(i) {
-                if row.id.as_str() == tab_id {
-                    mutator(&mut row);
-                    tabs.set_row_data(i, row);
-                    break;
-                }
-            }
-        }
-        // The per-pane tab strips (v0.5 split panes) render snapshots copied from
-        // `tabs_model`, so they don't track this change on their own — propagate
-        // it into each pane's tab sub-model too (e.g. so the connected dot turns
-        // green without needing a tab switch).
-        let panes = win.get_panes();
-        if let Some(pm) = panes.as_any().downcast_ref::<VecModel<PaneInfo>>() {
-            for pi in 0..pm.row_count() {
-                let Some(pane) = pm.row_data(pi) else {
-                    continue;
-                };
-                let Some(tm) = pane.tabs.as_any().downcast_ref::<VecModel<TabInfo>>() else {
-                    continue;
-                };
-                for ti in 0..tm.row_count() {
-                    if let Some(mut row) = tm.row_data(ti) {
-                        if row.id.as_str() == tab_id {
-                            mutator(&mut row);
-                            tm.set_row_data(ti, row);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    };
-
     match event {
         SessionEvent::Status(status) => {
             update_terminal(&|t| t.status = status.clone().into());
@@ -98,12 +104,25 @@ pub(super) fn apply_session_event_to_window(
             if win.get_active_tab_id().as_str() == tab_id {
                 collapse_home_after_connect(win);
             }
-            update_tab(&|t| t.connected = true);
+            set_tab_state(win, tab_id, 1);
             update_terminal(&|t| {
                 t.disconnected_at = Default::default();
                 t.status = crate::i18n::t("已连接", "Connected").into();
             });
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                // Keep the frozen sample if a reconnect attempt fails. Only a
+                // successful handshake starts a fresh history for the new SSH link.
+                if st.frozen_at.is_some() {
+                    *st = TabStatus {
+                        is_ssh: true, ssh_port: st.ssh_port,
+                        term_type: std::mem::take(&mut st.term_type),
+                        host: std::mem::take(&mut st.host),
+                        user: std::mem::take(&mut st.user),
+                        session_id: std::mem::take(&mut st.session_id),
+                        selected_iface: std::mem::take(&mut st.selected_iface),
+                        ..Default::default()
+                    };
+                }
                 st.state = 1;
             }
             if win.get_sync_input() { win.invoke_validate_sync(tab_id.into()); }
@@ -147,7 +166,7 @@ pub(super) fn apply_session_event_to_window(
                 local,
                 local_net_hist,
             );
-            update_tab(&|t| t.connected = false);
+            set_tab_state(win, tab_id, 2);
             update_terminal(&|t| {
                 if ssh {
                     t.disconnected_at = disconnected_at.clone().into();
@@ -159,7 +178,10 @@ pub(super) fn apply_session_event_to_window(
             });
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 2;
-                if !st.is_local && !st.is_rdp {
+                if st.is_ssh && (st.sampled || st.rtt_hist.len() > 0) {
+                    st.frozen_at.get_or_insert_with(std::time::Instant::now);
+                    st.disconnecting = false;
+                } else if !st.is_local && !st.is_rdp {
                     *st = TabStatus {
                         state: 2,
                         is_ssh: st.is_ssh,
@@ -208,6 +230,7 @@ pub(super) fn apply_session_event_to_window(
                 if let Some(sys) = sys {
                     st.sys = sys;
                 } else {
+                    st.sampled = true;
                     st.load_one = load_one;
                     st.cpu = cpu_percent;
                     st.mem_used_kib = mem_used_kib;
@@ -235,7 +258,7 @@ pub(super) fn apply_session_event_to_window(
             procs,
         } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
-                if st.state == 2 { return; }
+                if st.state == 2 || st.frozen_at.is_some() { return; }
                 if !current_user.is_empty() {
                     st.user = current_user;
                 }
@@ -247,7 +270,7 @@ pub(super) fn apply_session_event_to_window(
         }
         SessionEvent::GpuStats { gpus } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
-                if st.state == 2 { return; }
+                if st.state == 2 || st.frozen_at.is_some() { return; }
                 st.gpus = gpus;
             }
             if win.get_active_tab_id().as_str() == tab_id
@@ -281,17 +304,8 @@ pub(super) fn apply_session_event_to_window(
         }
 
         // --- SFTP events ---------------------------------------------------
-        SessionEvent::CwdChanged(path) => {
-            if !win.get_sftp_enabled() || !win.get_sftp_follow_cd() {
-                return;
-            }
-            // Just update the displayed path; the pump thread already sent
-            // SftpCommand::ListDir so a SftpEntries event is inbound.
-            update_terminal(&|t| {
-                t.sftp_path = path.clone().into();
-                t.sftp_loading = true;
-            });
-        }
+        // A cwd report is only a request. Commit the path and listing together.
+        SessionEvent::CwdChanged(_) => {}
         SessionEvent::SftpEntries { path, entries } => {
             let mut slint_entries: Vec<SftpEntry> = entries
                 .iter()
@@ -416,6 +430,9 @@ pub(super) fn apply_session_event_to_window(
                 t.sftp_status = msg.clone().into();
                 t.sftp_loading = false;
             });
+        }
+        SessionEvent::SftpFileSaved { path, content } => {
+            win.invoke_editor_doc_saved(tab_id.into(), path.into(), content.into());
         }
         SessionEvent::SftpFileText {
             path,
