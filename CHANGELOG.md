@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.20] - 2026-12-26
+
+**终端末尾输出与串口重连**
+
+- 修复反复调整窗口大小时旧滚动区域可能覆盖末尾几行的问题。行尾写满后，后续字符能正常折行。处理非 SSH 会话断开时，保留与断开事件同批到达的最后一段输出。
+- 串口标签右键菜单支持断开和重新连接，释放端口后再重连，保留屏幕、回滚历史和会话日志。
+- 开启右键复制粘贴后，即使 Vim 接管鼠标也能右键复制选区或粘贴。Shift + 右键仍可打开菜单，默认鼠标行为不变。
+- 修复折叠嵌套分组后留下的空白，提高自定义壁纸上菜单的可读性。修复部分 Windows 软件渲染窗口最大化或还原后的绘制偏移。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.20</summary>
+
+- Fixed lost lines after repeated resizes with old scroll margins and preserved wrapping at the right edge. Non-SSH sessions now keep output received in the same batch as a disconnect.
+- Disconnect and reconnect a serial port from its tab menu while keeping the screen, scrollback and session log. Reconnection becomes available after the port is released.
+- Opt-in right-click copy and paste now work in mouse-tracking apps such as Vim. Shift + right-click opens the menu.
+- Removed gaps under collapsed folders, improved menu contrast over wallpapers and corrected a Windows software rendering offset after window changes.
+
+Windows x64 (MSI / ZIP) and Apple Silicon (DMG / ZIP).
+
+</details>
+
 ## [0.8.19] - 2026-12-25
 
 **修复 macOS 终端粘贴快捷键**
