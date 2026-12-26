@@ -1753,12 +1753,13 @@ export component SftpPanel inherits Rectangle {
 
     // Keep the editable path bar in sync when the directory changes elsewhere
     // (tree click, file double-click, terminal cd) (#54).
-    // Keep the committed directory visible until the requested listing arrives.
-    // Background transfer status changes must not erase an in-progress path edit.
-    function submit-path(path: string) {
-        root.navigate(path);
+    // Restore the last listing only on a failed directory request. Ordinary
+    // status updates and pending navigation must leave completion text intact.
+    in property <int> navigation-errors;
+    changed navigation-errors => {
         root.toolbar-path-text = root.current-path;
         root.pane-path-text = root.current-path;
+        root.suggest-open = false;
     }
     changed current-path => {
         root.toolbar-path-text = root.current-path;
@@ -1800,7 +1801,7 @@ export component SftpPanel inherits Rectangle {
         }
         root.suggest-open = false;
         if (go) {
-            root.submit-path(root.suggestions[index].path);
+            root.navigate(root.suggestions[index].path);
         } else if (drill) {
             // Keep the list open on the folder just completed.
             root.suggest-open = true;
@@ -2104,7 +2105,7 @@ export component SftpPanel inherits Rectangle {
                             }
                             accepted => {
                                 root.suggest-open = false;
-                                root.submit-path(self.text);
+                                root.navigate(self.text);
                             }
                         }
                         }
@@ -2153,7 +2154,7 @@ export component SftpPanel inherits Rectangle {
                             clicked => {
                                 path-input.select-all();
                                 path-input.paste();
-                                root.submit-path(path-input.text);
+                                root.navigate(path-input.text);
                             }
                         }
                         Text { text: "\u{E14F}"; font-family: "Material Icons";
@@ -2379,7 +2380,7 @@ export component SftpPanel inherits Rectangle {
                             }
                             accepted => {
                                 root.suggest-open = false;
-                                root.submit-path(self.text);
+                                root.navigate(self.text);
                             }
                         }
                         }
@@ -2444,7 +2445,7 @@ export component SftpPanel inherits Rectangle {
                                         clicked => {
                                             compact-path-input.select-all();
                                             compact-path-input.paste();
-                                            root.submit-path(compact-path-input.text);
+                                            root.navigate(compact-path-input.text);
                                         }
                                     }
                                 }
@@ -2740,7 +2741,7 @@ export component SftpPanel inherits Rectangle {
                                 }
                                 accepted => {
                                     root.suggest-open = false;
-                                    root.submit-path(self.text);
+                                    root.navigate(self.text);
                                 }
                             }
                             }
@@ -2785,7 +2786,7 @@ export component SftpPanel inherits Rectangle {
                                 clicked => {
                                     pane-path-input.select-all();
                                     pane-path-input.paste();
-                                    root.submit-path(pane-path-input.text);
+                                    root.navigate(pane-path-input.text);
                                 }
                             }
                             Text { text: "\u{E14F}"; font-family: "Material Icons";

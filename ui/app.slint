@@ -94,6 +94,7 @@ export struct TerminalState {
     sftp-all-entries: [SftpEntry],
     sftp-filter: string,        // remote name filter; "" = show everything
     sftp-status: string,
+    sftp-navigation-errors: int,
     sftp-loading: bool,
     sftp-tree-nodes: [SftpTreeNode],
     sftp-selected-count: int,   // checked entries in the SFTP panel (#100)
@@ -3274,6 +3275,7 @@ export component AppWindow inherits Window {
                         sftp-suggestions: term.sftp-suggest.entries;
                         sftp-local-suggestions: term.sftp-local-suggest.entries;
                         sftp-status: term.sftp-status;
+                        sftp-navigation-errors: term.sftp-navigation-errors;
                         sftp-loading: term.sftp-loading;
                         sftp-tree-nodes: term.sftp-tree-nodes;
                         sftp-transfer-targets: root.tabs;

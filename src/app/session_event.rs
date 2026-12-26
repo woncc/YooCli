@@ -428,6 +428,7 @@ pub(super) fn apply_session_event_to_window(
             // place so a failed navigation doesn't blank the panel (#112).
             update_terminal(&|t| {
                 t.sftp_status = msg.clone().into();
+                t.sftp_navigation_errors = t.sftp_navigation_errors.wrapping_add(1);
                 t.sftp_loading = false;
             });
         }

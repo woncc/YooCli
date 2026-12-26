@@ -1754,6 +1754,7 @@ pub(super) fn wire_session_callbacks(
                     VecModel::<SftpEntry>::default(),
                 )),
                 sftp_filter: "".into(),
+                sftp_navigation_errors: 0,
                 sftp_status: if has_sftp {
                     t("SFTP 连接中...", "SFTP connecting...").into()
                 } else {

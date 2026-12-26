@@ -356,6 +356,7 @@ export component TerminalView inherits Rectangle {
     in property <[SftpPathSuggestion]> sftp-suggestions;
     in property <[SftpPathSuggestion]> sftp-local-suggestions;
     in property <string>  sftp-status: "";
+    in property <int> sftp-navigation-errors;
     in property <bool>    sftp-loading: false;
     in property <[SftpTreeNode]> sftp-tree-nodes: [];
     in property <[TabInfo]> sftp-transfer-targets: [];
@@ -3075,6 +3076,7 @@ export component TerminalView inherits Rectangle {
             suggestions:   root.sftp-suggestions;
             local-suggestions: root.sftp-local-suggestions;
             status:        root.sftp-status;
+            navigation-errors: root.sftp-navigation-errors;
             loading:       root.sftp-loading;
             tree-nodes:    root.sftp-tree-nodes;
             transfer-targets: root.sftp-transfer-targets;

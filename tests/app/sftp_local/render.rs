@@ -71,6 +71,7 @@ fn terminal(
         sftp_entries: ModelRc::from(Rc::new(VecModel::from(remote_entries))),
         sftp_all_entries: ModelRc::from(Rc::new(VecModel::<SftpEntry>::default())),
         sftp_filter: "".into(),
+        sftp_navigation_errors: 0,
         sftp_status: "/home/me".into(),
         sftp_loading: false,
         sftp_tree_nodes: ModelRc::from(Rc::new(VecModel::default())),
@@ -616,6 +617,24 @@ fn path_completion_popup_renders_under_the_remote_path_bar() {
             ["/home/bob/", "/home/bob/x"],
             "the caret should be at the end of a completed path"
         );
+
+        // A failed request restores the last successful listing, even when
+        // the backing path did not change and there is no new listing event.
+        let model = ui.get_terminals();
+        let mut tab = model.row_data(0).unwrap();
+        window.dispatch_event(WindowEvent::KeyReleased { text: Key::Return.into() });
+        tab.sftp_navigation_errors += 1;
+        model.set_row_data(0, tab);
+        // First update the repeated terminal delegate, then run its change handlers.
+        for _ in 0..2 {
+            render_frame(&window, 1100, 800);
+            slint::platform::update_timers_and_animations();
+        }
+        press(&window, 500.0, 587.0);
+        release(&window, 500.0, 587.0);
+        window.dispatch_event(WindowEvent::KeyPressed { text: Key::Return.into() });
+        assert_eq!(picked.borrow().len(), 3);
+        assert_eq!(picked.borrow().last().unwrap(), "/home/me");
     })
     .join()
     .unwrap();
