@@ -1,5 +1,26 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.24] - 2026-12-27
+
+**监控侧栏布局与图表可读性**
+
+- 「系统信息」按钮横跨整栏。点击「内存」或「CPU」可切换进程排名，点击「命令」表头可打开完整进程列表。
+- 上传、下载和 SSH 延迟采用不同颜色。上传与下载柱重叠时分段显示，避免混色。刻度使用简写，流量和容量读数保留更多小数。
+- 磁盘占用色条限于右侧容量列，长路径更容易辨认。监控与快速连接停靠在同一侧时，可以滚动到磁盘区并拖动路径排序。
+- 新配置的监控侧栏默认宽度为 257 逻辑像素，已有配置保留原来的宽度。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.24</summary>
+
+- System information now spans the sidebar. Click Memory or CPU to change the process ranking, or click the Command heading to open the full process list.
+- Upload, download and SSH latency use distinct colors. Overlapping traffic bars now show separate segments. Shorter axis labels leave more room for the charts, and rate and capacity readings retain more precision.
+- Disk usage bars stay in the capacity column so paths remain legible. When Quick connect shares the same edge, scroll down to the disks and drag mount points to reorder them.
+- The monitor sidebar starts at 257 logical pixels in new profiles. Existing profiles keep their saved width.
+
+</details>
+
 ## [0.8.23] - 2026-12-26
 
 **监控图表、挂载路径排序与独立窗口**

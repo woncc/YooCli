@@ -17,7 +17,7 @@
 
 Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
-[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.23](https://github.com/woncc/YooCli/releases/tag/v0.8.23) · [Changelog](./CHANGELOG.md)
+[Download for Windows x64 or macOS ARM64](https://github.com/woncc/YooCli/releases/latest) · [What’s new in v0.8.24](https://github.com/woncc/YooCli/releases/tag/v0.8.24) · [Changelog](./CHANGELOG.md)
 
 ![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
@@ -26,7 +26,7 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 | Task | How it works |
 | --- | --- |
 | Preview settings beside your terminal | Move the Settings window to the side while changing fonts, themes or panels. Click Settings again to bring it forward, or press Esc to close it. |
-| Track resource usage | Each chart column represents a second. Widen the sidebar to see up to ten minutes. Click **Memory** or **CPU%** to rank the top four processes. Drag mount points to the insertion line to save their order per session. |
+| Track resource usage | Each chart column represents a second. Widen the sidebar to see up to ten minutes. Click **Memory** or **CPU** to rank the top four processes. Click the **Command** heading to open the full process list. Drag mount points to the insertion line to save their order per session. |
 | Browse remote folders | Page through files with PgUp / PgDn and go up with Backspace. Choose whether SFTP starts expanded for new SSH connections. Right-click an SSH tab to copy its host address. |
 | Open several hosts together | Click **+**. In Quick connect or Recent connections, click to select or double-click to open. Check several rows and choose **Open selected** to keep the current pane layout. |
 | Switch between panes | Click **⌄** on any tab bar to jump to any tab in the window. Drag a tab out to inherit the full source window’s size and focus mode. |
