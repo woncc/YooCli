@@ -1,5 +1,26 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.21] - 2026-12-26
+
+**工作区布局、SSH 监控与 SFTP 编辑**
+
+- 快速连接和资源侧栏可以分别完全隐藏。同时隐藏后，标题栏、标签页、命令栏与 SFTP 仍能正常使用。
+- 资源面板新增 CPU 占用最高的四个进程和分区显隐设置。网速图用半透明柱叠加上下行，拉宽后可回看最多十分钟的采样。SSH 断线后保留资源快照，连接中、在线和断线分别用橙黄、绿、红表示。
+- 收起的 SFTP 面板可以点击整条展开，不再触发下方工具提示。窄窗口展开目录树时仍显示路径栏。目录读取成功后才同步路径和文件列表，支持进入目录链接，通道失效时自动重试一次读取。
+- 内置编辑器标签支持 Ctrl+S 保存、Ctrl+W 关闭和独立的撤销、恢复历史。点击、拖动或按住 Shift 点击行号即可选择整行。远端确认写入后才清除对应的修改标记。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.21</summary>
+
+- Hide Quick Connect and the resource sidebar independently without entering focus mode.
+- See the top four CPU consumers and choose which monitoring sections to show. Fixed-width traffic bars overlap to show both directions. Widen the sidebar to see up to ten minutes of history. SSH tabs retain the last resource snapshot on disconnect and use amber, green and red status indicators.
+- Click anywhere on a collapsed SFTP strip to expand it. Narrow toolbars keep the path visible beside the directory tree. Directory navigation follows folder symlinks, retries a lost channel once and updates the path only after a successful listing.
+- Editor tabs support save and close shortcuts, per-tab undo and redo, and whole-line selection from the gutter. The modified indicator follows the last write confirmed by the server.
+
+</details>
+
 ## [0.8.20] - 2026-12-26
 
 **终端末尾输出与串口重连**
