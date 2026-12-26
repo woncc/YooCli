@@ -104,20 +104,35 @@ fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
         let (rx, tx) = tab.net_hist.directions(later, chart_seconds(width));
         chart_data(&rx, &tx, width, false)
     };
-    let (rx, tx, axis) = view(120.0);
-    assert_eq!(axis.high, "512 B/s");
+    let (rx, tx, axis) = view(97.0);
+    assert_eq!(axis.high, "512B");
     assert_eq!(rx.last().copied(), Some(1.0));
     assert_eq!(tx.last().copied(), Some(0.0));
     assert_eq!(rx.first().copied(), Some(-1.0));
-    assert_eq!(view(520.0).2.high, "4.0 KB/s");
-    assert_eq!(chart_data(&[0.0], &[0.0], 160.0, false).2.high, "2 B/s");
-    assert_eq!(chart_data(&[0.5], &[], 160.0, true).2.high, "0.50 ms");
+    assert_eq!(view(520.0).2.high, "4K");
+    assert_eq!(chart_data(&[0.0], &[0.0], 160.0, false).2.high, "2B");
+    assert_eq!(chart_data(&[0.5], &[], 160.0, true).2.high, "0.50");
+}
+
+#[test]
+fn sidebar_units_and_latency_range_keep_significant_values_and_gaps() {
+    assert_eq!(monitor_size(0), "0");
+    assert_eq!(monitor_size(512 * 1024), "512K");
+    assert_eq!(monitor_size(124_518), "121.6K");
+    assert_eq!(monitor_size(200 * 1024 * 1024 * 1024), "200G");
+    let (bars, _, axis) = chart_data(&[-1., 87., 105.4], &[], 257., true);
+    assert_eq!(bars[0], -1.);
+    assert!(bars[1] > 0. && bars[1] < bars[2]);
+    assert_eq!(bars[2], 1.);
+    assert_eq!(axis.high, "105");
+    let (bars, _, _) = chart_data(&[87., 87.], &[], 257., true);
+    assert_eq!(bars, [1., 1.]);
 }
 
 #[test]
 fn each_monitor_sample_occupies_one_pixel_and_widening_restores_history() {
     let history: Vec<_> = (1..=600).map(|i| i as f32).collect();
-    for (width, count) in [(720., 600), (260., 188), (120., 48), (720., 600)] {
+    for (width, count) in [(720., 600), (257., 208), (97., 48), (720., 600)] {
         let (down, up, _) = chart_data(&history, &history, width, false);
         for bars in [down, up] {
             assert_eq!(bars.len(), count);

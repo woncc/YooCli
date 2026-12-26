@@ -12,7 +12,7 @@ use slint::{ModelRc, Rgb8Pixel, VecModel};
 
 const W: usize = 260;
 const H: usize = 760;
-const HISTORY: usize = 188;
+const HISTORY: usize = W - 49;
 
 slint::slint! {
     import { ProcRow } from "../ui/proc_window.slint";
@@ -22,7 +22,8 @@ slint::slint! {
 
     export component MonitorFixture inherits Window {
         width: 260px;
-        height: 760px;
+        in property <length> panel-height: 760px;
+        height: root.panel-height;
         background: Theme.card-bg;
         in-out property <int> base-size <=> Theme.ui-base-size;
         in-out property <string> family <=> Theme.ui-font-family;
@@ -51,6 +52,8 @@ slint::slint! {
         in-out property <bool> dark <=> Theme.dark;
         in property <[DiskInfo]> mounts;
         callback reorder(string, int);
+        callback open-processes();
+        callback open-system();
         Sidebar {
             top-processes: root.top;
             top-by-memory <=> root.memory;
@@ -63,12 +66,14 @@ slint::slint! {
             mem-percent: 0.4;
             mem-detail: "6.4G/16G";
             swap-detail: "0/2G";
-            ssh-rtt: "SSH RTT  87 ms";
+            ssh-rtt: "87ms";
             rtt-history: root.hist;
-            rtt-axis: {high: "105 ms", middle: "52 ms", zero: "0 ms"};
-            net-top-axis: {high: "48 KB/s", middle: "24 KB/s", zero: "0 B/s"};
+            rtt-axis: {high: "105", middle: "93.4", low: "81.4"};
+            net-top-axis: {high: "995K", middle: "663K", low: "332K"};
             net-top-upload: root.uploads;
             move-mount(path, n) => { root.reorder(path, n); }
+            show-processes => { root.open-processes(); }
+            show-system-info => { root.open-system(); }
             local-source: root.local-shell;
             shell-no-latency: root.suppress;
             local-latency: root.latency;
@@ -83,8 +88,8 @@ slint::slint! {
             remote-session: root.remote-session;
             session-resolution: root.resolution;
             session-fps: root.fps;
-            net-top-up: "3.2 KB/s";
-            net-top-down: "42.1 KB/s";
+            net-top-up: "33K";
+            net-top-down: "121.6K";
             net-top-history: root.hist;
             net-top-label: root.remote-session ? "会话带宽" : "";
             net-bot-up: "30.0 KB/s";
@@ -210,7 +215,7 @@ fn a_remote_desktop_panel_leaves_the_slack_empty() {
 
     let rows = inked_rows(&pixels);
     assert!(rows.len() > 40, "the panel painted almost nothing: {rows:?}");
-    // The version string sits at the very bottom, so the run to look for is the
+    // The local host footer sits at the very bottom, so the run to look for is the
     // empty band between it and the graphs above.
     let mut longest = 0;
     let mut run = 0;
@@ -288,7 +293,7 @@ fn process_columns_and_mount_drag_in_monitor() {
         cpu: format!("{}.0", 40 - 10 * i).into(),
         cpu_frac: 0.4 - i as f32 * 0.1,
         command: name.into(),
-        mem_mb: "64 MiB".into(),
+        mem_mb: "64M".into(),
         mem: "5.0".into(),
         ..Default::default()
     }).collect::<Vec<_>>();
@@ -302,18 +307,44 @@ fn process_columns_and_mount_drag_in_monitor() {
     let pixels = render(&window);
     save_png("monitor-full.png", &pixels);
     ui.set_dark(false);
-    save_png("monitor-day.png", &render(&window));
+    let day = render(&window);
+    save_png("monitor-day.png", &day);
+    // Sample inside the fills, away from text and the antialiased edges.
+    // This also locks the row positions to the reference at 100% scale.
+    let color = |x: usize, y: usize| {
+        let p = day[y * W + x];
+        u32::from_be_bytes([0, p.r, p.g, p.b])
+    };
+    for (x, y, rgb) in [
+        (14, 69, 0xf0faff), (65, 141, 0xaddcad), (65, 163, 0xfdd2ae),
+        (1, 208, 0x5a96d2), (58, 208, 0xc86450), (252, 235, 0xf5fdff),
+        (252, 255, 0xe6f5fa), (53, 233, 0xfad3b0), (95, 233, 0xa9ddaf),
+        (130, 504, 0xffffff), (250, 504, 0xcbe4de), (250, 524, 0xc7dfd9),
+    ] {
+        assert_eq!(color(x, y), rgb, "monitor fill at {x}, {y}");
+    }
+    let chart_contains = |y: usize, rgb| (y..y+54).any(|r| (40..W-9).any(|x| color(x, r) == rgb));
+    assert!(chart_contains(334, 0xbed4be) && chart_contains(334, 0xf9b499));
+    assert!(chart_contains(414, 0xc2d8f1));
+    let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = actions.clone();
+    ui.on_open_processes(move || events.borrow_mut().push("processes"));
+    let events = actions.clone();
+    ui.on_open_system(move || events.borrow_mut().push("system"));
     let button = PointerEventButton::Left;
-    let click = |x| {
-        let position = slint::LogicalPosition::new(x, 216.);
+    let click = |x, y| {
+        let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
     };
-    click(43.);
+    click(43., 216.);
     assert!(ui.get_memory());
-    click(93.);
+    click(93., 216.);
     assert!(!ui.get_memory());
+    click(159., 216.);
+    click(232., 78.);
+    assert_eq!(*actions.borrow(), ["processes", "system"]);
     let position = slint::LogicalPosition::new(50., 607.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
@@ -325,4 +356,23 @@ fn process_columns_and_mount_drag_in_monitor() {
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
     assert!(!ui.get_dragging());
     assert_eq!(&*moved.borrow(), &[("/data-5".into(), -5)]);
+
+    // A second docked panel halves the available height. The disk list
+    // must remain reachable without turning a drag into a scroll gesture.
+    ui.set_panel_height(420.);
+    window.set_size(slint::PhysicalSize::new(W as u32, 420));
+    let before = render(&window);
+    let wheel = |delta_y| window.dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(120., 135.), delta_x: 0., delta_y,
+    });
+    wheel(-400.);
+    let after = render(&window);
+    assert!(after[..420 * W] != before[..420 * W]);
+    let position = slint::LogicalPosition::new(60., 361.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    assert!(ui.get_dragging());
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    wheel(400.);
+    assert!(render(&window)[..420 * W] == before[..420 * W]);
 }

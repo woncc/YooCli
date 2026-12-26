@@ -218,36 +218,41 @@ export component LabeledInput inherits VerticalLayout {
 export component Sparkline inherits Rectangle {
     in property <[float]> values;
     in property <brush> line-color: Theme.accent;
-    // Styled skins fill each bar with a vertical fade (bright at the top,
-    // nearly gone at the baseline) so the chart reads as light rather than as
-    // a row of solid blocks. Classic keeps the original flat bars.
-    in property <bool> faded: Theme.skin-styled;
-
-
-    background: Theme.dark ? Theme.bg-root : #ffffff;
-    border-radius: Theme.radius-sm;
+    background: Theme.dark ? Theme.bg-root : #fff;
     clip: true;
-
     in property <[float]> upload;
-    in property <brush> upload-color: #f07852;
-    property <length> slot: 1px;
-    property <length> bar: 1px;
-    for v[i] in upload : Rectangle {
-        visible: v > 0;
-        x: root.width - (root.upload.length - i) * root.slot;
-        width: root.bar;
-        height: max(1px, parent.height * clamp(v, 0.0, 1.0));
-        y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, root.upload-color.with-alpha(0.65) 0%, root.upload-color.with-alpha(0.25) 100%) : root.upload-color.with-alpha(0.45);
-    }
+    in property <brush> upload-color: #f9b499;
+
+    // Draw a sample as adjoining opaque segments. Two translucent series
+    // blended over each other would turn the overlapping pixels brown.
     for v[i] in values : Rectangle {
-        visible: v > 0;
-        x: root.width - (root.values.length - i) * root.slot;
-        width: root.bar;
-        height: max(1px, parent.height * clamp(v, 0.0, 1.0));
-        y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, root.line-color.with-alpha(0.82) 0%, root.line-color.with-alpha(0.25) 100%) : root.line-color.with-alpha(0.66);
+        property <float> tx: i < root.upload.length ? root.upload[i] : 0;
+        x: root.width - (root.values.length - i) * 1px;
+        width: 1px;
+        height: root.height;
+        // Paint the shorter value last so a fast upload cannot hide a
+        // concurrent download. Both segments share the same baseline.
+        Rectangle {
+            visible: max(v, parent.tx) > 0;
+            height: max(1px, round(clamp(max(v, parent.tx), 0, 1) * parent.height / 1px) * 1px);
+            y: parent.height - self.height;
+            background: v >= parent.tx ? root.line-color : root.upload-color;
+        }
+        Rectangle {
+            visible: min(v, parent.tx) > 0;
+            height: max(1px, round(clamp(min(v, parent.tx), 0, 1) * parent.height / 1px) * 1px);
+            y: parent.height - self.height;
+            background: v >= parent.tx ? root.upload-color : root.line-color;
+        }
     }
+    for n in [0, 1, 2] : Rectangle {
+        y: n * parent.height / 3; height: 1px;
+        for i in floor(root.width / 4px) : Rectangle {
+            x: i * 4px; width: 1px; height: 1px;
+            background: Theme.dark ? #ffffff38 : #00000036;
+        }
+    }
+    Rectangle { height: 1px; y: parent.height - self.height; background: Theme.dark ? Theme.border-subtle : #b6ced6; }
 }
 
 // --- Dial ------------------------------------------------------------------

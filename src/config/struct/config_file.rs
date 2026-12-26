@@ -81,7 +81,7 @@ pub(crate) const TRANSPARENT_MODE_WALLPAPER_TRANSPARENCY: f32 = 0.20;
 pub(crate) const FROSTED_MODE_WALLPAPER_TRANSPARENCY: f32 = 0.60;
 
 pub(crate) fn default_sidebar_width() -> f32 {
-    220.0
+    257.0
 }
 pub(crate) fn default_sidebar_height() -> f32 {
     240.0

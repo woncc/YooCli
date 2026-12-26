@@ -1506,7 +1506,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         send("t2", sample(20, false));
         send("t1", sample(99, true));
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
-        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  10.0 ms");
+        assert_eq!(ui.get_ssh_rtt(), "10ms");
         ui.set_dynamic_ui_active(false);
         send("t1", sample(30, false));
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
@@ -1537,7 +1537,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         send("t2", sample(20, false));
         assert!(original == ui.get_net_top_history(), "a tick must reuse the chart model");
         assert_eq!(ui.get_net_top_history().row_count(), 600);
-        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
+        assert_eq!(ui.get_ssh_rtt(), "20ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
         send("t1", SessionEvent::Closed("end".into()));
         send("t1", ping(99.0));
@@ -1550,7 +1550,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         ui.set_active_tab_id("t1".into());
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_conn_state(), 2);
-        assert_eq!(ui.get_ssh_rtt(), "SSH RTT  10.0 ms");
+        assert_eq!(ui.get_ssh_rtt(), "10ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-30");
         send("t1", SessionEvent::Connected);
         assert_eq!(ui.get_conn_state(), 1);

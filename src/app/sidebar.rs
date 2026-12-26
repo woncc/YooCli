@@ -157,8 +157,8 @@ pub(super) fn refresh_sidebar(
     win.set_net_top_label("".into());
 
     // --- Bottom network graph: always the local machine --------------------
-    win.set_net_bot_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
-    win.set_net_bot_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
+    win.set_net_bot_up(monitor_size(snap.net_tx_per_sec).into());
+    win.set_net_bot_down(monitor_size(snap.net_rx_per_sec).into());
     let (rx, tx) = local_net_hist.lock().unwrap().directions(now, seconds);
     let (down, up, axis) = chart_data(&rx, &tx, width, false);
     sync_rows(win, win.get_net_bot_history(), AppWindow::set_net_bot_history, down.clone());
@@ -166,8 +166,8 @@ pub(super) fn refresh_sidebar(
     win.set_net_bot_axis(axis.clone());
 
     let set_top_local = |win: &AppWindow| {
-        win.set_net_top_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
-        win.set_net_top_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
+        win.set_net_top_up(monitor_size(snap.net_tx_per_sec).into());
+        win.set_net_top_down(monitor_size(snap.net_rx_per_sec).into());
         sync_rows(win, win.get_net_top_history(), AppWindow::set_net_top_history, down.clone());
         sync_rows(win, win.get_net_top_upload(), AppWindow::set_net_top_upload, up.clone());
         win.set_net_top_axis(axis.clone());
@@ -470,7 +470,8 @@ pub(super) fn refresh_sidebar(
             win.set_swap_percent(pct(st.swap_used_kib, st.swap_total_kib));
             win.set_mem_detail(format_mem(st.mem_used_kib / 1024, st.mem_total_kib / 1024).into());
             win.set_swap_detail(
-                format_mem(st.swap_used_kib / 1024, st.swap_total_kib / 1024).into(),
+                format!("{}/{}", monitor_size(st.swap_used_kib.saturating_mul(1024)),
+                    monitor_size(st.swap_total_kib.saturating_mul(1024))).into(),
             );
             if let Some(summary) = gpu_summary(&st.gpus) {
                 win.set_gpu_available(true);
@@ -485,8 +486,8 @@ pub(super) fn refresh_sidebar(
             }
             if st.is_ssh {
                 let latency = st.rtt_hist.latest(now).map_or_else(
-                    || "SSH RTT  —".to_string(),
-                    |ms| format!("SSH RTT  {ms:.1} ms"),
+                    || "—".to_string(),
+                    |ms| format!("{}ms", format!("{ms:.1}").trim_end_matches(".0")),
                 );
                 win.set_ssh_rtt(latency.into());
                 let (bars, _, axis) = chart_data(&st.rtt_hist.window(now, seconds), &[], width, true);
@@ -494,8 +495,8 @@ pub(super) fn refresh_sidebar(
                 win.set_rtt_axis(axis);
             }
             let (name, rx, tx) = selected_iface(&st);
-            win.set_net_top_up(format_bytes_per_sec(tx).into());
-            win.set_net_top_down(format_bytes_per_sec(rx).into());
+            win.set_net_top_up(monitor_size(tx).into());
+            win.set_net_top_down(monitor_size(rx).into());
             let rates = st.net_hist.window(now, seconds);
             let (downloads, uploads) = st.net_hist.directions(now, seconds);
             let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
@@ -509,10 +510,8 @@ pub(super) fn refresh_sidebar(
             win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::from(ifaces))));
             update_mounts(win, &st.session_id, &st.disks);
             let order = if win.get_top_by_memory() { -5 } else { -3 };
-            top = sorted_proc_rows(&st.procs, &st.user, &active, "", order);
-            top.truncate(4);
+            top = top_process_rows(&st.procs, &st.user, &active, order);
             for row in &mut top {
-                row.mem_mb = row.mem_mb.replace(" KiB", "K").replace(" MiB", "M").replace(" GiB", "G").into();
                 row.command = row.command.split_whitespace().next().unwrap_or("")
                     .rsplit('/').next().unwrap_or("").into();
             }

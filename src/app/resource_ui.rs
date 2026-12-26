@@ -1,9 +1,38 @@
 use super::*;
 
-// One logical pixel is one second. Reserve the axis and the dock padding.
+// Sidebar-only formatting. Keep the detailed units in popups and file lists.
+pub(super) fn monitor_size(bytes: u64) -> String {
+    compact_size(bytes, false)
+}
+
+fn compact_size(bytes: u64, axis: bool) -> String {
+    if bytes == 0 { return "0".into(); }
+    let mut n = bytes as f64;
+    let mut unit = "B";
+    for next in ["K", "M", "G", "T", "P", "E"] {
+        if n < 1024. { break; }
+        n /= 1024.;
+        unit = next;
+    }
+    let number = if n >= 1000. || (axis && n >= 100.) {
+        format!("{n:.0}")
+    } else {
+        format!("{n:.1}")
+    };
+    format!("{}{unit}", number.trim_end_matches(".0"))
+}
+
+fn latency_label(ms: f32) -> String {
+    if ms >= 1000. { format!("{:.1}s", ms / 1000.) }
+    else if ms >= 100. { format!("{ms:.0}") }
+    else if ms >= 1. { format!("{ms:.1}") }
+    else { format!("{ms:.2}") }
+}
+
+// One logical pixel is one second. Reserve the 30px axis, 1px gap and 9px insets.
 // Only the view is cropped. The stored samples keep their original timestamps.
 pub(super) fn chart_seconds(width: f32) -> usize {
-    (width as usize).saturating_sub(72).clamp(1, 600)
+    (width as usize).saturating_sub(49).clamp(1, 600)
 }
 
 pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
@@ -14,16 +43,23 @@ pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
     let tx = &tx[tx.len().saturating_sub(count)..];
     let peak = rx.iter().chain(tx).copied().fold(0.0_f32, f32::max);
     let scale = peak.max(if latency { 0.1 } else { 2.0 });
+    // A narrow RTT range exposes jitter. Never turn a missing sample into
+    // a plotted observation or let a constant series collapse the range.
+    let floor = if latency {
+        rx.iter().copied().filter(|v| *v >= 0.).reduce(f32::min)
+            .map_or(0., |lo| (lo - (scale - lo).max(1.) * 0.1).max(0.))
+    } else { 0. };
+    let floor = if floor < scale { floor } else { 0. };
     let project = |values: &[f32]| {
         values.iter().map(|&v| {
-            if v < 0.0 { -1.0 } else { v / scale }
+            if v < 0.0 { -1.0 } else { (v - floor) / (scale - floor) }
         }).collect::<Vec<_>>()
     };
     let label = |v: f32| -> SharedString {
         if latency {
-            format!("{v:.2} ms").into()
+            latency_label(v).into()
         } else {
-            format_bytes_per_sec(v.round() as u64).into()
+            compact_size(v.round() as u64, true).into()
         }
     };
     (
@@ -31,8 +67,8 @@ pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
         project(tx),
         crate::ui::ChartAxis {
             high: label(scale),
-            middle: label(scale / 2.0),
-            zero: if latency { "0 ms" } else { "0 B/s" }.into(),
+            middle: label(if latency { (scale + floor) / 2. } else { scale * 2. / 3. }),
+            low: label(if latency { floor } else { scale / 3. }),
         },
     )
 }
@@ -149,7 +185,7 @@ pub(super) fn disk_rows(disks: &[(String, u64, u64)]) -> Vec<DiskInfo> {
             };
             DiskInfo {
                 path: mount.clone().into(),
-                detail: format!("{}/{}", format_size(*avail), format_size(*total)).into(),
+                detail: format!("{}/{}", monitor_size(*avail), monitor_size(*total)).into(),
                 percent,
             }
         })
@@ -193,6 +229,16 @@ pub(super) fn sorted_proc_rows(
     query: &str,
     sort: i32,
 ) -> Vec<ProcRow> {
+    process_rows(procs, current_user, tab_id, query, sort, false)
+}
+
+pub(super) fn top_process_rows(procs: &[ProcInfo], user: &str, tab: &str, order: i32) -> Vec<ProcRow> {
+    process_rows(procs, user, tab, "", order, true)
+}
+
+fn process_rows(
+    procs: &[ProcInfo], current_user: &str, tab_id: &str, query: &str, sort: i32, compact: bool,
+) -> Vec<ProcRow> {
     // Multiple searches are separated by commas and ORed together, so
     // "mysql, nginx, 3306" shows processes matching any of the three.
     let terms: Vec<String> = query
@@ -218,6 +264,7 @@ pub(super) fn sorted_proc_rows(
             (if sort < 0 { order.reverse() } else { order }).then(a.pid.cmp(&b.pid))
         });
     }
+    if compact { filtered.truncate(4); }
     filtered.into_iter()
         .map(|p| ProcRow {
             tab_id: tab_id.into(),
@@ -225,7 +272,10 @@ pub(super) fn sorted_proc_rows(
             user: p.user.clone().into(),
             cpu: format!("{:.1}", p.cpu).into(),
             mem: format!("{:.1}", p.mem).into(),
-            mem_mb: resident_size(p.rss_kib).into(),
+            mem_mb: match (compact, p.rss_kib) {
+                (true, Some(kib)) => monitor_size(kib.saturating_mul(1024)),
+                _ => resident_size(p.rss_kib),
+            }.into(),
             command: p.command.clone().into(),
             cpu_frac: (p.cpu / 100.0).clamp(0.0, 1.0),
             own_process: !process_needs_root(current_user, &p.user),
