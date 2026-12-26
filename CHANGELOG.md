@@ -1,5 +1,26 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.23] - 2026-12-26
+
+**监控图表、挂载路径排序与独立窗口**
+
+- 设置、进程和系统信息窗口在主窗口上居中打开，靠近屏幕边缘时避开任务栏或程序坞。设置窗口支持拖动边缘和右下角调整大小，修复数据列字体下拉框为空的问题。
+- 监控侧栏显示运行时长和最近 1、5、15 分钟的负载。图表使用固定采样列，减少采样时间波动引起的黑缝和峰值跳变。上传为橙红色，下载为绿色，延迟为蓝色。
+- 点击「内存」或「CPU%」查看占用最高的四个进程。拖动挂载路径时显示插入线，列表刷新不会打断拖动。
+- 进程与系统信息窗口增加右侧滚动条，可拖动滑块或点击轨道定位，支持滚轮和 PgUp / PgDn。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.23</summary>
+
+- Settings, Processes and System Information open centered over their workspace and stay within the display work area. Resize Settings from its edges or corner and choose a data column font from the restored list.
+- The sidebar shows uptime and 1-, 5- and 15-minute load averages. Stable sample positions prevent gaps and peak jumps caused by refresh jitter. Upload is orange, download green and latency blue.
+- Click Memory or CPU% to rank the top four processes. Drag mount points to the insertion line without interruption from live updates.
+- Both monitor windows have scrollbars that support thumb dragging, track clicks, the mouse wheel and PgUp / PgDn.
+
+</details>
+
 ## [0.8.22] - 2026-12-26
 
 **独立设置窗口、资源监控与 SFTP 断线恢复**
