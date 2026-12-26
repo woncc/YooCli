@@ -1669,6 +1669,7 @@ pub(super) fn wire_session_callbacks(
                     state: 0,
                     is_local: session.kind == SessionKind::Local,
                     is_ssh: session.kind == SessionKind::Ssh,
+                    is_serial: session.kind == SessionKind::Serial,
                     ..Default::default()
                 },
             );
@@ -1890,6 +1891,7 @@ pub(super) fn wire_session_callbacks(
                     csi_state: CsiState::Normal,
                     csi_pending: Vec::new(),
                     osc52_clipboard: None,
+                    margin_resets: Vec::new(),
                     pending_checkpoint: false,
                     raw: std::collections::VecDeque::new(),
                     session_log: None,

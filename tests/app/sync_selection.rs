@@ -312,3 +312,48 @@ fn terminal_actions_reach_the_focused_pane_with_or_without_splits() {
         w.hide().unwrap();
     });
 }
+
+#[test]
+fn serial_menu_waits_for_close_and_retries_only_the_selected_port() {
+    with_window(|w, _| {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let sessions = Rc::new(RefCell::new(HashMap::new()));
+        let statuses = TabStatuses::default();
+        let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        sessions.borrow_mut().insert("port".into(), SessionHandle {
+            tab_id: "port".into(),
+            commands,
+            join: rt.spawn(async {}),
+        });
+        statuses.lock().unwrap().insert("port".into(), TabStatus {
+            is_serial: true, state: 1, ..Default::default()
+        });
+        let explicit = wire_connection_menu(&w, &sessions, &statuses);
+        let retries = Rc::new(std::cell::Cell::new(0));
+        let seen = retries.clone();
+        let flag = explicit.clone();
+        w.on_send_key(move |id, key, ctrl, alt, shift| {
+            assert_eq!(id, "port");
+            assert_eq!(key, "\n");
+            assert!(flag.get() && !ctrl && !alt && !shift);
+            seen.set(seen.get() + 1);
+        });
+        assert_eq!(w.invoke_ssh_tab_state("port".into()), 1);
+        w.invoke_ssh_tab_action("port".into(), 1);
+        assert!(matches!(rx.try_recv(), Ok(SessionCommand::Close)));
+        assert_eq!(w.invoke_ssh_tab_state("port".into()), 0);
+        w.invoke_ssh_tab_action("port".into(), 1);
+        w.invoke_ssh_tab_action("port".into(), 2);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(retries.get(), 0);
+        {
+            let mut states = statuses.lock().unwrap();
+            let st = states.get_mut("port").unwrap();
+            st.disconnecting = false;
+            st.state = 2;
+        }
+        w.invoke_ssh_tab_action("port".into(), 2);
+        assert_eq!(retries.get(), 1);
+        assert!(!explicit.get());
+    });
+}

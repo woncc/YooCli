@@ -50,6 +50,7 @@ pub(super) fn make_buf(
         csi_state: CsiState::Normal,
         csi_pending: Vec::new(),
         osc52_clipboard: None,
+        margin_resets: Vec::new(),
         pending_checkpoint: false,
         raw: std::collections::VecDeque::new(),
         session_log: None,
@@ -1125,4 +1126,36 @@ fn multiplexer_restore_keeps_only_the_scrolled_prefix() {
     b.ingest(b"\x1b[H\x1b[2J2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n$");
     assert_eq!(b.alt_lines.len(), 1);
     assert_eq!(b.alt_lines[0].plain().trim(), "1");
+}
+
+#[test]
+fn repeated_resize_preserves_console_tail_below_old_scroll_region() {
+    let mut buf = make_buf(4, 30, &[], &[], 0);
+    buf.ingest(b"\x1b[1;4rboot");
+    buf.reflow(8, 30);
+    buf.ingest(b"\x1b[8;1Hone\r\ntwo\r\nthree");
+    for width in [32, 28, 30] {
+        buf.reflow(8, width);
+        let text = buf.parser.screen().contents();
+        assert!(text.contains("one\ntwo\nthree"), "{text:?}");
+    }
+    buf.ingest(b"\x1b[1;8r\x1b[H");
+    buf.reflow(10, 28);
+    buf.ingest(b"\x1b[10;1H\x1b[2Kfour\r\nfive\r\nsix");
+    buf.reflow(10, 41);
+    assert!(buf.parser.screen().contents().contains("four\nfive\nsix"));
+    buf.ingest(b"\x1b[3J\x1b[2J\x1b[Hnew");
+    buf.reflow(6, 20);
+    assert_eq!(buf.parser.screen().contents(), "new");
+}
+
+#[test]
+fn margin_reset_keeps_pending_wrap_at_the_right_edge() {
+    for text in ["1234567890", "12345678中"] {
+        let mut buf = make_buf(4, 10, &[], &[], 0);
+        buf.ingest(format!("\x1b[1;4r{text}").as_bytes());
+        buf.reflow(8, 10);
+        buf.ingest(b"A");
+        assert_eq!(buf.parser.screen().contents(), format!("{text}A"));
+    }
 }

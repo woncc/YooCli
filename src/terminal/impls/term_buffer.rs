@@ -286,6 +286,7 @@ impl TermBuffer {
         self.csi_pending = Vec::new();
         self.pending_checkpoint = false;
         self.raw = std::collections::VecDeque::new();
+        self.margin_resets.clear();
         self.charset = crate::terminal::CharsetTracker::default();
         self.mouse_tracked = false;
         self.focus_reporting = false;
@@ -1039,6 +1040,7 @@ impl TermBuffer {
         // an alt-screen program like Vim/tmux must preserve both `raw` and `history`.
         if let Some(end) = erase_saved_through {
             self.raw.drain(..end);
+            self.margin_resets.clear();
         }
         if erase_saved_through.is_some() {
             // ED3 discards saved lines. Do not insert a repaint snapshot
@@ -1181,6 +1183,7 @@ impl TermBuffer {
         if self.raw.len() <= RAW_CAP && !self.pending_checkpoint {
             return;
         }
+        self.margin_resets.clear();
         if self.parser.screen().alternate_screen() {
             self.pending_checkpoint = true;
             // Keep enough carry for split ED/DEC sequences.
@@ -1210,23 +1213,44 @@ impl TermBuffer {
         self.sel_anchor = None;
         self.sel_focus = None;
         self.sel_ranges.clear();
-        self.feed_batched(&stream);
-
-        // Adapted from yituorou/meatshell#662. A recorded DECSTBM can
-        // restore the old bottom margin after growing the normal grid.
-        // Run local control sequences on the screen alone: the live parser
-        // may still be waiting for the rest of a UTF-8 character or CSI.
-        if stream.split(|&b| b == 0x1b).skip(1).any(|seq| {
+        // Reapply each earlier resize at its original byte boundary. Waiting
+        // until the end means a stale DECSTBM can already have overwritten
+        // the last few lines of output during this replay.
+        let mut start = 0;
+        for i in 0..self.margin_resets.len() {
+            let end = self.margin_resets[i];
+            self.feed_batched(&stream[start..end]);
+            self.reset_reflow_margins();
+            start = end;
+        }
+        let tail = &stream[start..];
+        self.feed_batched(tail);
+        // Record at most one boundary per new run containing a DECSTBM.
+        if tail.split(|&b| b == 0x1b).skip(1).any(|seq| {
             seq.strip_prefix(b"[").is_some_and(|params| {
                 params.iter().find(|b| !b.is_ascii_digit() && **b != b';') == Some(&b'r')
             })
         }) && !self.parser.screen().alternate_screen() {
-            let (row, col) = self.parser.screen().cursor_position();
-            let mut control = crate::terminal::vt_parser(1, 1, 0);
-            std::mem::swap(control.screen_mut(), self.parser.screen_mut());
-            control.process(format!("\x1b[r\x1b[{};{}H", row + 1, col + 1).as_bytes());
-            std::mem::swap(control.screen_mut(), self.parser.screen_mut());
+            self.reset_reflow_margins();
+            self.margin_resets.push(stream.len());
         }
+    }
+
+    fn reset_reflow_margins(&mut self) {
+        // A separate parser keeps a partial UTF-8 character or CSI intact.
+        // CUP alone clamps a pending wrap to the last cell and the next
+        // character would overwrite it. vt100 can restore that state too.
+        let screen = self.parser.screen();
+        let (row, col) = screen.cursor_position();
+        let reset = if col >= screen.dims().1 {
+            format!("\x1b[r\x1b[0m{}{}", screen.cursor_state_formatted(), screen.attributes_formatted())
+        } else {
+            format!("\x1b[r\x1b[{};{}H", row + 1, col + 1)
+        };
+        let mut control = crate::terminal::vt_parser(1, 1, 0);
+        std::mem::swap(control.screen_mut(), self.parser.screen_mut());
+        control.process(reset.as_bytes());
+        std::mem::swap(control.screen_mut(), self.parser.screen_mut());
     }
 
     /// Refresh the cached `mouse_tracked` flag from the parser's current mouse

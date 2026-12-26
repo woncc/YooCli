@@ -163,6 +163,7 @@ pub(super) fn apply_session_event_to_window(
                     *st = TabStatus {
                         state: 2,
                         is_ssh: st.is_ssh,
+                        is_serial: st.is_serial,
                         is_local: st.is_local,
                         ssh_port: st.ssh_port,
                         term_type: std::mem::take(&mut st.term_type),

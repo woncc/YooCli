@@ -972,7 +972,16 @@ export component TerminalView inherits Rectangle {
                                     if !root.active { root.activate-pane(); }
                                     ime-input.focus();
                                     if (ev.button == PointerEventButton.right) {
-                                        if (root.mouse-tracked && !ev.modifiers.shift) {
+                                        if (root.right-click-copy && !ev.modifiers.shift) {
+                                            // Opt-in right-click copy/paste takes precedence over
+                                            // remote mouse reporting (e.g. Vim's default `mouse=a`),
+                                            // so right-click still pastes inside Vim. Shift+right-click
+                                            // opens the context menu as documented in Settings.
+                                            if !root.right-click-copy-selection() {
+                                                root.paste-from-clipboard();
+                                                ime-input.focus();
+                                            }
+                                        } else if (root.mouse-tracked && !ev.modifiers.shift) {
                                             // Mouse-tracking TUI (Herdr, mc, vim with mouse=a): the right
                                             // button is the program's, not ours (#603). Shift+right-click
                                             // still opens our menu, as in xterm.
@@ -980,8 +989,6 @@ export component TerminalView inherits Rectangle {
                                             root.terminal-mouse(0, 2,
                                                 floor(self.mouse-y / root.cell-h),
                                                 floor(self.mouse-x / root.cell-w));
-                                        } else if root.right-click-copy && !ev.modifiers.shift {
-                                            if !root.right-click-copy-selection() { root.paste-from-clipboard(); }
                                         } else {
                                             root.ctx-x = self.mouse-x;
                                             root.ctx-y = self.mouse-y;
@@ -1265,7 +1272,16 @@ export component TerminalView inherits Rectangle {
                                     if !root.active { root.activate-pane(); }
                                     ime-input.focus();
                                     if (ev.button == PointerEventButton.right) {
-                                        if (root.mouse-tracked && !ev.modifiers.shift) {
+                                        if (root.right-click-copy && !ev.modifiers.shift) {
+                                            // Opt-in right-click copy/paste takes precedence over
+                                            // remote mouse reporting (e.g. Vim's default `mouse=a`),
+                                            // so right-click still pastes inside Vim. Shift+right-click
+                                            // opens the context menu as documented in Settings.
+                                            if !root.right-click-copy-selection() {
+                                                root.paste-from-clipboard();
+                                                ime-input.focus();
+                                            }
+                                        } else if (root.mouse-tracked && !ev.modifiers.shift) {
                                             // Mouse-tracking TUI (Herdr, mc, vim with mouse=a): the right
                                             // button is the program's, not ours (#603). Shift+right-click
                                             // still opens our menu, as in xterm.
@@ -1273,8 +1289,6 @@ export component TerminalView inherits Rectangle {
                                             root.terminal-mouse(0, 2,
                                                 floor(self.mouse-y / root.cell-h),
                                                 floor(self.mouse-x / root.cell-w));
-                                        } else if root.right-click-copy && !ev.modifiers.shift {
-                                            if !root.right-click-copy-selection() { root.paste-from-clipboard(); }
                                         } else {
                                             root.ctx-x = self.mouse-x;
                                             root.ctx-y = self.mouse-y;
@@ -1443,7 +1457,7 @@ export component TerminalView inherits Rectangle {
                                 : max(0px, root.hint-row * root.cell-h - self.height);
                             width: max(140px, hint-list.preferred-width + 20px);
                             height: root.hint-items.length * 22px + 8px;
-                            background: Theme.popup-bg;
+                            background: Theme.menu-bg;
                             border-radius: Theme.radius-sm;
                             border-width: 1px;
                             border-color: Theme.border-strong;
@@ -1494,7 +1508,7 @@ export component TerminalView inherits Rectangle {
                                 : max(0px, root.cursor-row * root.cell-h - self.height);
                             width: 252px;
                             height: auth-list.preferred-height;
-                            background: Theme.popup-bg;
+                            background: Theme.menu-bg;
                             border-radius: Theme.radius-md;
                             border-width: 1px;
                             border-color: Theme.border-strong;
@@ -1586,7 +1600,7 @@ export component TerminalView inherits Rectangle {
                             width: 132px;
                             height: 132px;
                             Rectangle {
-                                background: Theme.popup-bg;
+                                background: Theme.menu-bg;
                                 border-radius: Theme.radius-sm;
                                 border-width: 1px;
                                 border-color: Theme.border-strong;
@@ -2557,7 +2571,7 @@ export component TerminalView inherits Rectangle {
                                     x: gmx; y: gmy; width: 150px;
                                     height: (q.orig-index == -1 ? 3 : 2) * 30px + 9px;
                                     Rectangle {
-                                        background: Theme.popup-bg; border-radius: Theme.radius-sm;
+                                        background: Theme.menu-bg; border-radius: Theme.radius-sm;
                                         border-width: 1px; border-color: Theme.border-strong;
                                         drop-shadow-blur: 10px; drop-shadow-color: #00000050;
                                         VerticalLayout {
@@ -2629,7 +2643,7 @@ export component TerminalView inherits Rectangle {
                                     x: ctx-x; y: ctx-y; width: 160px;
                                     height: qpop-ctx-vl.preferred-height;
                                     Rectangle {
-                                        background: Theme.popup-bg; border-radius: Theme.radius-sm;
+                                        background: Theme.menu-bg; border-radius: Theme.radius-sm;
                                         border-width: 1px; border-color: Theme.border-strong;
                                         drop-shadow-blur: 10px; drop-shadow-color: #00000050;
                                         qpop-ctx-vl := VerticalLayout {

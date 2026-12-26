@@ -260,7 +260,7 @@ component SessionRow inherits Rectangle {
         height: menu-vl.preferred-height;
 
         Rectangle {
-            background: Theme.popup-bg;
+            background: Theme.menu-bg;
             border-radius: Theme.radius-sm;
             border-width: 1px;
             border-color: Theme.border-strong;
@@ -933,7 +933,7 @@ export component Welcome inherits Rectangle {
                         // surface), primary-coloured name, open/closed folder
                         // glyph and a count, so it never blends into the
                         // session rows beneath it.
-                        if session.group-header != "" : Rectangle {
+                        if !session.hidden && session.group-header != "" : Rectangle {
                             height: 28px;
                             // Air above every folder but the first one;
                             // subfolders sit closer to their parent.
@@ -1050,7 +1050,7 @@ export component Welcome inherits Rectangle {
                                 // delete only when nothing is filed in the subtree.
                                 height: grp-menu-vl.preferred-height;
                                 Rectangle {
-                                    background: Theme.popup-bg;
+                                    background: Theme.menu-bg;
                                     border-radius: Theme.radius-sm;
                                     border-width: 1px;
                                     border-color: Theme.border-strong;
@@ -1154,7 +1154,7 @@ export component Welcome inherits Rectangle {
                         }
                         // Sessions sit one level in under their folder, on a
                         // guide line in the folder's colour (#561).
-                        if session.id != "" && !session.collapsed : HorizontalLayout {
+                        if !session.hidden && session.id != "" && !session.collapsed : HorizontalLayout {
                             spacing: 0px;
                             Rectangle {
                                 // One level deeper than the folder (#590).

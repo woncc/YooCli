@@ -69,6 +69,9 @@ pub(crate) struct TermBuffer {
     /// (#605), waiting for the output pump to apply it. Last write wins.
     pub(crate) osc52_clipboard: Option<String>,
     pub(crate) raw: VecDeque<u8>,
+    /// Byte boundaries in raw where a resize reset the normal screen's
+    /// scrolling margins. Never inject control bytes into split input.
+    pub(crate) margin_resets: Vec<usize>,
     /// Replay overflow during an alternate-screen visit. Wait for the
     /// primary screen before saving its current grid for future reflow.
     pub(crate) pending_checkpoint: bool,

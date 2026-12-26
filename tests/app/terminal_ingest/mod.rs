@@ -75,8 +75,17 @@ fn closed_event_keeps_only_output_before_disconnect() {
         SessionEvent::Output("stale-after-close".into()),
     ];
 
-    let closed = take_closed_event(&mut events);
+    let mut output = Vec::new();
+    let closed = take_closed_event(&mut events, |bytes| output.extend_from_slice(bytes));
 
     assert!(matches!(closed, Some(SessionEvent::Closed(reason)) if reason == "connection closed"));
-    assert!(matches!(events.as_slice(), [SessionEvent::Output(a), SessionEvent::Output(b)] if a == "old-1" && b == "old-2"));
+    assert_eq!(output, b"old-1old-2");
+    assert!(events.is_empty());
+}
+
+#[test]
+fn a_live_batch_stays_intact_for_normal_rendering() {
+    let mut events = vec![SessionEvent::Output("live".into())];
+    assert!(take_closed_event(&mut events, |_| panic!("premature ingest")).is_none());
+    assert!(matches!(events.as_slice(), [SessionEvent::Output(s)] if s == "live"));
 }

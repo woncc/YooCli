@@ -12,15 +12,20 @@ pub(super) fn latest_interrupt_epoch_in_batch(batch: &[SessionEvent], current: u
         .max(current)
 }
 
-/// Keep only output preceding the first close. Never deliver stale events from
-/// the old connection to a reused tab.
-pub(super) fn take_closed_event(events: &mut Vec<SessionEvent>) -> Option<SessionEvent> {
-    let index = events
-        .iter()
-        .position(|event| matches!(event, SessionEvent::Closed(_)))?;
+/// Drain the final output before the first close on every transport. A
+/// USB unplug or a local process exit can arrive in the same batch as its
+/// last lines. Events after close belong to the old connection.
+pub(super) fn take_closed_event(
+    events: &mut Vec<SessionEvent>,
+    mut ingest: impl FnMut(&[u8]),
+) -> Option<SessionEvent> {
+    let index = events.iter().position(|event| matches!(event, SessionEvent::Closed(_)))?;
     let closed = events.swap_remove(index);
-    events.truncate(index);
-    events.retain(|e| matches!(e, SessionEvent::Output(_)));
+    for event in events.drain(..).take(index) {
+        if let SessionEvent::Output(chunk) = event {
+            ingest(chunk.as_bytes());
+        }
+    }
     Some(closed)
 }
 
@@ -173,15 +178,10 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                     continue;
                 };
 
-                if let Some(closed) = take_closed_event(&mut drained) {
+                if let Some(closed) = take_closed_event(&mut drained, |bytes| {
+                    let _ = ingest_terminal_output(&rt.bufs, &tab_id_pump, bytes);
+                }) {
                     if let Some(task) = cwd_debounce.take() { task.abort(); }
-                    if has_sftp {
-                        for evt in drained.drain(..) {
-                            if let SessionEvent::Output(chunk) = evt {
-                                let _ = ingest_terminal_output(&rt.bufs, &tab_id_pump, chunk.as_bytes());
-                            }
-                        }
-                    }
                     let rt_evt = rt.clone();
                     let tid = tab_id_pump.clone();
                     let _ = slint::invoke_from_event_loop(move || {

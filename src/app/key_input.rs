@@ -226,24 +226,23 @@ impl TripleClickState {
     }
 }
 
-pub(super) fn wire_key_input(
+// The tab menu uses the same disconnect/retry actions for SSH and serial.
+// Keyboard cleanup and batch reconnect remain SSH-only in workspace.rs.
+fn wire_connection_menu(
     window: &AppWindow,
-    handles: Rc<RefCell<HashMap<String, SessionHandle>>>,
-    bufs: TermBuffers,
-    last_term_size: Arc<Mutex<(u32, u32)>>,
-    store: Rc<RefCell<ConfigStore>>,
-    ctx: ConnectCtx,
-) {
+    handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
+    tab_statuses: &TabStatuses,
+) -> Rc<std::cell::Cell<bool>> {
     let reconnect_request = Rc::new(std::cell::Cell::new(false));
     {
         let explicit = reconnect_request.clone();
-        let statuses = ctx.tab_statuses.clone();
+        let statuses = tab_statuses.clone();
         window.on_ssh_tab_state(move |id| {
             statuses.lock().unwrap().get(id.as_str())
-                .filter(|st| st.is_ssh && !st.disconnecting)
+                .filter(|st| (st.is_ssh || st.is_serial) && !st.disconnecting)
                 .map_or(0, |st| i32::from(st.state))
         });
-        let statuses = ctx.tab_statuses.clone();
+        let statuses = tab_statuses.clone();
         let handles = handles.clone();
         let weak = window.as_weak();
         window.on_ssh_tab_action(move |id, expected| {
@@ -268,6 +267,18 @@ pub(super) fn wire_key_input(
             }
         });
     }
+    reconnect_request
+}
+
+pub(super) fn wire_key_input(
+    window: &AppWindow,
+    handles: Rc<RefCell<HashMap<String, SessionHandle>>>,
+    bufs: TermBuffers,
+    last_term_size: Arc<Mutex<(u32, u32)>>,
+    store: Rc<RefCell<ConfigStore>>,
+    ctx: ConnectCtx,
+) {
+    let reconnect_request = wire_connection_menu(window, &handles, &ctx.tab_statuses);
     // For pasting images / copied files (#605); taken before `ctx` moves.
     let paste_sftp_handles = ctx.sftp_handles.clone();
     let paste_tab_statuses = ctx.tab_statuses.clone();
@@ -784,7 +795,11 @@ pub(super) fn wire_key_input(
                     if let Some(h) = term_buf(&ctx.bufs, tab_id.as_str()) {
                         let mut b = h.lock().unwrap();
                         let ssh = session.kind == SessionKind::Ssh;
-                        b.begin_reconnect(!ssh || store.borrow().keep_ssh_history(), ssh);
+                        // A serial reconnect resumes the same console. Preserve its
+                        // current screen, history, selection and session recording.
+                        if session.kind != SessionKind::Serial {
+                            b.begin_reconnect(!ssh || store.borrow().keep_ssh_history(), ssh);
+                        }
                         if let Some(log) = b.session_log.as_mut() {
                             log.note("reconnecting");
                         }
