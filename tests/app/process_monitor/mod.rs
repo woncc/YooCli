@@ -106,9 +106,9 @@ fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
     };
     let (rx, tx, axis) = view(120.0);
     assert_eq!(axis.high, "512 B/s");
-    assert_eq!(rx.row_data(rx.row_count()-1), Some(1.0));
-    assert_eq!(tx.row_data(tx.row_count()-1), Some(0.0));
-    assert_eq!(rx.row_data(0), Some(-1.0));
+    assert_eq!(rx.last().copied(), Some(1.0));
+    assert_eq!(tx.last().copied(), Some(0.0));
+    assert_eq!(rx.first().copied(), Some(-1.0));
     assert_eq!(view(520.0).2.high, "4.0 KB/s");
     assert_eq!(chart_data(&[0.0], &[0.0], 160.0, false).2.high, "2 B/s");
     assert_eq!(chart_data(&[0.5], &[], 160.0, true).2.high, "0.50 ms");
@@ -120,9 +120,9 @@ fn each_monitor_sample_occupies_one_pixel_and_widening_restores_history() {
     for (width, count) in [(720., 600), (260., 188), (120., 48), (720., 600)] {
         let (down, up, _) = chart_data(&history, &history, width, false);
         for bars in [down, up] {
-            assert_eq!(bars.row_count(), count);
+            assert_eq!(bars.len(), count);
             for i in 0..count {
-                assert_eq!(bars.row_data(i), Some(history[600 - count + i] / 600.));
+                assert_eq!(bars.get(i).copied(), Some(history[600 - count + i] / 600.));
             }
         }
     }

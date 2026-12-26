@@ -1483,6 +1483,8 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         let sample = |rate: u64, detail: bool| SessionEvent::ResourceStats {
             sampled_at: Instant::now(),
             load_one: Some(1.25),
+            load_long: Some((0.8, 0.5)),
+            uptime_secs: Some(86400 + 3600 + 120),
             cpu_percent: 0.5,
             mem_used_kib: rate,
             mem_total_kib: 100,
@@ -1513,7 +1515,27 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         ui.set_sidebar_width(700.0);
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_chart_minutes(), 10);
-        assert!(ui.get_load_one().ends_with("1m 1.25"));
+        assert_eq!(ui.get_load_one(), "1.25, 0.80, 0.50");
+        assert!(ui.get_monitor_uptime().ends_with("01:02"));
+        let procs = (1..=6).map(|pid| crate::ssh::ProcInfo {
+            pid, user: "test".into(), cpu: pid as f32, mem: 1., rss_kib: Some((7 - pid) as u64 * 1024),
+            command: format!("proc-{pid}"), ports: vec![],
+        }).collect();
+        send("t2", SessionEvent::ProcessStats { current_user: "test".into(), procs });
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_top_processes().row_data(0).unwrap().pid, "6");
+        ui.set_top_by_memory(true);
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_top_processes().row_data(0).unwrap().pid, "1");
+        assert_eq!(ui.get_top_processes().row_count(), 4);
+        assert_eq!(statuses.lock().unwrap()["t2"].net_hist.len(), 1);
+        ui.set_mount_dragging(true);
+        send("t2", sample(29, false));
+        assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
+        ui.set_mount_dragging(false);
+        let original = ui.get_net_top_history();
+        send("t2", sample(20, false));
+        assert!(original == ui.get_net_top_history(), "a tick must reuse the chart model");
         assert_eq!(ui.get_net_top_history().row_count(), 600);
         assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
@@ -1537,7 +1559,8 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-40");
         let tabs = statuses.lock().unwrap();
-        assert_eq!(tabs["t2"].net_hist.len(), 1);
+        // The two extra samples during and after dragging belong only to t2.
+        assert_eq!(tabs["t2"].net_hist.len(), 3);
         assert_eq!(tabs["t2"].rtt_hist.len(), 1);
     }).join().unwrap();
 }

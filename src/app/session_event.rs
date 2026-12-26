@@ -212,6 +212,8 @@ pub(super) fn apply_session_event_to_window(
         SessionEvent::ResourceStats {
             sampled_at,
             load_one,
+            load_long,
+            uptime_secs,
             cpu_percent,
             mem_used_kib,
             mem_total_kib,
@@ -232,6 +234,8 @@ pub(super) fn apply_session_event_to_window(
                 } else {
                     st.sampled = true;
                     st.load_one = load_one;
+                    st.load_long = load_long;
+                    st.uptime_secs = uptime_secs;
                     st.cpu = cpu_percent;
                     st.mem_used_kib = mem_used_kib;
                     st.mem_total_kib = mem_total_kib;

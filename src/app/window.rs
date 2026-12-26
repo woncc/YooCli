@@ -633,6 +633,12 @@ pub(super) fn wire_window_controls(
 }
 
 pub(super) fn wire_frame(window: &AppWindow) {
+    let weak = window.as_weak();
+    window.on_win_resize_se(move || {
+        if let Some(window) = weak.upgrade() {
+            window.invoke_win_resize(6);
+        }
+    });
     {
         let weak = window.as_weak();
         window.on_win_drag(move || {

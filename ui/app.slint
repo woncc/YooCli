@@ -619,16 +619,33 @@ component QuickList inherits VerticalLayout {
     }
 }
 
+// Win32 starts a native drag on press. AppKit also needs the pointer
+// position while moving inside the grip (beyond its thin native border).
+component ResizeEdge inherits TouchArea {
+    in property <int> direction;
+    callback resize(int, length, length);
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.resize(self.direction, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+            self.resize(-2, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+    moved => {
+        if self.pressed { self.resize(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+    }
+}
+
 export component AppWindow inherits Window {
     title: root.settings-host ? (root.lang-en ? "YooCli Settings" : "YooCli 设置") : "YooCli";
     icon: @image-url("../assets/icon.png");
     // Frameless when we draw our own title bar (#119); Rust sets custom-titlebar
     // true on Windows/Linux. Slint maps no-frame → winit set_decorations(false).
     no-frame: root.custom-titlebar;
-    min-width: 720px;
-    min-height: 420px;
-    preferred-width: 1440px;
-    preferred-height: 900px;
+    min-width: root.settings-host ? 780px : 720px;
+    min-height: root.settings-host ? 460px : 420px;
+    preferred-width: root.settings-host ? 880px : 1440px;
+    preferred-height: root.settings-host ? 680px : 900px;
     // Always-opaque base; the wallpaper Image (when active) covers it and panels
     // frost over the image. Using window-base (not bg-root) keeps the window
     // itself opaque even though bg-root turns translucent in immersive mode.
@@ -680,6 +697,11 @@ export component AppWindow inherits Window {
     in property <string> session-fps;          // e.g. "58 fps"
     out property <bool> monitor-disabled: root.monitor-hidden[0];
     in property <[ProcRow]> top-processes;
+    in property <string> monitor-uptime;
+    out property <length> monitor-inner-width: max(1px, root.sidebar-width - 2 * Theme.card-gap);
+    in-out property <bool> top-by-memory;
+    in-out property <bool> mount-dragging;
+    changed top-by-memory => { root.refresh-sidebar(); }
     callback mount-order(string) -> [string];
     callback move-mount(string, int);
     in property <int> chart-minutes: 1;
@@ -1888,6 +1910,7 @@ export component AppWindow inherits Window {
     callback refresh-sidebar();
     pure callback is-home(string) -> bool;
     changed active-tab-id => {
+        root.mount-dragging = false;
         if root.focus-height > 0px { root.refresh-workspace(); }
         HoverHint.label = "";
         root.refresh-sidebar();
@@ -2761,7 +2784,9 @@ export component AppWindow inherits Window {
                 net-selected: root.net-selected;
                 net-show-selector: root.net-show-selector;
                 monitor-hidden: root.monitor-hidden;
-                    top-processes: root.top-processes;
+                    top-processes: root.top-processes; monitor-uptime: root.monitor-uptime;
+                    top-by-memory <=> root.top-by-memory;
+                    mount-dragging <=> root.mount-dragging;
                     chart-minutes: root.chart-minutes;
                 local-panel: root.local-panel;
                 local-latency: root.local-latency;
@@ -3788,7 +3813,9 @@ export component AppWindow inherits Window {
                     net-selected: root.net-selected;
                     net-show-selector: root.net-show-selector;
                     monitor-hidden: root.monitor-hidden;
-                    top-processes: root.top-processes;
+                    top-processes: root.top-processes; monitor-uptime: root.monitor-uptime;
+                    top-by-memory <=> root.top-by-memory;
+                    mount-dragging <=> root.mount-dragging;
                     chart-minutes: root.chart-minutes;
                     local-panel: root.local-panel;
                 local-latency: root.local-latency;
@@ -7077,48 +7104,55 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.custom-titlebar && !root.window-maximized && !root.term-fullscreen : Rectangle {
+    callback resize-settings-mac(int, float, float);
+    function resize-edge(direction: int, px: length, py: length) {
+        if root.settings-host && root.is-mac && !root.custom-titlebar {
+            root.resize-settings-mac(direction == 8 ? 6 : direction, px / 1px, py / 1px);
+        } else if direction == 8 { root.win-resize-se(); }
+        else if direction >= 0 { root.win-resize(direction); }
+    }
+    if (root.custom-titlebar || root.settings-host) && !root.window-maximized && !root.term-fullscreen : Rectangle {
         width: 100%;
         height: 100%;
-        TouchArea {  // top
+        ResizeEdge {  // top
             x: 8px; y: 0; width: parent.width - 16px; height: 5px;
             mouse-cursor: ns-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(0); } }
+            direction: 0; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // bottom
+        ResizeEdge {  // bottom
             x: 8px; y: parent.height - 5px; width: parent.width - 16px; height: 5px;
             mouse-cursor: ns-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(1); } }
+            direction: 1; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // left
+        ResizeEdge {  // left
             x: 0; y: 8px; width: 5px; height: parent.height - 16px;
             mouse-cursor: ew-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(3); } }
+            direction: 3; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // right
+        ResizeEdge {  // right
             x: parent.width - 5px; y: 8px; width: 5px; height: parent.height - 16px;
             mouse-cursor: ew-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(2); } }
+            direction: 2; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // top-left
+        ResizeEdge {  // top-left
             x: 0; y: 0; width: 8px; height: 8px;
             mouse-cursor: nwse-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(5); } }
+            direction: 5; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // top-right
+        ResizeEdge {  // top-right
             x: parent.width - 8px; y: 0; width: 8px; height: 8px;
             mouse-cursor: nesw-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(4); } }
+            direction: 4; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // bottom-left
+        ResizeEdge {  // bottom-left
             x: 0; y: parent.height - 8px; width: 8px; height: 8px;
             mouse-cursor: nesw-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(7); } }
+            direction: 7; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
-        TouchArea {  // bottom-right
+        ResizeEdge {  // bottom-right
             x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
             mouse-cursor: nwse-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(6); } }
+            direction: 6; resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
     }
 
@@ -7207,23 +7241,16 @@ export component AppWindow inherits Window {
 
     if root.active-modal == ModalKind.none : HintOverlay { width: parent.width; height: parent.height; }
 
-    // --- Bottom-right resize grip (frameless platforms) -------------------
-    // #main-resize-grip: mirrors ProcWindow's grip so the main window has the
-    // same visual affordance + drag-resize behavior when the OS title bar is
-    // hidden (custom-titlebar mode). Only rendered in frameless mode; otherwise
-    // the OS frame already provides this corner.
-    if root.custom-titlebar && !root.term-fullscreen : Rectangle {
+    // The larger inset grip remains reachable on rounded macOS windows.
+    if (root.custom-titlebar || root.settings-host) && !root.term-fullscreen && !root.window-maximized : Rectangle {
         width: 16px;
         height: 16px;
         x: root.width - self.width;
         y: root.height - self.height;
-        TouchArea {
+        ResizeEdge {
             mouse-cursor: nwse-resize;
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                    root.win-resize-se();
-                }
-            }
+            direction: 8;
+            resize(d, x, y) => { root.resize-edge(d, x, y); }
         }
         // Classic dotted resize grip (a diagonal of 2px dots, bottom-right).
         Rectangle { x: parent.width - 5px;  y: parent.height - 5px;  width: 2px; height: 2px;

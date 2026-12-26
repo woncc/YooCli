@@ -224,28 +224,29 @@ export component Sparkline inherits Rectangle {
     in property <bool> faded: Theme.skin-styled;
 
 
-    background: Theme.bg-root;
+    background: Theme.dark ? Theme.bg-root : #ffffff;
     border-radius: Theme.radius-sm;
     clip: true;
 
     in property <[float]> upload;
+    in property <brush> upload-color: #f07852;
     property <length> slot: 1px;
     property <length> bar: 1px;
-    for v[i] in values : Rectangle {
-        visible: v > 0;
-        x: root.width - (root.values.length - i) * root.slot;
-        width: root.bar;
-        height: max(1px, parent.height * clamp(v, 0.0, 1.0));
-        y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, root.line-color.with-alpha(0.82) 0%, root.line-color.with-alpha(0.25) 100%) : root.line-color.with-alpha(0.78);
-    }
     for v[i] in upload : Rectangle {
         visible: v > 0;
         x: root.width - (root.upload.length - i) * root.slot;
         width: root.bar;
         height: max(1px, parent.height * clamp(v, 0.0, 1.0));
         y: parent.height - self.height;
-        background: root.faded ? @linear-gradient(180deg, Theme.success.with-alpha(0.65) 0%, Theme.success.with-alpha(0.25) 100%) : Theme.success.with-alpha(0.57);
+        background: root.faded ? @linear-gradient(180deg, root.upload-color.with-alpha(0.65) 0%, root.upload-color.with-alpha(0.25) 100%) : root.upload-color.with-alpha(0.45);
+    }
+    for v[i] in values : Rectangle {
+        visible: v > 0;
+        x: root.width - (root.values.length - i) * root.slot;
+        width: root.bar;
+        height: max(1px, parent.height * clamp(v, 0.0, 1.0));
+        y: parent.height - self.height;
+        background: root.faded ? @linear-gradient(180deg, root.line-color.with-alpha(0.82) 0%, root.line-color.with-alpha(0.25) 100%) : root.line-color.with-alpha(0.66);
     }
 }
 
@@ -474,6 +475,49 @@ export component DockExpandButton inherits Rectangle {
             vertical-alignment: center;
             width: parent.width;
             height: parent.height;
+        }
+    }
+}
+
+// Both detached monitors share one offset for wheel, page keys and thumb.
+export component MonitorScroll inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> content-y <=> viewport.content-y;
+    property <length> extent: max(0px, root.content-height - root.height);
+    changed extent => { root.content-y = clamp(root.content-y, -root.extent, 0px); }
+    viewport := Flickable {
+        // Keep the gutter stable. Wrapped text height depends on this width.
+        width: max(0px, parent.width - 12px);
+        height: parent.height;
+        content-width: self.width;
+        content-height: root.content-height;
+        @children
+    }
+    if root.extent > 0px : Rectangle {
+        x: parent.width - self.width; width: 12px;
+        background: Theme.text-muted.with-alpha(0.09);
+        property <length> travel: self.height - thumb.height;
+        thumb := Rectangle {
+            height: clamp(parent.height * (root.height / max(1px, root.content-height)), 24px, parent.height);
+            width: 8px; x: 2px;
+            y: parent.travel * clamp(-root.content-y / max(root.extent, 1px), 0, 1);
+            border-radius: 4px;
+            background: grab.pressed ? Theme.accent : Theme.text-secondary.with-alpha(grab.has-hover ? 0.9 : 0.55);
+        }
+        grab := TouchArea {
+            property <length> offset;
+            function seek() {
+                root.content-y = -root.extent * clamp((self.mouse-y - self.offset) / max(1px, parent.travel), 0, 1);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    self.offset = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height
+                        ? self.mouse-y - thumb.y : thumb.height / 2;
+                    self.seek();
+                }
+            }
+            moved => { if self.pressed { self.seek(); } }
+            scroll-event(e) => { root.content-y = clamp(root.content-y + e.delta-y, -root.extent, 0px); accept }
         }
     }
 }

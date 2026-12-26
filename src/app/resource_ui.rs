@@ -7,7 +7,7 @@ pub(super) fn chart_seconds(width: f32) -> usize {
 }
 
 pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
-    -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis)
+    -> (Vec<f32>, Vec<f32>, crate::ui::ChartAxis)
 {
     let count = chart_seconds(width);
     let rx = &rx[rx.len().saturating_sub(count)..];
@@ -15,10 +15,9 @@ pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
     let peak = rx.iter().chain(tx).copied().fold(0.0_f32, f32::max);
     let scale = peak.max(if latency { 0.1 } else { 2.0 });
     let project = |values: &[f32]| {
-        let bars = values.iter().map(|&v| {
+        values.iter().map(|&v| {
             if v < 0.0 { -1.0 } else { v / scale }
-        }).collect::<Vec<_>>();
-        ModelRc::new(VecModel::from(bars))
+        }).collect::<Vec<_>>()
     };
     let label = |v: f32| -> SharedString {
         if latency {
@@ -155,10 +154,6 @@ pub(super) fn disk_rows(disks: &[(String, u64, u64)]) -> Vec<DiskInfo> {
             }
         })
         .collect()
-}
-
-pub(super) fn disk_model(disks: &[(String, u64, u64)]) -> ModelRc<DiskInfo> {
-    ModelRc::from(Rc::new(VecModel::from(disk_rows(disks))))
 }
 
 /// Build the process-monitor model for the popup (#23). `cpu`/`mem` are
@@ -452,71 +447,98 @@ pub(super) fn sync_editor_theme(main: &AppWindow, editor: &EditorWindow) {
     editor.set_immersive_colors(main.get_immersive_colors());
 }
 
-pub(super) fn place_system_info_window(main: &AppWindow, sys: &SystemInfoWindow) {
-    let Some((mon_x, mon_y, mon_w, mon_h)) = main
-        .window()
-        .with_winit_window(|ww| {
-            let scale = ww.scale_factor().max(0.01);
-            let monitor = ww.current_monitor().or_else(|| ww.primary_monitor())?;
-            let pos = monitor.position();
-            let size = monitor.size();
-            Some((
-                pos.x as f64 / scale,
-                pos.y as f64 / scale,
-                size.width as f64 / scale,
-                size.height as f64 / scale,
-            ))
-        })
-        .flatten()
-    else {
-        return;
-    };
-
-    let owner = main.window().size().to_logical(main.window().scale_factor());
-    let target_w = (f64::from(owner.width) * 0.86).min(mon_w * 0.9).clamp(620., 980.);
-    let target_h = (f64::from(owner.height) * 0.86).min(mon_h * 0.86).clamp(400., 680.);
-    let x = mon_x + (mon_w - target_w).max(0.0) / 2.0;
-    let y = mon_y + (mon_h - target_h).max(0.0) / 2.0;
-
-    // Use the Slint window API instead of the winit handle: hidden windows are
-    // no longer materialized eagerly (they map on Wayland and pollute the
-    // taskbar — see the vendor patch in i-slint-backend-winit), so the first
-    // open may run before the native window exists. In that state the Slint
-    // API stores the size/position on the adapter and applies it at creation;
-    // with a live window it behaves like the winit calls did.
-    sys.window()
-        .set_size(slint::LogicalSize::new(target_w as f32, target_h as f32));
-    sys.window()
-        .set_position(slint::LogicalPosition::new(x as f32, y as f32));
+/// Center in one coordinate space, including screens left of the primary.
+/// A window larger than the usable span keeps its leading edge accessible.
+fn centered(origin: f64, span: f64, child: f64, work: f64, available: f64) -> f64 {
+    (origin + (span - child) * 0.5).round().clamp(work, work + (available - child).max(0.))
 }
 
-/// Center the process monitor on the same physical monitor as the main window.
-/// Physical coordinates avoid logical/physical rounding errors when the two
-/// displays use different DPI scale factors. Keep the user's current process
-/// window size; opening it should reposition, not reset a manual resize.
-pub(super) fn place_process_window(main: &AppWindow, process: &ProcWindow) {
-    let monitor = main
-        .window()
-        .with_winit_window(|ww| ww.current_monitor().or_else(|| ww.primary_monitor()))
-        .flatten();
-    let Some(monitor) = monitor else { return };
-    let origin = monitor.position();
-    let monitor_size = monitor.size();
+#[cfg(test)]
+#[test]
+fn auxiliary_placement_uses_owner_and_clamps_to_work_area() {
+    assert_eq!(centered(-1550., 800., 640., -1920., 1920.), -1470.);
+    assert_eq!(centered(100., 1200., 880., 0., 1920.), 260.);
+    assert_eq!(centered(0., 300., 680., 28., 900.), 28.);
+    assert_eq!(centered(1700., 600., 640., 0., 1920.), 1280.);
+    assert_eq!(centered(300., 400., 620., -600., 580.), -600.);
+}
 
-    // The winit window may not exist yet on the first open (deferred creation,
-    // see place_system_info_window); fall back to a zero size, which anchors
-    // the window's top-left at the monitor center until the next open.
-    // Wayland ignores client-side positioning entirely, so this only affects
-    // X11/Windows first-open placement.
-    let window_size = process
-        .window()
-        .with_winit_window(|ww| ww.outer_size())
-        .unwrap_or_default();
-    let x = origin.x + monitor_size.width.saturating_sub(window_size.width) as i32 / 2;
-    let y = origin.y + monitor_size.height.saturating_sub(window_size.height) as i32 / 2;
-    process
-        .window()
-        .set_position(slint::PhysicalPosition::new(x, y));
+#[cfg(target_os = "macos")]
+pub(super) fn appkit_window(window: &slint::Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window.with_winit_window(|native| {
+        let RawWindowHandle::AppKit(handle) = native.window_handle().ok()?.as_raw() else { return None };
+        // The winit window owns this view throughout the callback on the UI thread.
+        let view = unsafe { &*handle.ns_view.as_ptr().cast::<objc2_app_kit::NSView>() };
+        view.window()
+    }).flatten()
+}
+
+#[cfg(windows)]
+fn monitor_work_area(native: &i_slint_backend_winit::winit::window::Window) -> Option<[f64; 4]> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let RawWindowHandle::Win32(handle) = native.window_handle().ok()?.as_raw() else { return None };
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // Query this window's monitor, not the primary taskbar work area.
+    unsafe {
+        let monitor = MonitorFromWindow(HWND(handle.hwnd.get() as *mut _), MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() { return None; }
+    }
+    let r = info.rcWork;
+    Some([r.left as _, r.top as _, (r.right-r.left) as _, (r.bottom-r.top) as _])
+}
+
+/// Run after show(), when decorated frame sizes are known. AppKit uses
+/// bottom-left coordinates in points across displays with differing scales.
+pub(super) fn place_auxiliary(main: &AppWindow, child: &slint::Window, fallback: (f64, f64)) {
+    #[cfg(target_os = "macos")]
+    if let (Some(owner), Some(panel)) = (appkit_window(main.window()), appkit_window(child)) {
+        if let Some(screen) = owner.screen() {
+            let area = screen.visibleFrame();
+            let frame = owner.frame();
+            let size = panel.frame().size;
+            let mut point = area.origin;
+            point.x = centered(frame.origin.x, frame.size.width, size.width, area.origin.x, area.size.width);
+            point.y = centered(frame.origin.y, frame.size.height, size.height, area.origin.y, area.size.height);
+            panel.setFrameOrigin(point);
+            return;
+        }
+    }
+    let Some((pos, owner, work, scale)) = main.window().with_winit_window(|w| {
+        let monitor = w.current_monitor().or_else(|| w.primary_monitor())?;
+        let p = monitor.position();
+        let s = monitor.size();
+        let work = [p.x as f64, p.y as f64, s.width as f64, s.height as f64];
+        #[cfg(windows)]
+        let work = monitor_work_area(w).unwrap_or(work);
+        Some((w.outer_position().ok()?, w.outer_size(), work, w.scale_factor()))
+    }).flatten() else { return };
+    let size = child.with_winit_window(|w| w.outer_size()).unwrap_or_default();
+    let width = if size.width > 0 { size.width as f64 } else { fallback.0 * scale };
+    let height = if size.height > 0 { size.height as f64 } else { fallback.1 * scale };
+    let [left, top, w, h] = work;
+    child.set_position(slint::PhysicalPosition::new(
+        centered(pos.x as f64, owner.width as f64, width, left, w) as i32,
+        centered(pos.y as f64, owner.height as f64, height, top, h) as i32,
+    ));
+}
+
+pub(super) fn place_system_info_window(main: &AppWindow, sys: &SystemInfoWindow) {
+    let owner = main.window().size().to_logical(main.window().scale_factor());
+    let (mw, mh) = main.window().with_winit_window(|w| {
+        let m = w.current_monitor()?;
+        Some((m.size().width as f64 / m.scale_factor(), m.size().height as f64 / m.scale_factor()))
+    }).flatten().unwrap_or((1200., 900.));
+    let width = (f64::from(owner.width) * 0.86).min(mw * 0.9).clamp(620., 980.);
+    let height = (f64::from(owner.height) * 0.86).min(mh * 0.86).clamp(400., 680.);
+    sys.window().set_size(slint::LogicalSize::new(width as f32, height as f32));
+    place_auxiliary(main, sys.window(), (width, height));
+}
+
+pub(super) fn place_process_window(main: &AppWindow, process: &ProcWindow) {
+    place_auxiliary(main, process.window(), (640., 520.));
 }
 
 #[cfg(test)]

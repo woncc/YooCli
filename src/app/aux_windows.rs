@@ -58,22 +58,6 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
         });
     }
     {
-        // Bottom-right resize grip on the main window (frameless mode only).
-        // #main-resize-grip: mirrors proc_window's grip so the main window
-        // gets the same OS-drag-resize-from-corner behavior when the OS title
-        // bar is hidden (custom-titlebar mode on Windows/Linux).
-        use i_slint_backend_winit::winit::window::ResizeDirection;
-        let weak = window.as_weak();
-        window.on_win_resize_se(move || {
-            if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(ResizeDirection::SouthEast);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
-            }
-        });
-    }
-    {
         // The sidebar "Processes" button shows / focuses the window.
         let win_weak = window.as_weak();
         let proc_weak = proc_win.as_weak();

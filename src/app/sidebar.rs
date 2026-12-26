@@ -77,13 +77,34 @@ mod activity_tests {
     }
 }
 
-fn ordered_mounts(win: &AppWindow, id: &str, disks: &[(String,u64,u64)]) -> ModelRc<DiskInfo> {
+// A model reset makes Slint discard every bar and cancels pointer grabs.
+// Keep row identity during ordinary ticks and replace only changed values.
+fn sync_rows<T: Clone + PartialEq + 'static>(
+    win: &AppWindow, model: ModelRc<T>, set: fn(&AppWindow, ModelRc<T>), rows: Vec<T>,
+) {
+    if let Some(current) = model.as_any().downcast_ref::<VecModel<T>>() {
+        if current.row_count() != rows.len() {
+            current.set_vec(rows);
+        } else {
+            for (index, value) in rows.into_iter().enumerate() {
+                if current.row_data(index).as_ref() != Some(&value) {
+                    current.set_row_data(index, value);
+                }
+            }
+        }
+    } else {
+        set(win, ModelRc::new(VecModel::from(rows)));
+    }
+}
+
+fn update_mounts(win: &AppWindow, id: &str, disks: &[(String, u64, u64)]) {
+    if win.get_mount_dragging() { return; }
     let order = win.invoke_mount_order(id.into());
     let mut rows = disk_rows(disks);
     if order.row_count() != 0 {
         rows.sort_by_key(|row| order.iter().position(|name| name == row.path).unwrap_or(usize::MAX));
     }
-    ModelRc::new(VecModel::from(rows))
+    sync_rows(win, win.get_disks(), AppWindow::set_disks, rows);
 }
 
 fn reorder_mounts(names: &mut Vec<String>, path: &str, delta: i32) -> bool {
@@ -120,15 +141,16 @@ pub(super) fn refresh_sidebar(
     };
     let snap = local.lock().unwrap().clone();
     let now = std::time::Instant::now();
-    let seconds = chart_seconds(win.get_sidebar_width());
+    let width = win.get_monitor_inner_width();
+    let seconds = chart_seconds(width);
     win.set_chart_minutes(seconds.div_ceil(60) as i32);
-    win.set_top_processes(Default::default());
-    let width = win.get_sidebar_width();
+    let mut top = Vec::new();
     let local_series = local_net_hist.lock().unwrap().window(now, seconds);
 
     // The session panel belongs to RDP tabs only; every other branch below
     // fills the ordinary resource panel, so these start cleared.
     win.set_load_one("".into());
+    win.set_monitor_uptime("".into());
     win.set_remote_session(false);
     win.set_session_resolution("".into());
     win.set_session_fps("".into());
@@ -139,22 +161,22 @@ pub(super) fn refresh_sidebar(
     win.set_net_bot_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
     let (rx, tx) = local_net_hist.lock().unwrap().directions(now, seconds);
     let (down, up, axis) = chart_data(&rx, &tx, width, false);
-    win.set_net_bot_history(down.clone());
-    win.set_net_bot_upload(up.clone());
+    sync_rows(win, win.get_net_bot_history(), AppWindow::set_net_bot_history, down.clone());
+    sync_rows(win, win.get_net_bot_upload(), AppWindow::set_net_bot_upload, up.clone());
     win.set_net_bot_axis(axis.clone());
 
     let set_top_local = |win: &AppWindow| {
         win.set_net_top_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
         win.set_net_top_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
-        win.set_net_top_history(down.clone());
-        win.set_net_top_upload(up.clone());
+        sync_rows(win, win.get_net_top_history(), AppWindow::set_net_top_history, down.clone());
+        sync_rows(win, win.get_net_top_upload(), AppWindow::set_net_top_upload, up.clone());
         win.set_net_top_axis(axis.clone());
         win.set_net_top_path(super::resource_ui::trace_path(&local_series).into());
         win.set_net_show_selector(false);
         win.set_net_selected("".into());
         win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::<SharedString>::default())));
         // Non-connected tabs show the local machine's filesystems.
-        win.set_disks(ordered_mounts(win, "@local", &snap.disks));
+        update_mounts(win, "@local", &snap.disks);
     };
     let show_local_res = |win: &AppWindow| {
         win.set_resource_title(t("本机资源", "Local resources").into());
@@ -407,8 +429,8 @@ pub(super) fn refresh_sidebar(
             let rates = st.net_hist.window(now, seconds);
             let (downloads, uploads) = st.net_hist.directions(now, seconds);
             let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
-            win.set_net_top_history(down);
-            win.set_net_top_upload(up);
+            sync_rows(win, win.get_net_top_history(), AppWindow::set_net_top_history, down);
+            sync_rows(win, win.get_net_top_upload(), AppWindow::set_net_top_upload, up);
             win.set_net_top_axis(axis);
             win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_top_label(t("会话带宽", "Session traffic").into());
@@ -416,7 +438,7 @@ pub(super) fn refresh_sidebar(
             win.set_net_selected("".into());
             win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::<SharedString>::default())));
             // The far side's filesystems are not visible over RDP.
-            win.set_disks(disk_model(&[]));
+            win.set_disks(Default::default());
             win.set_proc_available(false);
             win.set_system_info_available(false);
         }
@@ -434,7 +456,15 @@ pub(super) fn refresh_sidebar(
             win.set_resource_title(t("服务器资源", "Server resources").into());
             win.set_cpu_percent(st.cpu);
             if let Some(load) = st.load_one {
-                win.set_load_one(format!("{} {load:.2}", t("负载1m", "Load 1m")).into());
+                let label = match st.load_long {
+                    Some((five, fifteen)) => format!("{load:.2}, {five:.2}, {fifteen:.2}"),
+                    None => format!("{load:.2}"),
+                };
+                win.set_load_one(label.into());
+            }
+            if let Some(up) = st.uptime_secs {
+                win.set_monitor_uptime(format!("{}{} {:02}:{:02}", up / 86400, t("天", "d"),
+                    up / 3600 % 24, up / 60 % 60).into());
             }
             win.set_mem_percent(pct(st.mem_used_kib, st.mem_total_kib));
             win.set_swap_percent(pct(st.swap_used_kib, st.swap_total_kib));
@@ -460,7 +490,7 @@ pub(super) fn refresh_sidebar(
                 );
                 win.set_ssh_rtt(latency.into());
                 let (bars, _, axis) = chart_data(&st.rtt_hist.window(now, seconds), &[], width, true);
-                win.set_rtt_history(bars);
+                sync_rows(win, win.get_rtt_history(), AppWindow::set_rtt_history, bars);
                 win.set_rtt_axis(axis);
             }
             let (name, rx, tx) = selected_iface(&st);
@@ -469,22 +499,24 @@ pub(super) fn refresh_sidebar(
             let rates = st.net_hist.window(now, seconds);
             let (downloads, uploads) = st.net_hist.directions(now, seconds);
             let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
-            win.set_net_top_history(down);
-            win.set_net_top_upload(up);
+            sync_rows(win, win.get_net_top_history(), AppWindow::set_net_top_history, down);
+            sync_rows(win, win.get_net_top_upload(), AppWindow::set_net_top_upload, up);
             win.set_net_top_axis(axis);
             win.set_net_top_path(super::resource_ui::trace_path(&rates).into());
             win.set_net_show_selector(!st.net.is_empty());
             win.set_net_selected(name.into());
             let ifaces: Vec<SharedString> = st.net.iter().map(|e| e.0.clone().into()).collect();
             win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::from(ifaces))));
-            win.set_disks(ordered_mounts(win, &st.session_id, &st.disks));
-            let mut top = sorted_proc_rows(&st.procs, &st.user, &active, "", -3);
+            update_mounts(win, &st.session_id, &st.disks);
+            let order = if win.get_top_by_memory() { -5 } else { -3 };
+            top = sorted_proc_rows(&st.procs, &st.user, &active, "", order);
             top.truncate(4);
             for row in &mut top {
+                row.mem_mb = row.mem_mb.replace(" KiB", "K").replace(" MiB", "M").replace(" GiB", "G").into();
                 row.command = row.command.split_whitespace().next().unwrap_or("")
                     .rsplit('/').next().unwrap_or("").into();
             }
-            win.set_top_processes(ModelRc::new(VecModel::from(top)));
+
             win.set_proc_available(st.state == 1);
             win.set_system_info_available(true);
             if st.state == 1 { set_procs(win, &st.procs, &st.user, &active); }
@@ -544,6 +576,7 @@ pub(super) fn refresh_sidebar(
             show_local_system_models(win);
         }
     }
+    sync_rows(win, win.get_top_processes(), AppWindow::set_top_processes, top);
 }
 
 /// Sidebar refresh on tab change, language switch and theme toggle.

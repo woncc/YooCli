@@ -16,7 +16,7 @@ const HISTORY: usize = 188;
 
 slint::slint! {
     import { ProcRow } from "../ui/proc_window.slint";
-    import { Sidebar } from "../ui/sidebar.slint";
+    import { Sidebar, DiskInfo } from "../ui/sidebar.slint";
     import { Theme, TerminalMeasure } from "../ui/theme.slint";
     import "../ui/fonts/MaterialIcons-Regular.ttf";
 
@@ -45,9 +45,29 @@ slint::slint! {
         in property <bool> latency: true;
         in property <bool> panel: true;
         in property <[ProcRow]> top;
+        in property <[float]> uploads;
+        in-out property <bool> memory;
+        in-out property <bool> dragging;
+        in-out property <bool> dark <=> Theme.dark;
+        in property <[DiskInfo]> mounts;
         callback reorder(string, int);
         Sidebar {
             top-processes: root.top;
+            top-by-memory <=> root.memory;
+            mount-dragging <=> root.dragging;
+            system-info-available: root.top.length > 0;
+            proc-available: root.top.length > 0;
+            monitor-uptime: root.top.length > 0 ? "5d 18:14" : "";
+            load-one: root.top.length > 0 ? "0.32, 0.23, 0.18" : "";
+            cpu-percent: 0.22;
+            mem-percent: 0.4;
+            mem-detail: "6.4G/16G";
+            swap-detail: "0/2G";
+            ssh-rtt: "SSH RTT  87 ms";
+            rtt-history: root.hist;
+            rtt-axis: {high: "105 ms", middle: "52 ms", zero: "0 ms"};
+            net-top-axis: {high: "48 KB/s", middle: "24 KB/s", zero: "0 B/s"};
+            net-top-upload: root.uploads;
             move-mount(path, n) => { root.reorder(path, n); }
             local-source: root.local-shell;
             shell-no-latency: root.suppress;
@@ -71,8 +91,7 @@ slint::slint! {
             net-bot-down: "30.8 KB/s";
             net-bot-history: root.hist;
             app-version: "0.8.5";
-            disks: [{path: "/", detail: "1/2 GiB", percent: 0.5},
-                    {path: "/data", detail: "12/60 GiB", percent: 0.8}];
+            disks: root.mounts;
         }
     }
 }
@@ -94,6 +113,15 @@ fn history() -> ModelRc<f32> {
     ModelRc::from(std::rc::Rc::new(VecModel::from(values)))
 }
 
+fn mount_rows(n: usize) -> ModelRc<DiskInfo> {
+    let rows = (0..n).map(|i| DiskInfo {
+        path: if i == 0 { "/".into() } else { format!("/data-{i}").into() },
+        detail: if i == 0 { "1/2 GiB".into() } else { "12/60 GiB".into() },
+        percent: if i == 0 { 0.5 } else { 0.8 },
+    }).collect::<Vec<_>>();
+    ModelRc::new(VecModel::from(rows))
+}
+
 fn fixture(remote: bool) -> (std::rc::Rc<MinimalSoftwareWindow>, MonitorFixture) {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
@@ -104,6 +132,7 @@ fn fixture(remote: bool) -> (std::rc::Rc<MinimalSoftwareWindow>, MonitorFixture)
     ui.set_resolution("1374 × 1040".into());
     ui.set_fps("58 fps".into());
     ui.set_hist(history());
+    ui.set_mounts(mount_rows(2));
     (window, ui)
 }
 
@@ -264,17 +293,36 @@ fn process_columns_and_mount_drag_in_monitor() {
         ..Default::default()
     }).collect::<Vec<_>>();
     ui.set_top(ModelRc::new(VecModel::from(rows)));
+    ui.set_mounts(mount_rows(32));
+    ui.set_uploads(ModelRc::new(VecModel::from((0..HISTORY)
+        .map(|i| if i % 27 == 0 { 0.95 } else { 0.07 }).collect::<Vec<_>>())));
     let moved = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let dst = moved.clone();
     ui.on_reorder(move |path, n| dst.borrow_mut().push((path, n)));
     let pixels = render(&window);
     save_png("monitor-full.png", &pixels);
+    ui.set_dark(false);
+    save_png("monitor-day.png", &render(&window));
     let button = PointerEventButton::Left;
-    let position = slint::LogicalPosition::new(50., 447.);
+    let click = |x| {
+        let position = slint::LogicalPosition::new(x, 216.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    click(43.);
+    assert!(ui.get_memory());
+    click(93.);
+    assert!(!ui.get_memory());
+    let position = slint::LogicalPosition::new(50., 607.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    let position = slint::LogicalPosition::new(position.x, position.y - 21.);
+    assert!(ui.get_dragging());
+    ui.set_hist(history());
+    let position = slint::LogicalPosition::new(position.x, 504.);
     window.dispatch_event(WindowEvent::PointerMoved { position });
+    save_png("monitor-drag.png", &render(&window));
     window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    assert_eq!(&*moved.borrow(), &[("/data".into(), -1)]);
+    assert!(!ui.get_dragging());
+    assert_eq!(&*moved.borrow(), &[("/data-5".into(), -5)]);
 }

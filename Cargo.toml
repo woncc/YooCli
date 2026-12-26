@@ -280,7 +280,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSApplication", "NSDragging", "NSDraggingItem",
     "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSGraphicsContext",
     "NSMenu", "NSMenuItem", "NSStatusBar", "NSStatusItem", "objc2-core-foundation",
-    "NSImage", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace",
+    "NSScreen", "NSImage", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace",
 ] }
 
 # Official MCP HTTP transport and externally issued OAuth JWT verification.

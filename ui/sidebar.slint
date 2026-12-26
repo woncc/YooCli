@@ -56,13 +56,14 @@ component StatRow inherits HorizontalLayout {
     height: 18px;
     Text {
         text: root.label; color: Theme.text-secondary; font-size: Theme.fs-xs;
-        width: max(50px, Theme.fs-xs * 4.4); overflow: elide; vertical-alignment: center;
+        width: @tr("Memory") == "Memory" ? 50px : 32px; overflow: elide; vertical-alignment: center;
     }
     Rectangle {
         horizontal-stretch: 1;
-        background: Theme.bg-root;
+        background: Theme.dark ? Theme.bg-root : #fafafa;
         border-color: Theme.border-subtle; border-width: 1px;
         Rectangle {
+            x: 0px;
             width: parent.width * (root.percent-na ? 0.0 : clamp(root.percent, 0.0, 1.0));
             background: root.bar-color.with-alpha(0.42);
         }
@@ -91,7 +92,7 @@ component RatePlot inherits HorizontalLayout {
     in property <ChartAxis> axis;
     in property <[float]> history;
     in property <[float]> upload;
-    height: 52px;
+    height: 54px;
     spacing: 4px;
     VerticalLayout {
         width: 56px;
@@ -106,11 +107,11 @@ component RatePlot inherits HorizontalLayout {
     Rectangle {
         horizontal-stretch: 1;
         Sparkline {
-            y: 7px;
-            height: parent.height - 14px;
+            height: parent.height;
             values: root.history;
             upload: root.upload;
-            line-color: root.upload.length == 0 ? #639dde : #db794e;
+            line-color: root.upload.length == 0 ? #7bb3f9 : #68ae64;
+            upload-color: #f07852;
         }
     }
 }
@@ -145,9 +146,9 @@ component NetGraph inherits VerticalLayout {
                 width: min(parent.width, self.preferred-width);
                 height: rates.line;
                 spacing: 3px;
-                Text { text: "\u{E5D8}"; font-family: "Material Icons"; color: Theme.success;
+                Text { text: "\u{E5D8}"; font-family: "Material Icons"; color: #f07852;
                        font-size: Theme.fs-xs; vertical-alignment: center; }
-                Text { text: root.up-text; font-family: Theme.data-family; color: Theme.text-secondary;
+                Text { text: root.up-text; font-family: Theme.data-family; color: #f07852;
                        font-size: Theme.fs-xs; vertical-alignment: center; overflow: elide; }
             }
             down := HorizontalLayout {
@@ -156,9 +157,9 @@ component NetGraph inherits VerticalLayout {
                 width: min(parent.width, self.preferred-width);
                 height: rates.line;
                 spacing: 3px;
-                Text { text: "\u{E5DB}"; font-family: "Material Icons"; color: Theme.accent;
+                Text { text: "\u{E5DB}"; font-family: "Material Icons"; color: Theme.dark ? #86cd7b : #38873e;
                        font-size: Theme.fs-xs; vertical-alignment: center; }
-                Text { text: root.down-text; font-family: Theme.data-family; color: Theme.text-secondary;
+                Text { text: root.down-text; font-family: Theme.data-family; color: Theme.dark ? #86cd7b : #38873e;
                        font-size: Theme.fs-xs; vertical-alignment: center; overflow: elide; }
             }
         }
@@ -267,17 +268,15 @@ component StatusBlock inherits Rectangle {
         spacing: 4px;
         HorizontalLayout {
             spacing: 6px;
+            Text { text: "\u{E875}"; font-family: "Material Icons"; color: Theme.text-primary;
+                font-size: 16px; vertical-alignment: center; }
+            Text { text: @tr("Connection status"); color: Theme.text-primary;
+                font-size: Theme.fs-sm; vertical-alignment: center; }
             Rectangle {
-                width: 8px; height: 8px;
-                y: (parent.height - self.height) / 2;
+                width: 8px; height: 8px; y: (parent.height - self.height) / 2;
                 border-radius: 4px;
-                background: root.conn-state == 1 ? Theme.success
-                          : root.conn-state == 2 ? Theme.danger
-                          : Theme.warning;
+                background: root.conn-state == 1 ? Theme.success : root.conn-state == 2 ? Theme.danger : Theme.warning;
             }
-            Text { text: @tr("Status"); color: Theme.text-primary;
-                   font-size: Theme.fs-md; font-weight: 600;
-                   vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             // Collapse button — sits in front of the drag grip so it takes the click.
             Rectangle {
@@ -296,10 +295,9 @@ component StatusBlock inherits Rectangle {
         // cursor + subtle highlight; a brief "Copied" badge confirms the copy.
         HorizontalLayout {
             spacing: 6px;
-            alignment: start;
             ip-wrap := Rectangle {
                 min-width: 0px;
-                preferred-width: ip-txt.preferred-width + (root.conn-host != "" ? 10px : 0px);
+                horizontal-stretch: 1;
                 height: ip-txt.preferred-height + 4px;
                 border-radius: Theme.radius-sm;
                 background: (root.conn-host != "" && ip-ta.has-hover) ? Theme.bg-hover : transparent;
@@ -309,7 +307,7 @@ component StatusBlock inherits Rectangle {
                     width: max(0px, parent.width - 2 * self.x);
                     overflow: elide;
                     font-family: root.conn-host == "" ? Theme.ui-font-family : Theme.data-family;
-                    text: root.connection-state;
+                    text: root.conn-state == 1 && root.conn-host != "" ? "IP  " + root.conn-host : root.connection-state;
                     color: Theme.text-secondary; font-size: Theme.fs-sm;
                 }
                 ip-ta := HintArea { hint: HoverHint.english ? "Copy host" : "复制主机地址";
@@ -322,10 +320,14 @@ component StatusBlock inherits Rectangle {
                     }
                 }
             }
-            if root.copied : Text {
-                text: @tr("Copied");
-                color: Theme.success; font-size: Theme.fs-sm;
-                vertical-alignment: center;
+            if root.conn-host != "" : Rectangle {
+                width: 48px;
+                Text { text: root.copied ? @tr("Copied") : @tr("Copy");
+                    color: root.copied ? Theme.success : Theme.text-muted; font-size: Theme.fs-sm;
+                    horizontal-alignment: right; vertical-alignment: center; }
+                TouchArea { mouse-cursor: pointer; clicked => {
+                    root.copy-host(root.conn-host); root.copied = true; copied-timer.running = true;
+                } }
             }
         }
     }
@@ -344,6 +346,7 @@ component StatsBlock inherits VerticalLayout {
     in property <bool> proc-available;
     in property <float> cpu-percent;
     in property <string> load-one;
+    in property <string> monitor-uptime;
     in property <float> mem-percent;
     in property <float> swap-percent;
     in property <string> mem-detail;
@@ -358,51 +361,32 @@ component StatsBlock inherits VerticalLayout {
     in property <string> session-fps;
     callback show-system-info();
     callback show-processes();
-    spacing: 3px;
-    HorizontalLayout {
-        spacing: 6px;
-        Rectangle {
-            height: 20px;
-            horizontal-stretch: 1;
-            border-radius: Theme.radius-sm;
-            background: root.system-info-available && sys-ta.has-hover ? Theme.bg-hover : transparent;
-            sys-ta := TouchArea {
-                enabled: root.system-info-available;
-                mouse-cursor: root.system-info-available ? pointer : default;
-                clicked => { root.show-system-info(); }
-            }
-            Text {
-                x: 4px;
-                width: parent.width - 8px;
-                text: root.resource-title;
-                color: Theme.text-secondary;
-                font-size: Theme.fs-sm;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+    spacing: 4px;
+    Rectangle {
+        height: 24px;
+        border-radius: 2px; border-color: Theme.border-subtle; border-width: 1px;
+        background: sys-ta.has-hover ? Theme.bg-hover : (Theme.dark ? Theme.bg-elevated : #f0faff);
+        sys-ta := TouchArea {
+            enabled: root.system-info-available; mouse-cursor: self.enabled ? pointer : default;
+            clicked => { root.show-system-info(); }
         }
-        if root.system-info-available : Rectangle {
-            width: 22px; height: 20px;
-            border-radius: Theme.radius-sm;
-            background: info-ta.has-hover ? Theme.bg-hover : transparent;
-            info-ta := HintArea { hint: HoverHint.english ? "System information" : "系统信息"; mouse-cursor: pointer; clicked => { root.show-system-info(); } }
-            Text {
-                text: "\u{E88E}";
-                font-family: "Material Icons";
-                color: Theme.text-secondary;
-                font-size: Theme.fs-sm;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
+        Text { text: root.system-info-available ? @tr("System information") : root.resource-title;
+            color: Theme.text-primary; font-size: Theme.fs-sm; horizontal-alignment: center; vertical-alignment: center; }
         if root.proc-available : Rectangle {
-            width: 52px; height: 20px;
-            border-radius: Theme.radius-sm;
-            background: proc-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
-            proc-ta := HintArea { hint: HoverHint.english ? "Processes" : "进程列表"; mouse-cursor: pointer; clicked => { root.show-processes(); } }
-            Text { text: @tr("Processes"); color: Theme.text-secondary; font-size: Theme.fs-xs;
-                   horizontal-alignment: center; vertical-alignment: center; }
+            width: 54px; x: parent.width - self.width;
+            background: proc-ta.has-hover ? Theme.select-wash(0.16) : transparent;
+            proc-ta := HintArea { hint: @tr("Processes"); mouse-cursor: pointer; clicked => { root.show-processes(); } }
+            Text { text: @tr("Processes"); color: Theme.accent; font-size: Theme.fs-xs;
+                horizontal-alignment: center; vertical-alignment: center; }
         }
+    }
+    if root.monitor-uptime != "" : Text {
+        height: 17px; text: @tr("Uptime") + "   " + root.monitor-uptime;
+        color: Theme.text-primary; font-size: Theme.fs-sm; vertical-alignment: center; overflow: elide;
+    }
+    if root.load-one != "" : Text {
+        height: 17px; text: @tr("Load") + "   " + root.load-one;
+        color: Theme.text-primary; font-size: Theme.fs-sm; vertical-alignment: center; overflow: elide;
     }
     // CPU row: the Signal Room draws load as a ring gauge (its signature
     // telemetry element) and keeps Memory / Swap as bars; every other skin
@@ -429,22 +413,22 @@ component StatsBlock inherits VerticalLayout {
             }
         }
         Text {
-            font-family: Theme.data-family; text: "CPU  " + root.load-one;
+            font-family: Theme.data-family; text: "CPU";
             color: Theme.text-muted;
             font-size: 9px * Theme.ui-scale;
             horizontal-alignment: center;
         }
     }
     if !root.remote-session && !Theme.skin-signal : StatRow {
-        label: "CPU"; percent: root.cpu-percent; detail: root.load-one; bar-color: #49ad68;
+        label: "CPU"; percent: root.cpu-percent; bar-color: #42ae48;
     }
     if !root.remote-session : StatRow {
         label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail;
-        bar-color: #ed9744;
+        bar-color: #ff9e44;
     }
     if !root.remote-session : StatRow {
         label: @tr("Swap"); percent: root.swap-percent; detail: root.swap-detail;
-        bar-color: #6c9fd1;
+        bar-color: #acb5be;
     }
     if root.gpu-available && !root.remote-session : StatRow {
         label: "GPU";
@@ -506,28 +490,16 @@ component NetBlock inherits VerticalLayout {
         background: switch-graph.has-hover ? Theme.bg-hover : transparent;
         HorizontalLayout {
             spacing: 3px;
+            Text { text: "\u{E1B8}"; font-family: "Material Icons"; font-size: 15px;
+                color: Theme.accent; vertical-alignment: center; }
             Text {
                 text: !root.show-rtt ? @tr("Local") : (root.ssh-rtt != "" ? root.ssh-rtt : "SSH RTT  —");
-                color: root.show-rtt ? Theme.accent : Theme.text-secondary;
-                font-size: Theme.fs-xs;
-                horizontal-stretch: 0;
-                overflow: elide;
-                vertical-alignment: center;
+                color: Theme.accent; font-size: Theme.fs-xs; horizontal-stretch: 1;
+                overflow: elide; vertical-alignment: center;
             }
-            Text {
-                text: "\u{E8D4}";
-                font-family: "Material Icons";
-                font-size: Theme.fs-sm;
-                color: Theme.text-secondary;
-                vertical-alignment: center;
-            }
-            Text {
-                text: (root.show-rtt ? root.rtt-history.length : root.net-bot-history.length) + " s";
-                horizontal-stretch: 1;
-                horizontal-alignment: right;
-                font-size: Theme.fs-xs;
-                color: Theme.text-muted;
-                vertical-alignment: center;
+            if switch-graph.enabled : Text {
+                text: root.show-rtt ? @tr("Local") : "SSH RTT";
+                font-size: Theme.fs-xs; color: Theme.accent; vertical-alignment: center;
             }
         }
         switch-graph := TouchArea {
@@ -543,89 +515,127 @@ component NetBlock inherits VerticalLayout {
 // Disk-usage list with a hover tooltip, self-contained.
 component DiskBlock inherits Rectangle {
     in property <[DiskInfo]> disks;
+    in-out property <bool> dragging;
     callback move-mount(string, int);
-    VerticalLayout {
-        spacing: 3px;
-        HorizontalLayout {
-            padding-left: 6px; padding-right: 6px;
-            Text { text: @tr("Path"); color: Theme.text-muted; font-size: Theme.fs-xs; horizontal-stretch: 1; }
-            Text { text: @tr("Free/Total"); color: Theme.text-muted; font-size: Theme.fs-xs; }
+    property <int> source: -1;
+    property <string> path;
+    property <length> row-height: 20px;
+    property <length> offset;
+    property <length> extent: max(0px, root.disks.length * root.row-height - list.height);
+    changed extent => { root.offset = min(root.offset, root.extent); }
+    property <int> target: clamp(floor((drag.mouse-y + root.offset) / root.row-height), 0, max(0, root.disks.length - 1));
+    HorizontalLayout {
+        y: 0px; height: 22px;
+        padding-left: 3px; padding-right: 3px;
+        Text { text: @tr("Path"); color: Theme.text-primary; font-size: Theme.fs-xs; horizontal-stretch: 1; vertical-alignment: center; }
+        Text { text: @tr("Free/Total"); color: Theme.text-primary; font-size: Theme.fs-xs; vertical-alignment: center; }
+    }
+    list := Rectangle {
+        y: 22px; height: max(0px, parent.height - self.y); clip: true;
+        for d[i] in root.disks : Rectangle {
+            y: i * root.row-height - root.offset;
+            height: root.row-height;
+            background: mod(i, 2) == 0 ? transparent : Theme.text-primary.with-alpha(0.035);
+            Rectangle {
+                width: parent.width * clamp(d.percent, 0.0, 1.0); x: parent.width - self.width;
+                background: d.percent > 0.9 ? Theme.danger.with-alpha(0.32)
+                          : d.percent > 0.85 ? Theme.warning.with-alpha(0.30)
+                          : #6cbba25c;
+            }
+            if root.dragging && i == root.source : Rectangle { background: Theme.accent.with-alpha(0.3); }
+            HorizontalLayout {
+                padding-left: 3px; padding-right: 4px; spacing: 4px;
+                Text { text: d.path; color: Theme.text-primary; font-size: Theme.fs-xs;
+                       vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: d.detail; color: Theme.text-primary; font-family: Theme.data-family;
+                       font-size: Theme.fs-xs; vertical-alignment: center; horizontal-alignment: right; }
+            }
         }
-        flick := Flickable {
-            vertical-stretch: 1;
-            content-width: self.width;
-            content-height: max(self.height, disk-col.preferred-height);
-            disk-col := VerticalLayout {
-                alignment: start;
-                spacing: 1px;
-                for d[i] in root.disks : Rectangle {
-                    height: 20px; border-radius: 2px; clip: true;
-                    background: mod(i, 2) == 0 ? transparent : Theme.accent.with-alpha(0.06);
-                    drag := TouchArea {
-                        mouse-cursor: move;
-                        property <int> delta: round((self.mouse-y - self.pressed-y) / 21px);
-                        pointer-event(e) => {
-                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && self.delta != 0 {
-                                root.move-mount(d.path, self.delta);
-                            }
-                        }
-                    }
-                    if drag.pressed || drag.has-hover : Rectangle { background: Theme.accent.with-alpha(0.16); }
-                    Rectangle {
-                        x: 0; y: 0; height: parent.height;
-                        width: parent.width * clamp(d.percent, 0.0, 1.0);
-                        background: d.percent > 0.9 ? Theme.danger.with-alpha(0.32)
-                                  : d.percent > 0.75 ? Theme.warning.with-alpha(0.30)
-                                  : Theme.accent.with-alpha(0.22);
-                    }
-                    HorizontalLayout {
-                        padding-left: 6px; padding-right: 6px; spacing: 4px;
-                        Text { text: d.path; color: Theme.text-secondary; font-size: Theme.fs-xs;
-                               vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        Text { font-family: Theme.data-family; text: d.detail; color: Theme.text-muted; font-size: Theme.fs-xs;
-                               vertical-alignment: center; horizontal-alignment: right; }
-                    }
+        if root.extent > 0px : Rectangle {
+            width: 3px; x: parent.width - self.width;
+            height: max(8px, parent.height * (parent.height / (parent.height + root.extent)));
+            y: (parent.height - self.height) * (root.offset / max(1px, root.extent));
+            background: Theme.text-muted.with-alpha(0.55);
+        }
+        if root.dragging && root.target != root.source : Rectangle {
+            height: 2px;
+            y: clamp((root.target + (root.target > root.source ? 1 : 0)) * root.row-height - root.offset, 0px, max(0px, list.height - 2px));
+            background: Theme.accent;
+        }
+        // One stationary input surface owns the gesture, even when a tick
+        // refreshes row data or the list scrolls under the pointer.
+        drag := TouchArea {
+            mouse-cursor: move;
+            scroll-event(e) => {
+                if !root.dragging { root.offset = clamp(root.offset - e.delta-y, 0px, root.extent); }
+                accept
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left
+                        && self.mouse-y + root.offset < root.disks.length * root.row-height {
+                    root.source = root.target;
+                    root.path = root.disks[root.source].path;
+                    root.dragging = true;
+                } else if e.kind == PointerEventKind.cancel {
+                    root.dragging = false;
+                    root.source = -1;
+                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.dragging {
+                    let delta = root.target - root.source;
+                    root.dragging = false;
+                    if delta != 0 && root.source >= 0 { root.move-mount(root.path, delta); }
+                    root.source = -1;
                 }
             }
         }
+        Timer {
+            running: root.dragging && drag.pressed && abs(drag.mouse-y - drag.pressed-y) > 4px
+                && (drag.mouse-y < 12px || drag.mouse-y > list.height - 12px);
+            interval: 65ms;
+            triggered => {
+                root.offset = clamp(root.offset + (drag.mouse-y < 12px ? -root.row-height : root.row-height), 0px, root.extent);
+            }
+        }
     }
-
 }
 
-// --- Sidebar ---------------------------------------------------------------
-// Left-hand panel showing local machine health, mimicking FinalShell's
-// @tr("Status") column but kept minimal for the v0.1 baseline.
 component TopCpu inherits VerticalLayout {
     in property <[ProcRow]> rows;
+    in-out property <bool> by-memory;
     vertical-stretch: 0;
     min-width: 136px;
     Rectangle {
-        height: 20px; background: #387ab1;
+        height: 24px; background: #5995d1;
         HorizontalLayout {
-            Text { width: 64px; text: @tr("Memory"); horizontal-alignment: center;
-                vertical-alignment: center; font-size: Theme.fs-xs; color: white; }
-            Rectangle { width: 53px; background: #b55137;
-                Text { text: "CPU% ↓"; color: white; font-size: Theme.fs-xs;
-                    horizontal-alignment: center; vertical-alignment: center; } }
+            Rectangle { width: 56px; background: root.by-memory ? #dc6c50 : transparent;
+                Text { text: @tr("Memory"); horizontal-alignment: center;
+                    vertical-alignment: center; font-size: Theme.fs-xs; color: white; }
+                TouchArea { mouse-cursor: pointer; clicked => { root.by-memory = true; } }
+            }
+            Rectangle { width: 48px; background: !root.by-memory ? #dc6c50 : transparent;
+                Text { text: "CPU%"; color: white; font-size: Theme.fs-xs;
+                    horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { mouse-cursor: pointer; clicked => { root.by-memory = false; } }
+            }
             Text { text: "  " + @tr("Command"); vertical-alignment: center;
                 font-size: Theme.fs-xs; color: white; horizontal-stretch: 1; overflow: elide; }
         }
     }
     for row[i] in root.rows : Rectangle {
-        height: 18px;
-        background: Theme.accent.with-alpha(mod(i, 2) == 0 ? 0.04 : 0.12);
+        height: 20px;
+        background: Theme.dark ? Theme.accent.with-alpha(mod(i, 2) == 0 ? 0.04 : 0.12)
+                                : (mod(i, 2) == 0 ? #f6fdff : #e5f5fa);
         HorizontalLayout {
-            Text { width: 62px; text: row.mem-mb; color: Theme.text-primary;
+            Text { width: 53px; text: row.mem-mb; color: Theme.text-primary;
                 font-family: Theme.data-family; font-size: Theme.fs-xs;
                 horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
-            Rectangle { width: 2px; }
+            Rectangle { width: 3px; }
             Rectangle {
-                width: 53px;
-                Rectangle { width: parent.width * clamp(row.cpu-frac, 0, 1); background: #54b86b60; }
+                width: 48px;
+                Rectangle { width: parent.width * clamp(row.cpu-frac, 0, 1); x: parent.width - self.width; background: #54b86b72; }
                 Text { width: parent.width - 3px; height: parent.height; text: row.cpu; font-family: Theme.data-family; font-size: Theme.fs-xs;
                     color: Theme.text-primary; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
             }
-            Text { text: "  " + row.command; font-size: Theme.fs-xs; color: Theme.text-secondary;
+            Text { text: "  " + row.command; font-size: Theme.fs-xs; color: Theme.text-primary;
                 vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         }
     }
@@ -633,6 +643,9 @@ component TopCpu inherits VerticalLayout {
 
 export component Sidebar inherits Rectangle {
     in property <[ProcRow]> top-processes;
+    in-out property <bool> top-by-memory;
+    in-out property <bool> mount-dragging;
+    changed conn-host => { root.mount-dragging = false; }
     in property <string> connection-state: @tr("Not connected");
     in property <bool> system-info-available; // connected Linux session only (#268)
     in property <string> conn-host;                  // clean IP/host to copy (#192)
@@ -640,6 +653,7 @@ export component Sidebar inherits Rectangle {
     in property <string> resource-title: @tr("Local resources");
     in property <float> cpu-percent;
     in property <string> load-one;
+    in property <string> monitor-uptime;
     in property <float> mem-percent;
     in property <float> swap-percent;
     in property <string> mem-detail;
@@ -761,7 +775,7 @@ export component Sidebar inherits Rectangle {
                 resource-title: root.resource-title;
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
-                cpu-percent: root.cpu-percent; load-one: root.load-one; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
+                cpu-percent: root.cpu-percent; load-one: root.load-one; monitor-uptime: root.monitor-uptime; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
                 mem-detail: root.mem-detail; swap-detail: root.swap-detail;
                 gpu-available: root.gpu-available; gpu-percent: root.gpu-percent; gpu-detail: root.gpu-detail; gpu-percent-na: root.gpu-percent-na;
                 remote-session: root.remote-session;
@@ -771,7 +785,7 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }
             if !root.monitor-hidden[4] && root.top-processes.length > 0 : TopCpu {
-                rows: root.top-processes;
+                rows: root.top-processes; by-memory <=> root.top-by-memory;
             }
             NetBlock {
                 monitor-hidden: root.monitor-hidden;
@@ -790,7 +804,7 @@ export component Sidebar inherits Rectangle {
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
-            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; move-mount(p, n) => { root.move-mount(p, n); } }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; dragging <=> root.mount-dragging; move-mount(p, n) => { root.move-mount(p, n); } }
             // A desktop has no disk list, so the slack sits here — empty —
             // instead of being spread through the graphs above.
             if root.remote-session || root.monitor-hidden[5] : Rectangle { vertical-stretch: 1; background: transparent; }
@@ -836,7 +850,7 @@ export component Sidebar inherits Rectangle {
                     resource-title: root.resource-title;
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
-                    cpu-percent: root.cpu-percent; load-one: root.load-one; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
+                    cpu-percent: root.cpu-percent; load-one: root.load-one; monitor-uptime: root.monitor-uptime; mem-percent: root.mem-percent; swap-percent: root.swap-percent;
                     mem-detail: root.mem-detail; swap-detail: root.swap-detail;
                     gpu-available: root.gpu-available; gpu-percent: root.gpu-percent; gpu-detail: root.gpu-detail; gpu-percent-na: root.gpu-percent-na;
                     remote-session: root.remote-session;
@@ -847,7 +861,7 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { width: 1px; background: Theme.border-subtle; }
             if !root.monitor-hidden[4] && root.top-processes.length > 0 : TopCpu {
-                rows: root.top-processes;
+                rows: root.top-processes; by-memory <=> root.top-by-memory;
             }
             NetBlock {
                 monitor-hidden: root.monitor-hidden;
@@ -867,7 +881,7 @@ export component Sidebar inherits Rectangle {
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }
-            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; move-mount(p, n) => { root.move-mount(p, n); } }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; dragging <=> root.mount-dragging; move-mount(p, n) => { root.move-mount(p, n); } }
             if root.remote-session || root.monitor-hidden[5] : Rectangle { horizontal-stretch: 1; background: transparent; }
         }
     }

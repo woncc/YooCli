@@ -6,6 +6,7 @@
 // titlebar look of AppWindow (drag to move, ✕ to close) and reads its rows from
 // a model shared with the main window, so the table stays live.
 
+import { MonitorScroll } from "widgets.slint";
 import { Theme, ThemePalette } from "theme.slint";
 import { ModalScope, ModalLayer } from "modal.slint";
 import { LabeledInput, GhostButton } from "widgets.slint";
@@ -410,9 +411,9 @@ export component ProcWindow inherits Window {
                 overflow: elide;
             }
 
-            scroll := Flickable {
+            scroll := MonitorScroll {
                 vertical-stretch: 1;
-                content-width: self.width;
+
                 content-height: max(self.height, proc-col.preferred-height);
                 proc-col := VerticalLayout {
                     alignment: start;

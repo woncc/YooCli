@@ -862,13 +862,76 @@ fn detached_monitors_page_through_long_lists_and_return_to_first_row() {
                 let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
                 w.request_redraw();
                 w.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
-                pixels
+                // Ignore the thumb hover tint. Compare the actual scrolled rows.
+                pixels.chunks_exact(1000).flat_map(|row| row[..960].iter().copied()).collect::<Vec<_>>()
             };
             let top = frame();
             key(&w, Key::PageDown);
             assert!(top != frame(), "PgDn did not move monitor {i}");
             key(&w, Key::PageUp);
             assert!(top == frame(), "PgUp did not restore monitor {i}");
+            let button = PointerEventButton::Left;
+            // Process table has 12px of right padding. The system list is flush.
+            let x = if i == 1 { 982. } else { 994. };
+            let drag = |from, to| {
+                let position = slint::LogicalPosition::new(x, from);
+                w.dispatch_event(WindowEvent::PointerMoved { position });
+                w.dispatch_event(WindowEvent::PointerPressed { position, button });
+                let position = slint::LogicalPosition::new(x, to);
+                w.dispatch_event(WindowEvent::PointerMoved { position });
+                w.dispatch_event(WindowEvent::PointerReleased { position, button });
+            };
+            drag(180., 590.);
+            let bottom = frame();
+            assert!(top != bottom, "thumb drag did not move monitor {i}");
+            // Only the process table has a fixed header above its track.
+            let near_start = if i == 1 { 125. } else { 12. };
+            drag(near_start, near_start);
+            assert!(top == frame(), "track click did not return monitor {i} to the top");
         }
+    }).join().unwrap();
+}
+
+#[test]
+fn settings_content_does_not_cover_frame_edges_or_corner_grip() {
+    std::thread::spawn(|| {
+        let (view, window, _) = host();
+        view.set_settings_host(true);
+        view.set_custom_titlebar(true);
+        view.set_interface_start_page("font".into());
+        view.set_interface_open(true);
+        super::window::wire_frame(&view);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let calls = seen.clone();
+        view.on_win_resize(move |direction| calls.borrow_mut().push(direction));
+        settle(&window);
+        let button = PointerEventButton::Left;
+        for (x, y) in [(500., 2.), (500., 848.), (998., 425.), (2., 425.),
+                       (996., 3.), (3., 3.), (989., 839.), (3., 847.)] {
+            let position = slint::LogicalPosition::new(x, y);
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        assert_eq!(seen.borrow().as_slice(), [0, 1, 2, 3, 4, 5, 6, 7]);
+
+        view.set_custom_titlebar(false);
+        view.set_is_mac(true);
+        let drag = Rc::new(RefCell::new(Vec::new()));
+        let events = drag.clone();
+        view.on_resize_settings_mac(move |direction, x, y| {
+            events.borrow_mut().push((direction, x, y));
+        });
+        settle(&window);
+        let position = slint::LogicalPosition::new(989., 839.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        let position = slint::LogicalPosition::new(905., 752.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        let position = slint::LogicalPosition::new(881., 726.);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(drag.borrow().as_slice(), [
+            (6, 989., 839.), (-1, 905., 752.), (-2, 881., 726.),
+        ]);
     }).join().unwrap();
 }

@@ -67,6 +67,8 @@ pub enum SessionEvent {
     ResourceStats {
         sampled_at: std::time::Instant,
         load_one: Option<f32>,
+        load_long: Option<(f32, f32)>,
+        uptime_secs: Option<u64>,
         cpu_percent: f32,
         mem_used_kib: u64,
         mem_total_kib: u64,

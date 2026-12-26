@@ -58,6 +58,8 @@ pub(crate) struct TabStatus {
     /// Frames delivered per second over the last sampling interval.
     pub(crate) fps: f32,
     pub(crate) load_one: Option<f32>,
+    pub(crate) load_long: Option<(f32, f32)>,
+    pub(crate) uptime_secs: Option<u64>,
     pub(crate) cpu: f32,
     pub(crate) mem_used_kib: u64,
     pub(crate) mem_total_kib: u64,
@@ -84,7 +86,7 @@ use std::time::{Duration, Instant};
 /// Timestamps belong to acquisition, not UI delivery. Each connection has
 /// independent series; a gap is never a zero-valued observation.
 #[derive(Clone, Default)]
-pub(crate) struct SampleHistory(VecDeque<(Instant, f32, f32)>);
+pub(crate) struct SampleHistory(VecDeque<(Instant, f32, f32, u64)>);
 
 impl SampleHistory {
     pub(crate) const SECONDS: usize = 600;
@@ -121,15 +123,20 @@ impl SampleHistory {
         if self.0.len() == Self::SECONDS {
             self.0.pop_front();
         }
-        self.0.push_back((at, value, tx));
+        // Quantize once at acquisition. A 990/1010 ms pair occupies two
+        // adjacent columns regardless of when the UI thread repaints.
+        let tick = self.0.back().map_or(0, |(prev, _, _, id)| {
+            id + at.duration_since(*prev).as_secs_f64().round() as u64
+        });
+        self.0.push_back((at, value, tx, tick));
     }
 
     pub(crate) fn latest(&self, now: Instant) -> Option<f32> {
         self.0.back().filter(|(at, ..)| now.saturating_duration_since(*at) < Duration::from_secs(3))
-            .map(|(_, v, _)| *v)
+            .map(|(_, v, ..)| *v)
     }
 
-    /// Work backwards from one shared render instant, leaving gaps transparent.
+    /// Leave true gaps in acquisition transparent.
     pub(crate) fn window(&self, now: Instant, seconds: usize) -> Vec<f32> {
         let (mut rx, tx) = self.directions(now, seconds);
         for (a, b) in rx.iter_mut().zip(tx) {
@@ -142,11 +149,17 @@ impl SampleHistory {
         let n = seconds.clamp(1, Self::SECONDS);
         let mut slots = vec![-1.0; n];
         let mut uploads = slots.clone();
-        for &(at, value, tx) in self.0.iter().rev() {
-            let age = now.saturating_duration_since(at).as_secs() as usize;
-            if age >= n { break; }
-            let slot = &mut slots[n - age - 1];
-            if *slot < 0.0 { *slot = value; uploads[n - age - 1] = tx; }
+        if let Some(&(last, _, _, tick)) = self.0.back() {
+            // Keep the newest slot until a late sample misses its interval.
+            let elapsed = now.saturating_duration_since(last);
+            let idle = if elapsed < Duration::from_millis(1500) { 0 } else { elapsed.as_secs() };
+            for &(at, value, tx, id) in self.0.iter().rev() {
+                let age = tick - id + idle;
+                if age >= n as u64 || now.saturating_duration_since(at).as_secs() >= Self::SECONDS as u64 { break; }
+                let i = n - age as usize - 1;
+                slots[i] = f32::max(slots[i], value);
+                uploads[i] = f32::max(uploads[i], tx);
+            }
         }
         (slots, uploads)
     }
@@ -182,6 +195,20 @@ mod history_tests {
         assert_eq!(history.window(end, 900)[0], 601.0);
         assert_eq!(history.len(), 599);
         assert_eq!(history.latest(end + Duration::from_secs(3)), None);
+    }
+
+    #[test]
+    fn acquisition_jitter_never_changes_columns_or_loses_a_peak_on_repaint() {
+        let start = Instant::now();
+        let mut series = SampleHistory::default();
+        for (ms, value) in [(0, 10.), (1010, 199.75), (2000, 199.28), (3002, 12.)] {
+            series.push_pair(start + Duration::from_millis(ms), value, 2. * value);
+        }
+        for ms in [3002, 3009, 3011, 3999, 4003] {
+            let (rx, tx) = series.directions(start + Duration::from_millis(ms), 4);
+            assert_eq!(rx, [10., 199.75, 199.28, 12.]);
+            assert_eq!(tx, [20., 399.5, 398.56, 24.]);
+        }
     }
 
     #[test]

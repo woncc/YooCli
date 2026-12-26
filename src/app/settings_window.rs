@@ -66,6 +66,11 @@ fn bindings(main: &AppWindow, child: &AppWindow) -> Vec<SyncField> {
         get_custom_shells => set_custom_shells,
         get_custom_wallpaper_name => set_custom_wallpaper_name,
         get_dark_mode => set_dark_mode,
+        get_data_fonts => set_data_fonts,
+        get_blink_enabled => set_blink_enabled,
+        get_home_recents => set_home_recents,
+        get_term_colors_dark => set_term_colors_dark,
+        get_term_colors_light => set_term_colors_light,
         get_data_choice => set_data_choice,
         get_flat_panels => set_flat_panels,
         get_hide_shell_latency => set_hide_shell_latency,
@@ -489,10 +494,14 @@ fn create(
         slint::CloseRequestResponse::HideWindow
     });
     super::window::wire_frame(&child);
+    #[cfg(target_os = "macos")]
+    wire_appkit_resize(&child);
     child.set_interface_open(true);
     child.window().set_size(slint::LogicalSize::new(880., 680.));
     child.show()?;
     apply_window_chrome(child.window());
+    child.window().with_winit_window(|w| w.set_resizable(true));
+    place_auxiliary(owner, child.window(), (880., 680.));
     let weak = owner.as_weak();
     let host = child.as_weak();
     let updates = slint::Timer::default();
@@ -509,6 +518,48 @@ fn create(
         view: child,
         _updates: updates,
     })
+}
+
+// winit 0.30 drag_resize_window returns NotSupported on macOS. Keep the
+// native edge behavior and also resize from the inset Slint edge/grip.
+// Convert local pointer coordinates to AppKit screen points on every move
+// so resizing from the top or left never moves the opposite edge.
+#[cfg(target_os = "macos")]
+fn wire_appkit_resize(view: &AppWindow) {
+    let weak = view.as_weak();
+    let start = Cell::new(None);
+    view.on_resize_settings_mac(move |direction, x, y| {
+        let Some(view) = weak.upgrade() else { return };
+        let Some(window) = appkit_window(view.window()) else { return };
+        let frame = window.frame();
+        let x = frame.origin.x + f64::from(x);
+        let y = frame.origin.y + frame.size.height - f64::from(y);
+        if direction >= 0 {
+            start.set(Some((direction, x, y, frame)));
+            return;
+        }
+        // -1 is motion, -2 is release (possibly beyond the last motion event).
+        let active = if direction == -2 { start.take() } else { start.get() };
+        let Some((direction, sx, sy, mut target)) = active else { return };
+        let min = window.minSize();
+        if matches!(direction, 3 | 5 | 7) {
+            let dx = (x - sx).min(target.size.width - min.width.max(780.));
+            target.origin.x += dx;
+            target.size.width -= dx;
+        } else if matches!(direction, 2 | 4 | 6) {
+            target.size.width = (target.size.width + x - sx).max(min.width.max(780.));
+        }
+        if matches!(direction, 1 | 6 | 7) {
+            let dy = (y - sy).min(target.size.height - min.height.max(460.));
+            target.origin.y += dy;
+            target.size.height -= dy;
+        } else if matches!(direction, 0 | 4 | 5) {
+            target.size.height = (target.size.height + y - sy).max(min.height.max(460.));
+        }
+        if target != frame {
+            window.setFrame_display(target, true);
+        }
+    });
 }
 
 pub(super) fn wire(main: &AppWindow, registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>) {
@@ -550,6 +601,9 @@ mod tests {
             let registry = Rc::new(WindowRegistry::default());
             registry.register(main.as_weak());
             registry.register(peer.as_weak());
+            main.set_data_fonts(ModelRc::new(VecModel::from(vec!["Automatic".into(), "Monospace".into()])));
+            main.set_data_choice("Monospace".into());
+            main.set_blink_enabled(false);
             main.set_ctrl_d_cleanup(false);
             peer.set_ctrl_d_cleanup(false);
             peer.set_backup_passphrase("peer draft".into());
@@ -558,6 +612,11 @@ mod tests {
                 weak.upgrade().unwrap().set_ctrl_d_cleanup(flag);
             });
             let dialog = create(&main, "input".into(), registry).unwrap();
+            assert_eq!(dialog.view.get_data_fonts().row_count(), 2);
+            assert_eq!(dialog.view.get_data_choice(), "Monospace");
+            assert!(!dialog.view.get_blink_enabled());
+            main.get_data_fonts().set_row_data(1, "Updated".into());
+            assert_eq!(dialog.view.get_data_fonts().row_data(1).unwrap(), "Updated");
             dialog.view.set_backup_passphrase("editor draft".into());
             dialog.view.invoke_set_ctrl_d_cleanup(true);
             assert!(main.get_ctrl_d_cleanup() && peer.get_ctrl_d_cleanup());

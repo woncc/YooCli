@@ -2741,7 +2741,7 @@ async fn run_session(
     // pid/user/pcpu/pmem/args, each line clipped to 200 chars so a giant command
     // line can't bloat the stream. A host whose `ps` lacks `--sort`/`-o` simply
     // yields nothing (2>/dev/null), degrading to an empty process list.
-    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"LOAD1=\" $1}' /proc/loadavg 2>/dev/null; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 1; done\n";
+    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"LOAD1=\" $1,$2,$3}' /proc/loadavg 2>/dev/null; awk '{print \"UPSEC=\" int($1)}' /proc/uptime 2>/dev/null; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 1; done\n";
     // Detailed system information is intentionally one-shot and last priority.
     // It includes commands such as lspci/hostname that may be slow on some hosts
     // and must never delay either the terminal or the lightweight sidebar sample.
@@ -2766,8 +2766,8 @@ async fn run_session(
     // adds `rss` for the MB column, enough rows for name/PID/port search, and a
     // listening-socket table mapped to PIDs. `ss` is preferred, `netstat` is the
     // portable fallback on older hosts.
-    const PROC_CMD_LIGHT: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
-    const PROC_CMD_DETAIL: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu,-rss 2>/dev/null | head -n 161 | cut -c -200; echo __PORTS__; { ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null; } | head -n 400; echo __PSTICK__; sleep 2; done\n";
+    const PROC_CMD_LIGHT: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; { ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu 2>/dev/null | head -n 41; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-rss 2>/dev/null | head -n 5; } | awk '!seen[$1]++' | cut -c -200; echo __PSTICK__; sleep 2; done\n";
+    const PROC_CMD_DETAIL: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; { ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu,-rss 2>/dev/null | head -n 161; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-rss 2>/dev/null | head -n 5; } | awk '!seen[$1]++' | cut -c -200; echo __PORTS__; { ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null; } | head -n 400; echo __PSTICK__; sleep 2; done\n";
     // GPU sampling is its own channel: `nvidia-smi` can block for seconds while
     // the driver initialises, and that must never delay CPU/memory/network
     // samples. If the host has no NVIDIA tooling the channel exits immediately
@@ -3675,6 +3675,8 @@ fn parse_monitor_block(
     let mut cpu_idle = 0u64;
     let mut have_cpu = false;
     let mut load_one = None;
+    let mut load_long = None;
+    let mut uptime_secs = None;
     let mut mem_total = 0u64;
     let mut mem_avail = 0u64;
     let mut mem_buffers = 0u64;
@@ -3714,7 +3716,13 @@ fn parse_monitor_block(
 
     for line in block.lines() {
         if let Some(v) = line.strip_prefix("LOAD1=") {
-            load_one = v.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+            let mut values = v.split_whitespace().map(|s| s.parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0));
+            load_one = values.next().flatten();
+            load_long = values.next().flatten().zip(values.next().flatten());
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("UPSEC=") {
+            uptime_secs = v.trim().parse().ok();
             continue;
         }
         if line == "__DF__" {
@@ -3866,6 +3874,8 @@ fn parse_monitor_block(
     Some(SessionEvent::ResourceStats {
         sampled_at: now,
         load_one,
+        load_long,
+        uptime_secs,
         cpu_percent,
         mem_used_kib: mem_total.saturating_sub(mem_avail),
         mem_total_kib: mem_total,
@@ -5904,6 +5914,16 @@ mod monitor_hardening_tests {
             super::SessionEvent::ResourceStats { sys, .. } => assert!(sys.is_none()),
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn monitor_reads_all_load_windows_and_uptime() {
+        let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\nLOAD1=0.32 0.23 0.18\nUPSEC=497640\n__DF__\n";
+        let event = parse_monitor_block(block, &mut None, &mut HashMap::new(), &mut Instant::now()).unwrap();
+        let super::SessionEvent::ResourceStats { load_one, load_long, uptime_secs, .. } = event else { panic!() };
+        assert_eq!(load_one, Some(0.32));
+        assert_eq!(load_long, Some((0.23, 0.18)));
+        assert_eq!(uptime_secs, Some(497640));
     }
 
     #[test]

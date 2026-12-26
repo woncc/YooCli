@@ -3,6 +3,7 @@
 // Opens from the resource summary in the sidebar and shares live resource
 // models with AppWindow, much like ProcWindow shares the process table.
 
+import { MonitorScroll } from "widgets.slint";
 import { Theme, ThemePalette } from "theme.slint";
 import { ModalScope } from "modal.slint";
 import { DiskInfo } from "sidebar.slint";
@@ -333,9 +334,9 @@ export component SystemInfoWindow inherits Window {
             }
         }
 
-        scroll := Flickable {
+        scroll := MonitorScroll {
             vertical-stretch: 1;
-            content-width: self.width;
+
             content-height: max(self.height, content.preferred-height);
 
             content := VerticalLayout {

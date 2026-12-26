@@ -1138,3 +1138,12 @@ msgstr "已用"
 
 msgid "Vendor"
 msgstr "厂商"
+
+msgid "Connection status"
+msgstr "连接状态"
+
+msgid "Uptime"
+msgstr "运行"
+
+msgid "Load"
+msgstr "负载"
