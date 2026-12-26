@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.22] - 2026-12-26
+
+**独立设置窗口、资源监控与 SFTP 断线恢复**
+
+- 设置可以移到主窗口外，边看终端边调整。重复点击设置图标会置前已有窗口，按 Esc 关闭。
+- 资源侧栏的流量和延迟图每秒一列，每列宽 1 个逻辑像素。拉宽可回看最多十分钟。高占用进程分列显示内存、CPU 和命令，挂载路径可拖拽排序并按会话记忆。
+- SFTP 读取目录遇到连接中断时会尝试重建连接。补齐中文翻译，可设置新建 SSH 时默认展开或收起文件面板。文件列表支持 PgUp / PgDn 翻页，非编辑时可用 Backspace 返回上级。
+- 隐藏快速连接侧栏后，初始新标签页可以关闭，也可以被新会话直接替换。右键 SSH 标签可在连接中、在线或断线时复制地址。
+- 进程列表切换到数值列时优先降序，文本列优先升序。中文表头改为「实际内存」。服务器资源窗口根据主窗口和屏幕尺寸打开，两个监控窗口均支持 PgUp / PgDn。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.22</summary>
+
+- Move Settings beside the terminal or onto a second display. Open it again to bring it forward, or press Esc to close.
+- Monitor traffic and latency at one logical pixel per second and widen the sidebar to view up to ten minutes. Compare the top four processes by memory, CPU and command. Drag mount points to save their order per session.
+- SFTP can reconnect when directory reads lose their transport. Choose the initial file panel state, page through entries with PgUp / PgDn and navigate up with Backspace. Added missing Simplified Chinese translations.
+- Close or replace the initial tab when Quick Connect is hidden. Copy the host address from an SSH tab even while connecting or disconnected.
+- Process sorting starts highest first for numbers and A–Z for text. Server information opens at a size suited to the workspace. Both monitor windows support PgUp / PgDn.
+
+</details>
+
 ## [0.8.21] - 2026-12-26
 
 **工作区布局、SSH 监控与 SFTP 编辑**
