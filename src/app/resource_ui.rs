@@ -1,32 +1,24 @@
 use super::*;
 
-/// Each 4px slot spans six seconds, independent of the current dock width.
+// One logical pixel is one second. Reserve the axis and the dock padding.
+// Only the view is cropped. The stored samples keep their original timestamps.
 pub(super) fn chart_seconds(width: f32) -> usize {
-    ((width as usize).saturating_sub(80) / 4).clamp(1, 100) * 6
+    (width as usize).saturating_sub(72).clamp(1, 600)
 }
 
-pub(super) fn chart_data(
-    rx: &[f32],
-    tx: &[f32],
-    width: f32,
-    latency: bool,
-) -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis) {
-    let count = (chart_seconds(width) / 6).min(rx.len().div_ceil(6));
+pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)
+    -> (ModelRc<f32>, ModelRc<f32>, crate::ui::ChartAxis)
+{
+    let count = chart_seconds(width);
+    let rx = &rx[rx.len().saturating_sub(count)..];
+    let tx = &tx[tx.len().saturating_sub(count)..];
     let peak = rx.iter().chain(tx).copied().fold(0.0_f32, f32::max);
     let scale = peak.max(if latency { 0.1 } else { 2.0 });
     let project = |values: &[f32]| {
-        let bars = (0..count)
-            .map(|i| {
-                let group = &values[i * values.len() / count..(i + 1) * values.len() / count];
-                let v = group.iter().copied().fold(-1.0, f32::max);
-                if v < 0.0 {
-                    -1.0
-                } else {
-                    v / scale
-                }
-            })
-            .collect::<Vec<_>>();
-        ModelRc::from(Rc::new(VecModel::from(bars)))
+        let bars = values.iter().map(|&v| {
+            if v < 0.0 { -1.0 } else { v / scale }
+        }).collect::<Vec<_>>();
+        ModelRc::new(VecModel::from(bars))
     };
     let label = |v: f32| -> SharedString {
         if latency {
@@ -480,8 +472,9 @@ pub(super) fn place_system_info_window(main: &AppWindow, sys: &SystemInfoWindow)
         return;
     };
 
-    let target_w = (mon_w * 0.5).clamp(760.0, (mon_w - 24.0).max(760.0));
-    let target_h = (mon_h * 0.5).clamp(520.0, (mon_h - 24.0).max(520.0));
+    let owner = main.window().size().to_logical(main.window().scale_factor());
+    let target_w = (f64::from(owner.width) * 0.86).min(mon_w * 0.9).clamp(620., 980.);
+    let target_h = (f64::from(owner.height) * 0.86).min(mon_h * 0.86).clamp(400., 680.);
     let x = mon_x + (mon_w - target_w).max(0.0) / 2.0;
     let y = mon_y + (mon_h - target_h).max(0.0) / 2.0;
 

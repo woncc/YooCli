@@ -124,6 +124,7 @@ pub(super) fn finish_quit(core: &Rc<AppCore>) {
 }
 
 pub(super) fn hide_window(core: &Rc<AppCore>, window_id: u64, window: &AppWindow) {
+    window.invoke_dismiss_settings();
     let state = core.window_states.borrow().get(&window_id).cloned();
     if let Some(state) = state {
         let _ = state.proc_win.hide();

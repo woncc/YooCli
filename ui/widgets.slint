@@ -222,15 +222,15 @@ export component Sparkline inherits Rectangle {
     // nearly gone at the baseline) so the chart reads as light rather than as
     // a row of solid blocks. Classic keeps the original flat bars.
     in property <bool> faded: Theme.skin-styled;
-    in property <length> bar-gap: 1px;
+
 
     background: Theme.bg-root;
     border-radius: Theme.radius-sm;
     clip: true;
 
     in property <[float]> upload;
-    property <length> slot: 4px;
-    property <length> bar: 3px;
+    property <length> slot: 1px;
+    property <length> bar: 1px;
     for v[i] in values : Rectangle {
         visible: v > 0;
         x: root.width - (root.values.length - i) * root.slot;

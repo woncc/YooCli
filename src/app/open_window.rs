@@ -171,6 +171,7 @@ pub(super) fn open_from(
     sys_win.set_network_rows(ModelRc::from(sys_network_model.clone()));
     sys_win.set_filesystem_rows(ModelRc::from(sys_filesystem_model.clone()));
     wire_monitor_windows(&ctx);
+    super::settings_window::wire(&window, registry.clone());
 
     apply_saved_appearance(&ctx);
     sync_editor_theme(&window, &editor_win);
@@ -217,17 +218,7 @@ pub(super) fn open_from(
     super::backup::wire_backup(&ctx);
 
     let tabs_model: Rc<VecModel<TabInfo>> = Rc::new(VecModel::default());
-    tabs_model.push(TabInfo {
-        id: "welcome".into(),
-        title_len: tab_title_len(&t("新标签页", "New tab")),
-        title: t("新标签页", "New tab").into(),
-        kind: "welcome".into(),
-        disconnected: false,
-        connected: false,
-        local: false,
-    });
     window.set_tabs(ModelRc::from(tabs_model.clone()));
-    window.set_active_tab_id("welcome".into());
 
     let terminals_model: Rc<VecModel<TerminalState>> = Rc::new(VecModel::default());
     window.set_terminals(ModelRc::from(terminals_model.clone()));
@@ -240,17 +231,13 @@ pub(super) fn open_from(
     let rdp_host: Arc<Mutex<RdpHost>> = Arc::new(Mutex::new(RdpHost::default()));
     super::rdp_tabs::wire(&window, rdp_host.clone());
 
-    // Split-pane layout tree (v0.5). Starts as a single pane owning the welcome
-    // tab; tab opens/closes/moves mutate it and re-flatten into the `panes`
-    // model. `content_size` is the pane-area px size reported from Slint.
-    // In welcome-as-sidebar mode the session list lives in a left panel, so the
-    // layout starts empty (no "welcome" tab); otherwise it owns the welcome tab.
-    let welcome_sidebar = store.borrow().welcome_as_sidebar();
-    let layout: Rc<RefCell<crate::layout::Layout>> = Rc::new(RefCell::new(if welcome_sidebar {
-        crate::layout::Layout::new(Vec::new(), String::new())
-    } else {
-        crate::layout::Layout::new(vec!["welcome".into()], "welcome".into())
-    }));
+    // The first home page is a regular, closable picker, just like Ctrl+T.
+    let mut initial = crate::layout::Layout::new(Vec::new(), String::new());
+    update_welcome_tab(&mut initial, &tabs_model, store.borrow().welcome_as_sidebar());
+    if let Some(tab) = tabs_model.row_data(0) {
+        window.set_active_tab_id(tab.id);
+    }
+    let layout = Rc::new(RefCell::new(initial));
     let content_size: Rc<std::cell::Cell<(f32, f32)>> =
         Rc::new(std::cell::Cell::new((1200.0, 800.0)));
 
@@ -492,7 +479,7 @@ pub(super) fn open_from(
                     w.set_welcome_as_sidebar(v);
                     {
                         let mut lay = layout.borrow_mut();
-                        update_welcome_tab(&mut lay, v);
+                        update_welcome_tab(&mut lay, &tabs_model, v);
                     }
                     refresh_panes(
                         &w,

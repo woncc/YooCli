@@ -1,4 +1,5 @@
 import { HintArea, HoverHint } from "hover_hint.slint";
+import { ProcRow } from "proc_window.slint";
 import { Theme } from "theme.slint";
 import { Sparkline, Dial } from "widgets.slint";
 
@@ -51,58 +52,33 @@ component StatRow inherits HorizontalLayout {
     in property <string> detail;
     in property <brush> bar-color: Theme.accent;
 
-    spacing: 4px;
-    padding-left: 3px;
-    padding-right: 3px;
-    height: 22px;
-
+    spacing: 3px;
+    height: 18px;
     Text {
-        text: label;
-        color: Theme.text-secondary;
-        font-size: Theme.fs-sm;
-        min-width: 30px; preferred-width: 36px; max-width: 36px;
-        vertical-alignment: center;
-        overflow: elide;
+        text: root.label; color: Theme.text-secondary; font-size: Theme.fs-xs;
+        width: max(50px, Theme.fs-xs * 4.4); overflow: elide; vertical-alignment: center;
     }
-
-    // Progress bar — stretches to fill the row, with a floor so it stays usable.
     Rectangle {
-        background: Theme.bg-root;
-        border-radius: 2px;
-        horizontal-stretch: 2;
-        min-width: 38px;
-
-        Rectangle {
-            x: 0;
-            y: 0;
-            height: parent.height;
-            width: parent.width * (root.percent-na ? 0.0 : clamp(percent, 0.0, 1.0));
-            background: bar-color;
-            border-radius: 2px;
-            animate width { duration: Theme.window-focused ? 150ms : 0ms; easing: ease-out; }
-        }
-
-        Text {
-            x: 6px;
-            font-family: Theme.data-family; text: root.percent-na ? "—" : Math.round(percent * 100) + "%";
-            color: Theme.text-primary;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
-            height: parent.height;
-        }
-    }
-
-    // Used/total figure, right-aligned; reserve width so it never gets clipped.
-    Text {
-        font-family: Theme.data-family; text: detail;
-        color: Theme.text-muted;
-        font-size: Theme.fs-xs;
         horizontal-stretch: 1;
-        min-width: 0px;
-        preferred-width: root.detail == "" ? 0px : 74px;
-        overflow: elide;
-        horizontal-alignment: right;
-        vertical-alignment: center;
+        background: Theme.bg-root;
+        border-color: Theme.border-subtle; border-width: 1px;
+        Rectangle {
+            width: parent.width * (root.percent-na ? 0.0 : clamp(root.percent, 0.0, 1.0));
+            background: root.bar-color.with-alpha(0.42);
+        }
+        HorizontalLayout {
+            padding-left: 4px; padding-right: 4px;
+            Text {
+                text: root.percent-na ? "—" : round(root.percent * 100) + "%";
+                font-family: Theme.data-family; font-size: Theme.fs-xs;
+                color: Theme.text-primary; vertical-alignment: center;
+            }
+            Text {
+                text: root.detail; color: Theme.text-secondary; font-family: Theme.data-family;
+                font-size: Theme.fs-xs; horizontal-alignment: right; vertical-alignment: center;
+                horizontal-stretch: 1; overflow: elide;
+            }
+        }
     }
 }
 
@@ -134,7 +110,7 @@ component RatePlot inherits HorizontalLayout {
             height: parent.height - 14px;
             values: root.history;
             upload: root.upload;
-            line-color: Theme.accent;
+            line-color: root.upload.length == 0 ? #639dde : #db794e;
         }
     }
 }
@@ -460,15 +436,15 @@ component StatsBlock inherits VerticalLayout {
         }
     }
     if !root.remote-session && !Theme.skin-signal : StatRow {
-        label: "CPU"; percent: root.cpu-percent; detail: root.load-one; bar-color: Theme.accent;
+        label: "CPU"; percent: root.cpu-percent; detail: root.load-one; bar-color: #49ad68;
     }
     if !root.remote-session : StatRow {
         label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail;
-        bar-color: Theme.skin-signal ? #79c9a4 : Theme.success;
+        bar-color: #ed9744;
     }
     if !root.remote-session : StatRow {
         label: @tr("Swap"); percent: root.swap-percent; detail: root.swap-detail;
-        bar-color: Theme.skin-signal ? #c98a5a : Theme.warning;
+        bar-color: #6c9fd1;
     }
     if root.gpu-available && !root.remote-session : StatRow {
         label: "GPU";
@@ -546,7 +522,7 @@ component NetBlock inherits VerticalLayout {
                 vertical-alignment: center;
             }
             Text {
-                text: (root.show-rtt ? root.rtt-history.length : root.net-bot-history.length) * 6 + " s";
+                text: (root.show-rtt ? root.rtt-history.length : root.net-bot-history.length) + " s";
                 horizontal-stretch: 1;
                 horizontal-alignment: right;
                 font-size: Theme.fs-xs;
@@ -567,6 +543,7 @@ component NetBlock inherits VerticalLayout {
 // Disk-usage list with a hover tooltip, self-contained.
 component DiskBlock inherits Rectangle {
     in property <[DiskInfo]> disks;
+    callback move-mount(string, int);
     VerticalLayout {
         spacing: 3px;
         HorizontalLayout {
@@ -583,7 +560,17 @@ component DiskBlock inherits Rectangle {
                 spacing: 1px;
                 for d[i] in root.disks : Rectangle {
                     height: 20px; border-radius: 2px; clip: true;
-                    HintArea { hint: d.path; }
+                    background: mod(i, 2) == 0 ? transparent : Theme.accent.with-alpha(0.06);
+                    drag := TouchArea {
+                        mouse-cursor: move;
+                        property <int> delta: round((self.mouse-y - self.pressed-y) / 21px);
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && self.delta != 0 {
+                                root.move-mount(d.path, self.delta);
+                            }
+                        }
+                    }
+                    if drag.pressed || drag.has-hover : Rectangle { background: Theme.accent.with-alpha(0.16); }
                     Rectangle {
                         x: 0; y: 0; height: parent.height;
                         width: parent.width * clamp(d.percent, 0.0, 1.0);
@@ -609,17 +596,43 @@ component DiskBlock inherits Rectangle {
 // Left-hand panel showing local machine health, mimicking FinalShell's
 // @tr("Status") column but kept minimal for the v0.1 baseline.
 component TopCpu inherits VerticalLayout {
-    in property <[string]> rows;
+    in property <[ProcRow]> rows;
     vertical-stretch: 0;
-    Text { text: "CPU TOP 4"; color: Theme.text-muted; font-size: Theme.fs-xs; }
-    for row in root.rows : Text {
-        text: row; font-family: Theme.data-family; font-size: Theme.fs-xs;
-        color: Theme.text-secondary; overflow: elide; height: 16px;
+    min-width: 136px;
+    Rectangle {
+        height: 20px; background: #387ab1;
+        HorizontalLayout {
+            Text { width: 64px; text: @tr("Memory"); horizontal-alignment: center;
+                vertical-alignment: center; font-size: Theme.fs-xs; color: white; }
+            Rectangle { width: 53px; background: #b55137;
+                Text { text: "CPU% ↓"; color: white; font-size: Theme.fs-xs;
+                    horizontal-alignment: center; vertical-alignment: center; } }
+            Text { text: "  " + @tr("Command"); vertical-alignment: center;
+                font-size: Theme.fs-xs; color: white; horizontal-stretch: 1; overflow: elide; }
+        }
+    }
+    for row[i] in root.rows : Rectangle {
+        height: 18px;
+        background: Theme.accent.with-alpha(mod(i, 2) == 0 ? 0.04 : 0.12);
+        HorizontalLayout {
+            Text { width: 62px; text: row.mem-mb; color: Theme.text-primary;
+                font-family: Theme.data-family; font-size: Theme.fs-xs;
+                horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+            Rectangle { width: 2px; }
+            Rectangle {
+                width: 53px;
+                Rectangle { width: parent.width * clamp(row.cpu-frac, 0, 1); background: #54b86b60; }
+                Text { width: parent.width - 3px; height: parent.height; text: row.cpu; font-family: Theme.data-family; font-size: Theme.fs-xs;
+                    color: Theme.text-primary; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+            }
+            Text { text: "  " + row.command; font-size: Theme.fs-xs; color: Theme.text-secondary;
+                vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        }
     }
 }
 
 export component Sidebar inherits Rectangle {
-    in property <[string]> top-processes;
+    in property <[ProcRow]> top-processes;
     in property <string> connection-state: @tr("Not connected");
     in property <bool> system-info-available; // connected Linux session only (#268)
     in property <string> conn-host;                  // clean IP/host to copy (#192)
@@ -649,6 +662,7 @@ export component Sidebar inherits Rectangle {
     in property <string> net-selected;
     in property <bool> net-show-selector;
     in property <[DiskInfo]> disks;
+    callback move-mount(string, int);
     in property <bool> proc-available;   // a live remote session → show the process button (#23)
     // A remote desktop has no CPU/memory/disk figures to report, so the
     // resource block becomes the session's own telemetry instead.
@@ -776,7 +790,7 @@ export component Sidebar inherits Rectangle {
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { height: 1px; background: Theme.border-subtle; }
-            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { vertical-stretch: 1; disks: root.disks; move-mount(p, n) => { root.move-mount(p, n); } }
             // A desktop has no disk list, so the slack sits here — empty —
             // instead of being spread through the graphs above.
             if root.remote-session || root.monitor-hidden[5] : Rectangle { vertical-stretch: 1; background: transparent; }
@@ -853,7 +867,7 @@ export component Sidebar inherits Rectangle {
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : Rectangle { width: 1px; background: Theme.border-subtle; }
-            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; }
+            if !root.monitor-hidden[5] && !root.remote-session && root.resource-title != "" : DiskBlock { horizontal-stretch: 1; disks: root.disks; move-mount(p, n) => { root.move-mount(p, n); } }
             if root.remote-session || root.monitor-hidden[5] : Rectangle { horizontal-stretch: 1; background: transparent; }
         }
     }

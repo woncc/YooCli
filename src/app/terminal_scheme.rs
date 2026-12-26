@@ -360,7 +360,6 @@ mod tests {
 
     /// A real pointer click on a scheme row must reach `set-term-scheme`.
     #[test]
-    #[ignore]
     fn term_scheme_row_click_reaches_rust() {
         use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
         use slint::platform::{PointerEventButton, WindowEvent};
@@ -380,6 +379,7 @@ mod tests {
             let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
             slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
             let ui = AppWindow::new().unwrap();
+            ui.set_settings_host(true);
             ui.set_interface_start_page("term-colors".into());
             ui.show().unwrap();
             window.set_size(slint::PhysicalSize::new(1280, 860));
@@ -399,7 +399,7 @@ mod tests {
                 r.render(&mut px, 1280);
             });
             // The Dracula row (second row) in the 1280x860 render.
-            let position = LogicalPosition::new(700.0, 620.0);
+            let position = LogicalPosition::new(700.0, 420.0);
             let w = ui.window();
             w.dispatch_event(WindowEvent::PointerMoved { position });
             w.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });

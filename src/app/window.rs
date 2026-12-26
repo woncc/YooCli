@@ -538,6 +538,7 @@ pub(super) fn wire_window_controls(
                 return;
             }
             if let Some(w) = weak.upgrade() {
+                w.invoke_dismiss_settings();
                 w.set_confirm_close_open(false);
                 save_layout(&w, &cc_store, &cc_ds);
                 let _ = w.hide();
@@ -628,6 +629,10 @@ pub(super) fn wire_window_controls(
             }
         });
     }
+    wire_frame(window);
+}
+
+pub(super) fn wire_frame(window: &AppWindow) {
     {
         let weak = window.as_weak();
         window.on_win_drag(move || {

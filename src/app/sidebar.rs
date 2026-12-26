@@ -77,6 +77,34 @@ mod activity_tests {
     }
 }
 
+fn ordered_mounts(win: &AppWindow, id: &str, disks: &[(String,u64,u64)]) -> ModelRc<DiskInfo> {
+    let order = win.invoke_mount_order(id.into());
+    let mut rows = disk_rows(disks);
+    if order.row_count() != 0 {
+        rows.sort_by_key(|row| order.iter().position(|name| name == row.path).unwrap_or(usize::MAX));
+    }
+    ModelRc::new(VecModel::from(rows))
+}
+
+fn reorder_mounts(names: &mut Vec<String>, path: &str, delta: i32) -> bool {
+    let Some(from) = names.iter().position(|name| name == path) else { return false };
+    let to = (from as i32 + delta).clamp(0, names.len() as i32 - 1) as usize;
+    if from == to { return false; }
+    let name = names.remove(from);
+    names.insert(to, name);
+    true
+}
+
+#[test]
+fn mount_drag_clamps_and_uses_path_across_refreshes() {
+    let mut names = vec!["/".to_owned(), "/boot".into(), "/data".into()];
+    assert!(reorder_mounts(&mut names, "/data", -8));
+    assert_eq!(names, ["/data", "/", "/boot"]);
+    assert!(!reorder_mounts(&mut names, "/gone", 2));
+    assert!(reorder_mounts(&mut names, "/data", 2));
+    assert_eq!(names, ["/", "/boot", "/data"]);
+}
+
 pub(super) fn refresh_sidebar(
     win: &AppWindow,
     statuses: &TabStatuses,
@@ -126,7 +154,7 @@ pub(super) fn refresh_sidebar(
         win.set_net_selected("".into());
         win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::<SharedString>::default())));
         // Non-connected tabs show the local machine's filesystems.
-        win.set_disks(disk_model(&snap.disks));
+        win.set_disks(ordered_mounts(win, "@local", &snap.disks));
     };
     let show_local_res = |win: &AppWindow| {
         win.set_resource_title(t("本机资源", "Local resources").into());
@@ -449,13 +477,14 @@ pub(super) fn refresh_sidebar(
             win.set_net_selected(name.into());
             let ifaces: Vec<SharedString> = st.net.iter().map(|e| e.0.clone().into()).collect();
             win.set_net_ifaces(ModelRc::from(Rc::new(VecModel::from(ifaces))));
-            win.set_disks(disk_model(&st.disks));
-            let mut top = st.procs.iter().collect::<Vec<_>>();
-            top.sort_by(|a,b| b.cpu.total_cmp(&a.cpu));
-            win.set_top_processes(ModelRc::new(VecModel::from(top.into_iter().take(4)
-                .map(|p| SharedString::from(format!("{:>5.1}%  {}", p.cpu,
-                    p.command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or(""))))
-                .collect::<Vec<_>>())));
+            win.set_disks(ordered_mounts(win, &st.session_id, &st.disks));
+            let mut top = sorted_proc_rows(&st.procs, &st.user, &active, "", -3);
+            top.truncate(4);
+            for row in &mut top {
+                row.command = row.command.split_whitespace().next().unwrap_or("")
+                    .rsplit('/').next().unwrap_or("").into();
+            }
+            win.set_top_processes(ModelRc::new(VecModel::from(top)));
             win.set_proc_available(st.state == 1);
             win.set_system_info_available(true);
             if st.state == 1 { set_procs(win, &st.procs, &st.user, &active); }
@@ -535,6 +564,31 @@ pub(super) fn wire_sidebar_refresh_and_theme(
         editor_win,
         ..
     } = ctx;
+    {
+        let store = store.clone();
+        window.on_mount_order(move |id| {
+            let Ok(config) = store.try_borrow() else { return Default::default() };
+            let Some(order) = config.cache.mount_order.get(id.as_str()) else { return Default::default() };
+            ModelRc::new(VecModel::from(order.iter().map(SharedString::from).collect::<Vec<_>>()))
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let statuses = tab_statuses.clone();
+        window.on_move_mount(move |path, delta| {
+            let Some(win) = weak.upgrade() else { return };
+            let key = statuses.lock().unwrap().get(win.get_active_tab_id().as_str())
+                .filter(|s| !s.is_local).map(|s| s.session_id.clone()).unwrap_or_else(|| "@local".into());
+            let mut names = win.get_disks().iter().map(|row| row.path.to_string()).collect::<Vec<_>>();
+            if !reorder_mounts(&mut names, &path, delta) { return; }
+            let mut config = store.borrow_mut();
+            config.cache.mount_order.insert(key, names);
+            if let Err(err) = config.save() { tracing::warn!("saving mount order: {err}"); }
+            drop(config);
+            win.invoke_refresh_sidebar();
+        });
+    }
     // Which active tab currently has the detailed process sampler enabled. Kept
     // per window so switching tabs restores the lightweight sample on the tab
     // being left behind.

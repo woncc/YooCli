@@ -3173,6 +3173,20 @@ export component InterfacePanel inherits Rectangle {
                     }
                 }
                 SettingRow {
+                    label: root.lang-en ? "New SSH sessions" : "新建 SSH 会话";
+                    desc: root.lang-en ? "Choose how the SFTP panel opens." : "选择新会话的 SFTP 面板初始状态，默认展开。";
+                    ComboBox {
+                        enabled: root.sftp-enabled;
+                        width: 208px;
+                        model: root.lang-en ? ["Expand SFTP", "Collapse SFTP"] : ["新建 SSH 时展开 SFTP", "新建 SSH 时收起 SFTP"];
+                        current-index: root.collapse-sftp-default ? 1 : 0;
+                        selected(value) => {
+                            root.collapse-sftp-default = self.current-index == 1;
+                            root.set-collapse-sftp-default(root.collapse-sftp-default);
+                        }
+                    }
+                }
+                SettingRow {
                     opacity: root.sftp-enabled ? 1 : 0.45;
                     label: root.lang-en ? "SFTP follows terminal cd" : "SFTP 跟随 cd 更新";
                     desc: root.lang-en
@@ -3869,16 +3883,6 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: root.zen-mode;
                         toggled(v) => { root.zen-mode = v; root.set-zen-mode(v); }
-                    }
-                }
-                SettingRow {
-                    label: root.lang-en ? "Collapse the SFTP panel by default" : "默认收起 SFTP 侧栏";
-                    desc: root.lang-en
-                        ? "Takes effect on next launch; handy on low-spec jump hosts."
-                        : "下次启动生效;低配跳板机上可减少常驻面板开销。";
-                    Switch {
-                        on: root.collapse-sftp-default;
-                        toggled(v) => { root.collapse-sftp-default = v; root.set-collapse-sftp-default(v); }
                     }
                 }
                 SettingRow {

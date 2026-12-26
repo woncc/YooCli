@@ -288,15 +288,7 @@ pub(super) fn handle_global_tab_drag_drop(
                 {
                     let states = core.window_states.borrow();
                     if let Some(st) = states.get(&new_id) {
-                        use slint::Model as _;
-                        if let Some(i) = st
-                            .tabs_model
-                            .iter()
-                            .position(|t| t.id.to_string() == "welcome")
-                        {
-                            st.tabs_model.remove(i);
-                        }
-                        st.layout.borrow_mut().remove_tab("welcome");
+                        super::panes::update_welcome_tab(&mut st.layout.borrow_mut(), &st.tabs_model, true);
                     }
                 }
                 let moved = move_tab_between_windows(core, window_id, new_id, tab_id);
@@ -511,6 +503,7 @@ pub(super) fn forget_window_state(core: &Rc<AppCore>, window_id: u64) {
         // Desktop clients are owned by their tabs (#558); hang them up before
         // the window's callbacks — and with them the host — are dropped.
         super::rdp_tabs::shutdown(&st.rdp);
+        st.main_win.invoke_dismiss_settings();
         let _ = st.proc_win.hide();
         let _ = st.sys_win.hide();
         let _ = st.editor_win.hide();

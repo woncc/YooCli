@@ -113,3 +113,17 @@ fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
     assert_eq!(chart_data(&[0.0], &[0.0], 160.0, false).2.high, "2 B/s");
     assert_eq!(chart_data(&[0.5], &[], 160.0, true).2.high, "0.50 ms");
 }
+
+#[test]
+fn each_monitor_sample_occupies_one_pixel_and_widening_restores_history() {
+    let history: Vec<_> = (1..=600).map(|i| i as f32).collect();
+    for (width, count) in [(720., 600), (260., 188), (120., 48), (720., 600)] {
+        let (down, up, _) = chart_data(&history, &history, width, false);
+        for bars in [down, up] {
+            assert_eq!(bars.row_count(), count);
+            for i in 0..count {
+                assert_eq!(bars.row_data(i), Some(history[600 - count + i] / 600.));
+            }
+        }
+    }
+}

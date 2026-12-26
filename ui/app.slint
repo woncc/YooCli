@@ -620,7 +620,7 @@ component QuickList inherits VerticalLayout {
 }
 
 export component AppWindow inherits Window {
-    title: "YooCli";
+    title: root.settings-host ? (root.lang-en ? "YooCli Settings" : "YooCli 设置") : "YooCli";
     icon: @image-url("../assets/icon.png");
     // Frameless when we draw our own title bar (#119); Rust sets custom-titlebar
     // true on Windows/Linux. Slint maps no-frame → winit set_decorations(false).
@@ -679,7 +679,9 @@ export component AppWindow inherits Window {
     in property <string> session-resolution;   // e.g. "1374 × 1040"
     in property <string> session-fps;          // e.g. "58 fps"
     out property <bool> monitor-disabled: root.monitor-hidden[0];
-    in property <[string]> top-processes;
+    in property <[ProcRow]> top-processes;
+    callback mount-order(string) -> [string];
+    callback move-mount(string, int);
     in property <int> chart-minutes: 1;
     in property <bool> shell-no-latency;
     in property <bool> local-source;
@@ -1047,43 +1049,21 @@ export component AppWindow inherits Window {
     callback import-term-scheme(bool /* dark slot */);
     callback remove-term-scheme(string /* id */);
     in property <[string]> term-fonts;             // installed monospace families
-    in-out property <bool> interface-open: false;  // Interface settings overlay
-    // Interface card position (draggable by its title bar, clamped inside the
-    // window so it can't leave the parent); init centered.
-    // Centred, snapped to whole logical pixels: a half-pixel origin makes the
-    // card's text render on subpixel offsets and look blurry (#v0.5).
-    property <length> ifd-w: min(root.width - 32px, max(560px, 720px * Theme.panel-font));
-    property <length> ifd-h: min(root.height - 32px, max(320px, 570px * Theme.panel-font));
-    property <length> ifd-x: round((root.width - root.ifd-w) / 2 / 1px) * 1px;
-    property <length> ifd-y: round((root.height - root.ifd-h) / 2 / 1px) * 1px;
-    property <bool> ifd-dragging;
-    property <bool> ifd-resizing;
-    property <length> ifd-base-x;
-    property <length> ifd-base-y;
-    property <length> ifd-base-w;
-    property <length> ifd-base-h;
-    property <length> ifd-grab-x;
-    property <length> ifd-grab-y;
-
-    // A drag/resize assignment breaks the initial centering bindings. Recenter
-    // every time the modal opens so coordinates from a larger/DPI-different
-    // monitor can never leave the settings card outside the current window.
+    // Only the native settings host owns the settings focus scope.
+    in property <bool> settings-host: false;
+    in-out property <bool> interface-open: false;
+    callback open-settings(string);
+    callback dismiss-settings();
     changed interface-open => {
         root.shortcut-recording = "";
         root.shortcut-status = "";
         if root.interface-open { root.shortcuts-refresh(); }
-        // A later open from the toolbar starts on the first page again.
-        if (!root.interface-open) {
-            root.interface-start-page = "input";
-        }
-        if (root.interface-open) {
-            root.ifd-dragging = false;
-            root.ifd-resizing = false;
-            root.ifd-w = clamp(root.ifd-w, min(560px, root.width - 32px), max(560px, root.width - 32px));
-            root.ifd-h = clamp(root.ifd-h, min(320px, root.height - 32px), max(320px, root.height - 32px));
-            root.ifd-x = round((root.width - root.ifd-w) / 2 / 1px) * 1px;
-            root.ifd-y = round((root.height - root.ifd-h) / 2 / 1px) * 1px;
-        }
+    }
+    // A native window must close in this input event. A deferred property
+    // change can be delayed while the owner and its timers are idle.
+    function close-settings-view() {
+        if root.settings-host { root.dismiss-settings(); }
+        else { root.interface-open = false; }
     }
     callback set-term-font(string);                // apply + persist font family
     callback set-term-font-size(int);              // apply + persist font size (px)
@@ -1852,6 +1832,7 @@ export component AppWindow inherits Window {
     callback pane-merge(int /* pane-id */);
     // Open another connection to the same session as `tab-id` (a new tab).
     callback ssh-tab-state(string) -> int;
+    callback ssh-address(string) -> string;
     callback ssh-tab-action(string, int);
     callback ssh-control-key(string, bool, bool) -> bool;
     in property <[string]> sync-exclusions;
@@ -2221,6 +2202,10 @@ export component AppWindow inherits Window {
     // (terminal_view.slint), which stops propagation, so the two never
     // double-fire.
     shortcut-scope := FocusScope {
+        // A settings-only window has no terminal. Keep the empty-workspace
+        // fallback from racing the settings focus timer on the first frame.
+        visible: !root.settings-host;
+        enabled: !root.settings-host;
         focus-on-click: false;
         focus-on-tab-navigation: false;
         // A window restored into zen mode starts with nothing focused when no
@@ -2238,7 +2223,7 @@ export component AppWindow inherits Window {
             running: shortcut-scope.zen-focus-pending;
             triggered => {
                 shortcut-scope.zen-focus-pending = false;
-                shortcut-scope.focus();
+                if !root.settings-host && !root.modal-open { shortcut-scope.focus(); }
             }
         }
         key-pressed(e) => {
@@ -2789,7 +2774,7 @@ export component AppWindow inherits Window {
                 remote-session: root.remote-session;
                 session-resolution: root.session-resolution;
                 session-fps: root.session-fps;
-                disks: root.disks;
+                disks: root.disks; move-mount(path, delta) => { root.move-mount(path, delta); }
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
                 app-version: root.app-version;
@@ -2866,7 +2851,7 @@ export component AppWindow inherits Window {
                                             - (self.absolute-position.x + self.mouse-x)
                                         : (self.absolute-position.x + self.mouse-x)
                                             - dock-area.absolute-position.x,
-                                    160px, 520px);
+                                    160px, 720px);
                             } else {
                                 root.sidebar-height = clamp(
                                     root.sidebar-dock == "bottom"
@@ -3015,6 +3000,8 @@ export component AppWindow inherits Window {
                         }
                         tab-split(id, dir) => { root.pane-split(pane.id, id, dir); }
                         merge-pane() => { root.pane-merge(pane.id); }
+                        ssh-address(id) => { return root.ssh-address(id); }
+                        copy-address(address) => { root.copy-text(address); }
                         ssh-tab-state(id) => { return root.ssh-tab-state(id); }
                         ssh-tab-action(id, state) => { root.ssh-tab-action(id, state); }
                         tab-duplicate(id) => { root.tab-duplicate(id); }
@@ -3238,8 +3225,7 @@ export component AppWindow inherits Window {
                         use-credential(id) => { root.use-credential(term.id, id); }
                         dismiss-auth() => { root.dismiss-auth(term.id); }
                         open-credentials() => {
-                            root.interface-start-page = "credentials";
-                            root.interface-open = true;
+                            root.open-settings("credentials");
                         }
                         find-matches: term.find-matches;
                         find-current: term.find-current;
@@ -3815,7 +3801,7 @@ export component AppWindow inherits Window {
                     remote-session: root.remote-session;
                     session-resolution: root.session-resolution;
                     session-fps: root.session-fps;
-                    disks: root.disks;
+                    disks: root.disks; move-mount(path, delta) => { root.move-mount(path, delta); }
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
                     app-version: root.app-version;
@@ -4174,7 +4160,7 @@ export component AppWindow inherits Window {
         icon: "\u{E8B8}";
         tooltip: root.lang-en ? "Settings" : "设置";
         active: root.interface-open;
-        clicked => { root.interface-open = true; }
+        clicked => { root.open-settings("input"); }
     }
     IconBtn {
         x: root.width - 64px - root.toolbar-x-off; y: root.toolbar-y;
@@ -4297,58 +4283,12 @@ export component AppWindow inherits Window {
         clicked => {
             root.settings-open = false;
             root.download-open = false;
-            root.interface-start-page = "update";
-            root.interface-open = true;
+            root.open-settings("update");
         }
     }
 
     // Frameless resize edges (#119): thin hit-zones that start an OS-level
     // resize via winit. Hidden when maximized.
-    if root.custom-titlebar && !root.window-maximized && !root.term-fullscreen : Rectangle {
-        width: 100%;
-        height: 100%;
-        TouchArea {  // top
-            x: 8px; y: 0; width: parent.width - 16px; height: 5px;
-            mouse-cursor: ns-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(0); } }
-        }
-        TouchArea {  // bottom
-            x: 8px; y: parent.height - 5px; width: parent.width - 16px; height: 5px;
-            mouse-cursor: ns-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(1); } }
-        }
-        TouchArea {  // left
-            x: 0; y: 8px; width: 5px; height: parent.height - 16px;
-            mouse-cursor: ew-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(3); } }
-        }
-        TouchArea {  // right
-            x: parent.width - 5px; y: 8px; width: 5px; height: parent.height - 16px;
-            mouse-cursor: ew-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(2); } }
-        }
-        TouchArea {  // top-left
-            x: 0; y: 0; width: 8px; height: 8px;
-            mouse-cursor: nwse-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(5); } }
-        }
-        TouchArea {  // top-right
-            x: parent.width - 8px; y: 0; width: 8px; height: 8px;
-            mouse-cursor: nesw-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(4); } }
-        }
-        TouchArea {  // bottom-left
-            x: 0; y: parent.height - 8px; width: 8px; height: 8px;
-            mouse-cursor: nesw-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(7); } }
-        }
-        TouchArea {  // bottom-right
-            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
-            mouse-cursor: nwse-resize;
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(6); } }
-        }
-    }
-
     // --- Editor tabs: discard confirmation (#287, #494) --------------------
     // Closing an editor tab with unsaved edits asks first, like the detached
     // editor window. Rust opens this from the tab-close path.
@@ -6781,11 +6721,8 @@ export component AppWindow inherits Window {
         }
     }
 
-    // --- Interface settings (modal overlay) -------------------------------
-    // Embedded in the main window (not a detached window), so it can't be
-    // dragged outside the parent. The dim backdrop + a focus-grabbing scope make
-    // it modal: no mouse or keyboard input reaches the app while it's open. The
-    // card itself is draggable by its title bar but clamped inside the window.
+    // The host is an independent OS window. Its entire client area belongs to
+    // settings, including the keyboard scope used when recording shortcuts.
     if root.interface-open : ModalLayer {
         is-open: true;
         is-mac: root.is-mac;
@@ -6793,98 +6730,34 @@ export component AppWindow inherits Window {
         raw-keys: root.shortcut-recording != "";
         cancel-requested => {
             if root.shortcut-recording != "" { root.shortcut-recording = ""; }
-            else { root.interface-open = false; }
+            else { root.close-settings-view(); }
         }
-        width: 100%;
-        height: 100%;
-        background: #00000080;            // dim backdrop
-        // ModalLayer owns keyboard focus and blocks backdrop scrolling (#140-3).
-        // Keep backdrop dismissal disabled for settings.
+        background: Theme.bg-root;
+        width: 100%; height: 100%;
         dismiss-on-backdrop: false;
-
         Rectangle {
-            x: root.ifd-x;
-            y: root.ifd-y;
-            // Bigger base, and scales with the settings font size (#v0.5).
-            width: root.ifd-w;
-            height: root.ifd-h;
-            // 20% less transparent than the welcome/resource panels so the dense
-            // grey settings labels stay readable at a low overlay (user request).
-            background: Theme.bg-panel-strong;
-            border-radius: Theme.radius-md;
-            border-width: 1px;
-            border-color: Theme.border-strong;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #000000a0;
-            clip: true;
-            TouchArea {}   // swallow inside clicks so they don't hit the backdrop
-
+            background: Theme.bg-panel;
             VerticalLayout {
-                // Title bar — drag to move (clamped inside the window).
-                Rectangle {
-                    height: 44px;
-                    // Transparent so the card's single frosted layer shows through
-                    // — no extra stacked opacity, matching the welcome/resource
-                    // panels and following the wallpaper slider (#new-user-defaults
-                    // items 6/7). The 1px divider below still separates it.
-                    background: transparent;
-                    title-drag := TouchArea {
-                        mouse-cursor: move;
+                if root.is-mac : Rectangle { height: 28px; }
+                if !root.is-mac : Rectangle {
+                    height: 36px;
+                    background: Theme.bg-elevated;
+                    TouchArea {
                         pointer-event(e) => {
-                            if (e.kind == PointerEventKind.down) {
-                                root.ifd-dragging = true;
-                                root.ifd-base-x = root.ifd-x;
-                                root.ifd-base-y = root.ifd-y;
-                                root.ifd-grab-x = self.absolute-position.x + self.mouse-x;
-                                root.ifd-grab-y = self.absolute-position.y + self.mouse-y;
-                            } else if (e.kind == PointerEventKind.up) {
-                                root.ifd-dragging = false;
-                            }
-                        }
-                        moved => {
-                            if (root.ifd-dragging) {
-                                root.ifd-x = clamp(
-                                    round((root.ifd-base-x + (self.absolute-position.x + self.mouse-x - root.ifd-grab-x)) / 1px) * 1px,
-                                    0px, max(0px, root.width - root.ifd-w));
-                                root.ifd-y = clamp(
-                                    round((root.ifd-base-y + (self.absolute-position.y + self.mouse-y - root.ifd-grab-y)) / 1px) * 1px,
-                                    0px, max(0px, root.height - root.ifd-h));
-                            }
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.win-drag(); }
                         }
                     }
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 10px;
-                        Text {
-                            text: root.lang-en ? "Settings" : "设置";
-                            color: Theme.text-primary;
-                            font-size: 14px;
-                            font-weight: 700;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 24px; height: 24px;
-                                border-radius: Theme.radius-sm;
-                                // Match ProcWindow's close button: red (#e81123) on hover,
-                                // white glyph, smooth 90ms transition (#close-hover-red).
-                                background: if-close-ta.has-hover ? #e81123 : transparent;
-                                animate background { duration: 90ms; }
-                                if-close-ta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.interface-open = false; }
-                                }
-                                Text { text: "\u{E5CD}"; font-family: "Material Icons";
-                                       color: if-close-ta.has-hover ? white : Theme.text-secondary; font-size: 15px;
-                                       horizontal-alignment: center; vertical-alignment: center; }
-                            }
-                        }
+                    Text { x: 16px; text: root.lang-en ? "Settings" : "设置";
+                        color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; }
+                    Rectangle {
+                        width: 42px; x: parent.width - self.width;
+                        background: close-settings.has-hover ? Theme.danger : transparent;
+                        Text { text: "×"; color: Theme.text-primary; font-size: 19px;
+                            horizontal-alignment: center; vertical-alignment: center; }
+                        close-settings := TouchArea { clicked => { root.close-settings-view(); } }
                     }
                 }
                 Rectangle { height: 1px; background: Theme.border-subtle; }
-
                 InterfacePanel {
                     vertical-stretch: 1;
                     lang-en: root.lang-en;
@@ -7201,57 +7074,51 @@ export component AppWindow inherits Window {
                     persist-wallpaper-overlay(v) => { root.persist-wallpaper-overlay(v); }
                 }
             }
-            Rectangle {
-                // #ifd-resize: bottom-right resize grip — switched from
-                // "open_in_full" glyph to the 3-dot diagonal pattern used by
-                // ProcWindow (#grip-icon-3dots) so all three affordances share
-                // one visual.
-                x: parent.width - 16px;
-                y: parent.height - 16px;
-                width: 16px;
-                height: 16px;
-                background: transparent;
-                // 保留原 \u{E3C2} open_in_full 视觉（注释保留以备切换） (#grip-icon-3dots)
-                // Text {
-                //     text: "\u{E3C2}";
-                //     font-family: "Material Icons";
-                //     color: Theme.text-muted;
-                //     font-size: 14px;
-                //     horizontal-alignment: center;
-                //     vertical-alignment: center;
-                // }
-                // 替换为进程弹框(ProcWindow:457)同款 3 点对角手柄
-                Rectangle { x: parent.width - 5px;  y: parent.height - 5px;  width: 2px; height: 2px;
-                            background: Theme.text-muted; }
-                Rectangle { x: parent.width - 9px;  y: parent.height - 5px;  width: 2px; height: 2px;
-                            background: Theme.text-muted; }
-                Rectangle { x: parent.width - 5px;  y: parent.height - 9px;  width: 2px; height: 2px;
-                            background: Theme.text-muted; }
-                resize-ta := TouchArea {
-                    mouse-cursor: nwse-resize;
-                    pointer-event(e) => {
-                        if (e.kind == PointerEventKind.down) {
-                            root.ifd-resizing = true;
-                            root.ifd-base-w = root.ifd-w;
-                            root.ifd-base-h = root.ifd-h;
-                            root.ifd-grab-x = self.absolute-position.x + self.mouse-x;
-                            root.ifd-grab-y = self.absolute-position.y + self.mouse-y;
-                        } else if (e.kind == PointerEventKind.up) {
-                            root.ifd-resizing = false;
-                        }
-                    }
-                    moved => {
-                        if (root.ifd-resizing) {
-                            root.ifd-w = clamp(
-                                round((root.ifd-base-w + (self.absolute-position.x + self.mouse-x - root.ifd-grab-x)) / 1px) * 1px,
-                                640px, max(640px, root.width - root.ifd-x));
-                            root.ifd-h = clamp(
-                                round((root.ifd-base-h + (self.absolute-position.y + self.mouse-y - root.ifd-grab-y)) / 1px) * 1px,
-                                420px, max(420px, root.height - root.ifd-y));
-                        }
-                    }
-                }
-            }
+        }
+    }
+
+    if root.custom-titlebar && !root.window-maximized && !root.term-fullscreen : Rectangle {
+        width: 100%;
+        height: 100%;
+        TouchArea {  // top
+            x: 8px; y: 0; width: parent.width - 16px; height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(0); } }
+        }
+        TouchArea {  // bottom
+            x: 8px; y: parent.height - 5px; width: parent.width - 16px; height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(1); } }
+        }
+        TouchArea {  // left
+            x: 0; y: 8px; width: 5px; height: parent.height - 16px;
+            mouse-cursor: ew-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(3); } }
+        }
+        TouchArea {  // right
+            x: parent.width - 5px; y: 8px; width: 5px; height: parent.height - 16px;
+            mouse-cursor: ew-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(2); } }
+        }
+        TouchArea {  // top-left
+            x: 0; y: 0; width: 8px; height: 8px;
+            mouse-cursor: nwse-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(5); } }
+        }
+        TouchArea {  // top-right
+            x: parent.width - 8px; y: 0; width: 8px; height: 8px;
+            mouse-cursor: nesw-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(4); } }
+        }
+        TouchArea {  // bottom-left
+            x: 0; y: parent.height - 8px; width: 8px; height: 8px;
+            mouse-cursor: nesw-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(7); } }
+        }
+        TouchArea {  // bottom-right
+            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
+            mouse-cursor: nwse-resize;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(6); } }
         }
     }
 

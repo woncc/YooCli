@@ -109,11 +109,26 @@ pub(super) fn update_terminal_row(
     }
 }
 
-pub(super) fn update_welcome_tab(layout: &mut crate::layout::Layout, as_sidebar: bool) {
+pub(super) fn update_welcome_tab(
+    layout: &mut crate::layout::Layout,
+    tabs: &VecModel<TabInfo>,
+    as_sidebar: bool,
+) {
+    let home = tabs.iter().position(|tab| tab.id.starts_with("picker-home-") || tab.id == "welcome");
     if as_sidebar {
-        layout.remove_tab("welcome");
-    } else if layout.leaf_of_tab("welcome").is_none() {
-        layout.add_tab("welcome".into());
+        if let Some(i) = home {
+            layout.remove_tab(tabs.row_data(i).unwrap().id.as_str());
+            tabs.remove(i);
+        }
+    } else if home.is_none() && !tabs.iter().any(|tab| tab.kind == "picker") {
+        let id = format!("picker-home-{}", uuid::Uuid::new_v4());
+        let title = t("新标签页", "New tab");
+        tabs.push(TabInfo {
+            id: id.clone().into(), kind: "picker".into(),
+            title_len: tab_title_len(title), title: title.into(),
+            ..Default::default()
+        });
+        layout.add_tab(id);
     }
 }
 

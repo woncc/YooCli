@@ -316,17 +316,13 @@ async fn sync_tree_dir(
 // Worker
 // ---------------------------------------------------------------------------
 
-async fn run_sftp(
-    session: Session,
-    jump: Vec<Session>,
-    mut commands: UnboundedReceiver<SftpCommand>,
-    self_tx: UnboundedSender<SftpCommand>,
-    events: UnboundedSender<SessionEvent>,
-) -> Result<()> {
-    let _ = events.send(SessionEvent::SftpStatus(
-        t("SFTP 连接中...", "SFTP connecting...").into(),
-    ));
-
+// Use the same SSH setup on first connect and after transport loss, including
+// saved keepalives, jump hosts, host-key verification, auth and elevation.
+async fn open_sftp_link(
+    session: &Session,
+    jump: &[Session],
+    events: &UnboundedSender<SessionEvent>,
+) -> Result<(Arc<SftpLink>, Arc<SftpSession>)> {
     // Open a dedicated SSH connection for SFTP.
     let mut config = client::Config {
         // Match the shell connection's algorithm set so SFTP reaches the same
@@ -347,45 +343,34 @@ async fn run_sftp(
     let config = Arc::new(config);
 
     let addr = format!("{}:{}", session.host, session.port);
-    // Isolate external-editor files by connection and keep the server in the
-    // visible local filename. Different hosts (or concurrent edit sessions)
-    // can therefore open the same remote basename without sharing one temp
-    // file or editor document (#318).
-    let external_edit_prefix = sanitize_filename(&session.host);
-    let external_edit_dir = std::env::temp_dir().join("yoocli").join(format!(
-        "{}-{}-{}",
-        external_edit_prefix,
-        session.port,
-        Uuid::new_v4()
-    ));
     // Keep the jump-host connection alive for the whole SFTP session — the
     // direct-tcpip tunnel rides on it (#211). Declared here so it lives to the
     // end of the function; `_`-prefixed so it isn't flagged unused.
-    let mut _jump_keepalive;
+    let mut jumps;
     // Tunnel through an SSH jump host (#211), the same proxy as the shell (#7),
     // or connect directly.
-    let mut handle = match jump.as_slice() {
+    let mut handle = match jump {
         j if !j.is_empty() => {
             let (h, jh) = crate::ssh::connect_target_via_jump(
                 j,
                 &session.host,
                 session.port,
                 config.clone(),
-                sftp_handler(&session, &events),
-                &events,
+                sftp_handler(session, events),
+                events,
             )
             .await
             .with_context(|| format!("sftp connect {} via jump failed", addr))?;
-            _jump_keepalive = jh;
+            jumps = jh;
             h
         }
         _ => {
-            _jump_keepalive = Vec::new();
+            jumps = Vec::new();
             crate::ssh::connect_direct_ssh(
-                &session,
+                session,
                 config.clone(),
-                sftp_handler(&session, &events),
-                &events,
+                sftp_handler(session, events),
+                events,
             )
             .await?
         }
@@ -393,7 +378,7 @@ async fn run_sftp(
 
     // Resolve missing username/password (shares the shell's prompt; the UI
     // de-dupes by session id so SFTP doesn't prompt a second time) (#110).
-    let (user, password) = match crate::ssh::resolve_credentials(&session, &events).await {
+    let (user, password) = match crate::ssh::resolve_credentials(session, events).await {
         Some(c) => c,
         None => return Err(anyhow!(t("已取消登录", "login cancelled"))),
     };
@@ -415,28 +400,28 @@ async fn run_sftp(
                 // auth method is attempted on the same failed handle, so reconnect
                 // before trying keyboard-interactive (#86, #186).
                 crate::ssh::disconnect_ssh(&handle, "authentication fallback").await;
-                handle = match jump.as_slice() {
+                handle = match jump {
                     j if !j.is_empty() => {
                         let (h, jh) = crate::ssh::connect_target_via_jump(
                             j,
                             &session.host,
                             session.port,
                             config.clone(),
-                            sftp_handler(&session, &events),
-                            &events,
+                            sftp_handler(session, events),
+                            events,
                         )
                         .await
                         .with_context(|| format!("sftp reconnect {} via jump failed", addr))?;
-                        _jump_keepalive = jh;
+                        jumps = jh;
                         h
                     }
                     _ => {
-                        _jump_keepalive = Vec::new();
+                        jumps = Vec::new();
                         crate::ssh::connect_direct_ssh(
-                            &session,
+                            session,
                             config.clone(),
-                            sftp_handler(&session, &events),
-                            &events,
+                            sftp_handler(session, events),
+                            events,
                         )
                         .await?
                     }
@@ -447,7 +432,7 @@ async fn run_sftp(
                     password.as_str(),
                     &session.id,
                     &session.host,
-                    &events,
+                    events,
                 )
                 .await
                 .context("sftp keyboard-interactive auth failed")?;
@@ -460,7 +445,7 @@ async fn run_sftp(
             password.as_str(),
             &session.id,
             &session.host,
-            &events,
+            events,
         )
         .await
         .context("sftp keyboard-interactive auth failed")?,
@@ -470,7 +455,7 @@ async fn run_sftp(
             // session does — otherwise a passphrase-protected key authenticates the
             // shell but fails SFTP with "the key is encrypted" (#133).
             let pass = password.as_str();
-            let keypair = crate::ssh::load_session_private_key(&session, pass)?;
+            let keypair = crate::ssh::load_session_private_key(session, pass)?;
             let hash = crate::ssh::rsa_hash(&handle, keypair.algorithm().is_rsa()).await;
             let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(keypair), hash);
             crate::ssh::network_stage(
@@ -484,7 +469,7 @@ async fn run_sftp(
             .success()
         }
         // Its own connection, so the agent signs (and may ask) again (#528).
-        AuthMethod::Agent => crate::ssh::agent_auth(&mut handle, &user, &session, &events).await?,
+        AuthMethod::Agent => crate::ssh::agent_auth(&mut handle, &user, session, events).await?,
     };
 
     if !authed {
@@ -494,7 +479,7 @@ async fn run_sftp(
     // --- Decide who SFTP works as (#438) ----------------------------------
     // Login user via the `sftp` subsystem by default; root via sudo, or a
     // custom SFTP server command, when the session asks for it.
-    let elevation = Elevation::resolve(&handle, &session, password.as_str()).await?;
+    let elevation = Elevation::resolve(&handle, session, password.as_str()).await?;
 
     // --- Open the SFTP channel ---------------------------------------------
     let stream = crate::ssh::network_stage(
@@ -525,9 +510,37 @@ async fn run_sftp(
     }
     // Share the session + connection so transfers can run on their own task,
     // leaving the command loop free to list/switch directories meanwhile (#116-2).
-    let mut sftp = std::sync::Arc::new(sftp);
     let source = format!("{}\0{}\0{}\0{}", session.id, addr, user, elevation.label());
-    let handle = std::sync::Arc::new(SftpLink::new(handle, elevation, source));
+    let link = SftpLink {
+        handle, elevation, source, _jumps: jumps,
+        transfer_slots: Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_TRANSFERS)),
+    };
+    Ok((Arc::new(link), Arc::new(sftp)))
+}
+
+async fn run_sftp(
+    session: Session,
+    jump: Vec<Session>,
+    mut commands: UnboundedReceiver<SftpCommand>,
+    self_tx: UnboundedSender<SftpCommand>,
+    events: UnboundedSender<SessionEvent>,
+) -> Result<()> {
+    let _ = events.send(SessionEvent::SftpStatus(
+        t("SFTP 连接中...", "SFTP connecting...").into(),
+    ));
+
+    // Isolate external-editor files by connection and keep the server in the
+    // visible local filename. Different hosts (or concurrent edit sessions)
+    // can therefore open the same remote basename without sharing one temp
+    // file or editor document (#318).
+    let external_edit_prefix = sanitize_filename(&session.host);
+    let external_edit_dir = std::env::temp_dir().join("yoocli").join(format!(
+        "{}-{}-{}",
+        external_edit_prefix,
+        session.port,
+        Uuid::new_v4()
+    ));
+    let (mut handle, mut sftp) = open_sftp_link(&session, &jump, &events).await?;
 
     // Owner/group names live for the whole SFTP connection so every listing
     // after the first can paint names without another `getent` round-trip.
@@ -561,7 +574,7 @@ async fn run_sftp(
         home
     )));
     let mut current_dir = home.clone();
-    match browse_dir(&sftp, &home).await {
+    match navigate_dir(&mut handle, &mut sftp, &home, &session, &jump, &events).await {
         Ok(entries) => {
             // Prefer painting names with the listing: wait briefly for the
             // connect-time full getent dump that started above.
@@ -657,7 +670,7 @@ async fn run_sftp(
                     t("加载", "Loading"),
                     path
                 )));
-                match navigate_dir(&handle, &mut sftp, &path).await {
+                match navigate_dir(&mut handle, &mut sftp, &path, &session, &jump, &events).await {
                     Ok(entries) => {
                         current_dir.clone_from(&path);
                         publish_dir_entries(&handle, &owner_cache, &names_ready_rx, &events, path.clone(), entries)
@@ -706,7 +719,7 @@ async fn run_sftp(
                     t("加载", "Loading"),
                     path
                 )));
-                match navigate_dir(&handle, &mut sftp, &path).await {
+                match navigate_dir(&mut handle, &mut sftp, &path, &session, &jump, &events).await {
                     Ok(entries) => {
                         current_dir.clone_from(&path);
                         publish_dir_entries(&handle, &owner_cache, &names_ready_rx, &events, path.clone(), entries)
@@ -3186,30 +3199,47 @@ fn channel_failed(e: &anyhow::Error) -> bool {
             StatusCode::NoConnection | StatusCode::ConnectionLost
         ),
         Some(SftpError::UnexpectedBehavior(msg)) => {
-            msg.contains("SendError") || msg.contains("RecvError") || msg.contains("closed")
+            msg.contains("SendError") || msg.contains("RecvError")
+                || msg.contains("Channel send error") || msg.contains("closed")
         }
         _ => false,
     }
 }
 
-// Retry only a read, once. Transfers keep their own Arc to the original session.
+// Reads can be retried once. Do not replay transfers or mutations. Tasks
+// already in flight retain the old transport, including its jump chain.
 async fn navigate_dir(
-    link: &SftpLink,
+    link: &mut Arc<SftpLink>,
     sftp: &mut Arc<SftpSession>,
     path: &str,
+    session: &Session,
+    jump: &[Session],
+    events: &UnboundedSender<SessionEvent>,
 ) -> Result<Vec<RemoteEntry>> {
-    match browse_dir(sftp, path).await {
-        Err(err) if channel_failed(&err) => {
-            let stream =
-                crate::ssh::network_stage("reopen SFTP", link.elevation.open_stream(&link.handle))
-                    .await?;
-            *sftp = Arc::new(
-                crate::ssh::network_stage("SFTP handshake", SftpSession::new(stream)).await?,
-            );
-            browse_dir(sftp, path).await
+    if !link.is_closed() {
+        match browse_dir(sftp, path).await {
+            Err(err) if channel_failed(&err) || link.is_closed() => {}
+            result => return result,
         }
-        result => result,
+        // A subsystem alone can time out while the SSH transport is healthy.
+        if !link.is_closed() {
+            let reopen = async {
+                let stream = link.elevation.open_stream(&link.handle).await?;
+                Ok::<_, anyhow::Error>(SftpSession::new(stream).await?)
+            };
+            if let Ok(reopened) = crate::ssh::network_stage("reopen SFTP", reopen).await {
+                *sftp = Arc::new(reopened);
+                match browse_dir(sftp, path).await {
+                    Err(err) if channel_failed(&err) || link.is_closed() => {}
+                    result => return result,
+                }
+            }
+        }
     }
+    let (fresh, channel) = open_sftp_link(session, jump, events).await?;
+    *link = fresh;
+    *sftp = channel;
+    browse_dir(sftp, path).await
 }
 
 fn list_error_msg(path: &str, e: &anyhow::Error) -> String {
@@ -3248,6 +3278,29 @@ async fn browse_dir(sftp: &SftpSession, path: &str) -> Result<Vec<RemoteEntry>> 
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    // Run against an isolated SFTP fixture with a pinned loopback host key.
+    // configure_profile is process-global, so this must run in a separate process.
+    #[tokio::test]
+    #[ignore = "needs an isolated loopback SFTP server with a pinned test key"]
+    async fn navigation_recovers_an_entire_closed_transport() {
+        let dir = std::env::var("YOOCLI_TEST_SFTP_PROFILE").unwrap();
+        crate::config::configure_profile(&mut vec!["--data-dir".into(), dir]).unwrap();
+        let mut session = Session::new_empty();
+        session.host = "127.0.0.1".into();
+        session.port = std::env::var("YOOCLI_TEST_SFTP_PORT").unwrap().parse().unwrap();
+        session.user = "fixture".into();
+        session.password = crate::config::Secret::new("fixture");
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let (mut link, mut channel) = open_sftp_link(&session, &[], &events).await.unwrap();
+        let original = link.clone();
+        assert!(navigate_dir(&mut link, &mut channel, "/missing", &session, &[], &events).await.is_err());
+        assert!(Arc::ptr_eq(&original, &link));
+        crate::ssh::disconnect_ssh(&link.handle, "fixture disconnect").await;
+        let rows = navigate_dir(&mut link, &mut channel, "/folder", &session, &[], &events).await.unwrap();
+        assert!(!Arc::ptr_eq(&original, &link));
+        assert!(rows.iter().any(|row| row.name == "marker.txt"));
+    }
 
     // OpenSSH's real SFTP subsystem over a private socket pair. No sshd,
     // credentials, or access to an existing server is needed.
@@ -4502,6 +4555,7 @@ struct SftpClientHandler {
 /// The SFTP connection plus how its SFTP channels are opened (#438). Derefs to
 /// the SSH handle, so helpers that only run plain commands take it as is.
 struct SftpLink {
+    _jumps: Vec<client::Handle<crate::ssh::ClientHandler>>,
     source: String,
     handle: client::Handle<SftpClientHandler>,
     elevation: Elevation,
@@ -4519,15 +4573,6 @@ struct SftpLink {
 const MAX_PARALLEL_TRANSFERS: usize = 4;
 
 impl SftpLink {
-    fn new(handle: client::Handle<SftpClientHandler>, elevation: Elevation, source: String) -> Self {
-        Self {
-            source,
-            handle,
-            elevation,
-            transfer_slots: Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_TRANSFERS)),
-        }
-    }
-
     /// Wait for a free transfer slot, held until the returned permit drops.
     /// A file that has to wait shows "Queued" in the transfer panel and can
     /// still be cancelled there: `None` = cancelled while queued (the row is

@@ -31,7 +31,7 @@ fn key(window: &MinimalSoftwareWindow, text: impl Into<SharedString>) {
     window.dispatch_event(WindowEvent::KeyReleased { text });
 }
 
-fn host() -> (
+pub(super) fn host() -> (
     AppWindow,
     Rc<MinimalSoftwareWindow>,
     Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>,
@@ -104,7 +104,7 @@ fn inline_shortcuts_record_and_cancel_in_settings() {
             let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
             image::save_buffer(path, &bytes, 1000, 850, image::ExtendedColorType::Rgb8).unwrap();
         }
-        let position = slint::LogicalPosition::new(755., 295.);
+        let position = slint::LogicalPosition::new(902., 150.);
         let button = PointerEventButton::Left;
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
@@ -805,5 +805,70 @@ fn short_pickers_scroll_independently() {
         assert!(count(0) > 100);
         assert_eq!(count(505), 0);
         ui.hide().unwrap();
+    }).join().unwrap();
+}
+
+#[test]
+fn native_settings_reuses_window_and_releases_it_on_escape_or_parent_close() {
+    std::thread::spawn(|| {
+        let (ui, _, windows) = host();
+        let registry = Rc::new(WindowRegistry::default());
+        registry.register(ui.as_weak());
+        settings_window::wire(&ui, registry.clone());
+        ui.invoke_open_settings("input".into());
+        let popup = windows.borrow()[1].clone();
+        settle(&popup);
+        assert!(popup.is_visible());
+        assert!(!ui.get_modal_open() && !ui.get_interface_open());
+        ui.invoke_open_settings("input".into());
+        assert_eq!(windows.borrow().len(), 2);
+        assert_eq!(registry.count(), 1);
+        key(&popup, Key::Escape);
+        settle(&popup);
+        assert!(!popup.is_visible());
+        ui.invoke_open_settings("input".into());
+        let reopened = windows.borrow()[2].clone();
+        assert!(reopened.is_visible());
+        ui.invoke_dismiss_settings();
+        assert!(!reopened.is_visible());
+    }).join().unwrap();
+}
+
+#[test]
+fn detached_monitors_page_through_long_lists_and_return_to_first_row() {
+    std::thread::spawn(|| {
+        let (_main, _, windows) = host();
+        let process_ui = ProcWindow::new().unwrap();
+        let processes = (0..90).map(|i| ProcRow {
+            pid: i.to_string().into(),
+            command: format!("worker-{i}").into(),
+            ..Default::default()
+        }).collect::<Vec<_>>();
+        process_ui.set_proc_list(ModelRc::new(VecModel::from(processes)));
+        process_ui.show().unwrap();
+        let system_ui = SystemInfoWindow::new().unwrap();
+        let rows = (0..70).map(|i| SysInfoRow {
+            c1: format!("metric-{i}").into(),
+            c2: i.to_string().into(),
+            ..Default::default()
+        }).collect::<Vec<_>>();
+        system_ui.set_overview_rows(ModelRc::new(VecModel::from(rows)));
+        system_ui.show().unwrap();
+        for i in [1, 2] {
+            let w = windows.borrow()[i].clone();
+            w.set_size(slint::PhysicalSize::new(1000, 850));
+            let frame = || {
+                settle(&w);
+                let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+                w.request_redraw();
+                w.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+                pixels
+            };
+            let top = frame();
+            key(&w, Key::PageDown);
+            assert!(top != frame(), "PgDn did not move monitor {i}");
+            key(&w, Key::PageUp);
+            assert!(top == frame(), "PgUp did not restore monitor {i}");
+        }
     }).join().unwrap();
 }

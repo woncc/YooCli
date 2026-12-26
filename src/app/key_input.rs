@@ -237,6 +237,11 @@ fn wire_connection_menu(
     {
         let explicit = reconnect_request.clone();
         let statuses = tab_statuses.clone();
+        window.on_ssh_address(move |id| {
+            statuses.lock().unwrap().get(id.as_str()).filter(|st| st.is_ssh)
+                .map(|st| conn_ip(&st.host).into()).unwrap_or_default()
+        });
+        let statuses = tab_statuses.clone();
         window.on_ssh_tab_state(move |id| {
             statuses.lock().unwrap().get(id.as_str())
                 .filter(|st| (st.is_ssh || st.is_serial) && !st.disconnecting)

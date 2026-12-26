@@ -88,7 +88,10 @@ component SortHeader inherits Rectangle {
     }
     hit := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.choose(root.sort == root.column ? -root.column : root.column); }
+        clicked => {
+            let first = root.column == 2 || root.column == 6 ? root.column : -root.column;
+            root.choose(abs(root.sort) == root.column ? -root.sort : first);
+        }
     }
 }
 
@@ -271,6 +274,11 @@ export component ProcWindow inherits Window {
     }
 
     ModalScope {
+        page(down) => {
+            scroll.content-y = clamp(scroll.content-y + (down ? -scroll.height : scroll.height),
+                                     min(0px, scroll.height - scroll.content-height), 0px);
+            return true;
+        }
         width: parent.width;
         height: parent.height;
         active: !root.terminate-dialog-open;
@@ -389,7 +397,7 @@ export component ProcWindow inherits Window {
                 SortHeader { label: @tr("User"); column: 2; width: 84px; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 SortHeader { label: "CPU%"; column: 3; width: 52px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 SortHeader { label: "MEM%"; column: 4; width: 52px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
-                SortHeader { label: "RSS"; column: 5; width: 82px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
+                SortHeader { label: @tr("Resident memory"); column: 5; width: 82px * max(1, Theme.text-scale); sort: root.sort-key; choose(k) => { root.sort-by(k); } }
                 Rectangle { width: 6px; background: transparent; }
                 SortHeader { label: @tr("Command"); column: 6; horizontal-stretch: 1; sort: root.sort-key; choose(k) => { root.sort-by(k); } }
             }
@@ -402,7 +410,7 @@ export component ProcWindow inherits Window {
                 overflow: elide;
             }
 
-            Flickable {
+            scroll := Flickable {
                 vertical-stretch: 1;
                 content-width: self.width;
                 content-height: max(self.height, proc-col.preferred-height);

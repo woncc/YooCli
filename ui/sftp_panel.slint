@@ -589,6 +589,13 @@ component LocalPane inherits Rectangle {
     local-keys := FocusScope {
         width: 0px; height: 0px;
         key-pressed(e) => {
+            if ((e.text == Key.PageUp || e.text == Key.PageDown)
+                    && !e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt) {
+                let distance = max(1, floor(local-scroll.visible-height / 24px)) * 24px;
+                local-scroll.content-y = clamp(local-scroll.content-y + (e.text == Key.PageUp ? distance : -distance),
+                    min(0px, local-scroll.visible-height - local-scroll.content-height), 0px);
+                return accept;
+            }
             if e.text == Key.Backspace && !e.modifiers.control && !e.modifiers.meta && !e.modifiers.shift && !e.modifiers.alt {
                 if root.path != "/" && root.path != "" { root.up(); }
                 return accept;
@@ -1003,11 +1010,15 @@ component LocalPane inherits Rectangle {
         file-area := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            ScrollView {
+            local-scroll := ScrollView {
                 width: parent.width;
                 height: parent.height;
                 content-width: self.visible-width;
-                content-height: max(self.visible-height, local-list.preferred-height);
+                property <string> directory: root.path;
+                changed directory => { self.content-y = 0px; }
+                // A partial row at the bottom must not crop row one on the last page.
+                property <length> remainder: self.visible-height - floor(self.visible-height / 24px) * 24px;
+                content-height: max(self.visible-height, local-list.preferred-height + self.remainder);
 
                 local-list := VerticalLayout {
                     spacing: 0;
@@ -1064,7 +1075,7 @@ component LocalPane inherits Rectangle {
                             }
                             double-clicked => {
                                 if (entry.is-dir) {
-                                    root.navigate(entry.full-path);
+                                    local-keys.focus(); root.navigate(entry.full-path);
                                 } else {
                                     root.open(entry.full-path);
                                 }
@@ -1094,7 +1105,7 @@ component LocalPane inherits Rectangle {
                                 if (ev.kind == PointerEventKind.down
                                         && ev.button == PointerEventButton.right) {
                                     root.selected-row = i;
-                                    root.menu-target = entry.full-path;
+                                    local-keys.focus(); root.menu-target = entry.full-path;
                                     root.menu-target-is-dir = entry.is-dir;
                                     root.menu-x = self.absolute-position.x + self.mouse-x - file-area.absolute-position.x;
                                     root.menu-y = self.absolute-position.y + self.mouse-y - file-area.absolute-position.y;
@@ -1120,7 +1131,7 @@ component LocalPane inherits Rectangle {
                                         if (root.shift-click-pending) {
                                             root.shift-click-pending = false;
                                         } else {
-                                            root.toggle-select(i);
+                                            local-keys.focus(); root.toggle-select(i);
                                             root.select-anchor = i;
                                         }
                                     }
@@ -1181,14 +1192,14 @@ component LocalPane inherits Rectangle {
                     // Whitespace below the rows: right-click clears the target.
                     Rectangle {
                         vertical-stretch: 1;
-                        min-height: 24px;
+                        min-height: 0px;
                         ws-ta := TouchArea {
                             clicked => { local-keys.focus(); }
                             pointer-event(ev) => {
                                 if (ev.kind == PointerEventKind.down
                                         && ev.button == PointerEventButton.right) {
                                     root.selected-row = -1;
-                                    root.menu-target = "";
+                                    local-keys.focus(); root.menu-target = "";
                                     root.menu-x = self.absolute-position.x + self.mouse-x - file-area.absolute-position.x;
                                     root.menu-y = self.absolute-position.y + self.mouse-y - file-area.absolute-position.y;
                                     local-menu.show();
@@ -1756,6 +1767,7 @@ export component SftpPanel inherits Rectangle {
     // Restore the last listing only on a failed directory request. Ordinary
     // status updates and pending navigation must leave completion text intact.
     in property <int> navigation-errors;
+    property <int> list-focus-request;
     changed navigation-errors => {
         root.toolbar-path-text = root.current-path;
         root.pane-path-text = root.current-path;
@@ -2021,7 +2033,7 @@ export component SftpPanel inherits Rectangle {
                     background: compact-ref-ta.has-hover ? Theme.bg-hover : transparent;
                     compact-ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                         mouse-cursor: pointer;
-                        clicked => { root.refresh(root.current-path); }
+                        clicked => { root.list-focus-request += 1; root.refresh(root.current-path); }
                     }
                     Text { text: "\u{E5D5}"; font-family: "Material Icons";
                            color: Theme.text-secondary; font-size: Theme.fs-sm;
@@ -2182,7 +2194,7 @@ export component SftpPanel inherits Rectangle {
                         background: ref-ta.has-hover ? Theme.bg-hover : transparent;
                         ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                             mouse-cursor: pointer;
-                            clicked => { root.refresh(root.current-path); }
+                            clicked => { root.list-focus-request += 1; root.refresh(root.current-path); }
                         }
                         Text { text: "\u{E5D5}"; font-family: "Material Icons";
                                color: Theme.text-secondary; font-size: Theme.fs-sm;
@@ -2810,7 +2822,7 @@ export component SftpPanel inherits Rectangle {
                             background: pane-ref-ta.has-hover ? Theme.bg-hover : transparent;
                             pane-ref-ta := HintArea { hint: HoverHint.english ? "Refresh" : "刷新";
                                 mouse-cursor: pointer;
-                                clicked => { root.refresh(root.current-path); }
+                                clicked => { root.list-focus-request += 1; root.refresh(root.current-path); }
                             }
                             Text { text: "\u{E5D5}"; font-family: "Material Icons";
                                    color: Theme.text-secondary; font-size: Theme.fs-sm;
@@ -3072,9 +3084,18 @@ export component SftpPanel inherits Rectangle {
                     // terminal so no keystroke is lost. 0×0 at the area origin,
                     // outside the scroll view, so scrolling never clips it away.
                     file-keys := FocusScope {
+                        property <int> request: root.list-focus-request;
+                        changed request => { self.focus(); }
                         x: 0; y: 0;
                         width: 0; height: 0;
                         key-pressed(event) => {
+                            if ((event.text == Key.PageUp || event.text == Key.PageDown)
+                                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                                let distance = max(1, floor(remote-scroll.visible-height / 24px)) * 24px;
+                                remote-scroll.content-y = clamp(remote-scroll.content-y + (event.text == Key.PageUp ? distance : -distance),
+                                    min(0px, remote-scroll.visible-height - remote-scroll.content-height), 0px);
+                                return accept;
+                            }
                             if (event.text == Key.Shift || event.text == Key.ShiftR
                                     || event.text == Key.Control || event.text == Key.ControlR
                                     || event.text == Key.Alt || event.text == Key.AltGr
@@ -3146,11 +3167,15 @@ export component SftpPanel inherits Rectangle {
                             }
                         }
                     }
-                    ScrollView {
+                    remote-scroll := ScrollView {
                         width: parent.width;
                         height: parent.height;
                         content-width: self.visible-width;
-                        content-height: max(self.visible-height, file-list.preferred-height);
+                        property <string> directory: root.current-path;
+                        changed directory => { self.content-y = 0px; }
+                        // A partial row at the bottom must not crop row one on the last page.
+                        property <length> remainder: self.visible-height - floor(self.visible-height / 24px) * 24px;
+                        content-height: max(self.visible-height, file-list.preferred-height + self.remainder);
 
                         file-list := VerticalLayout {
                             spacing: 0;
@@ -3228,7 +3253,7 @@ export component SftpPanel inherits Rectangle {
                                     }
                                     double-clicked => {
                                         if (entry.is-dir) {
-                                            root.navigate(entry.full-path);
+                                            file-keys.focus(); root.navigate(entry.full-path);
                                         } else {
                                             root.open-file(entry.full-path);
                                         }
@@ -3261,7 +3286,7 @@ export component SftpPanel inherits Rectangle {
                                         if (ev.kind == PointerEventKind.down
                                                 && ev.button == PointerEventButton.right) {
                                             root.selected-row = i;
-                                            root.menu-target = entry.full-path;
+                                            file-keys.focus(); root.menu-target = entry.full-path;
                                             root.menu-target-name = entry.name;
                                             root.menu-target-is-dir = entry.is-dir;
                                             root.menu-target-mode = entry.mode;
@@ -3380,14 +3405,14 @@ export component SftpPanel inherits Rectangle {
                             // menu with no target (item actions greyed out) (#84).
                             ws := Rectangle {
                                 vertical-stretch: 1;
-                                min-height: 24px;
+                                min-height: 0px;
                                 ws-ta := TouchArea {
                                     clicked => { file-keys.focus(); }
                                     pointer-event(ev) => {
                                         if (ev.kind == PointerEventKind.down
                                                 && ev.button == PointerEventButton.right) {
                                             root.selected-row = -1;
-                                            root.menu-target = "";
+                                            file-keys.focus(); root.menu-target = "";
                                             root.menu-on-selection = false;
                                             root.open-submenu = "";
                                             // Room for the submenu column: right of the menu, else left (#553).
@@ -3578,7 +3603,7 @@ export component SftpPanel inherits Rectangle {
                                 }
                                 SftpMenuItem {
                                     label: @tr("Refresh");
-                                    clicked => { root.refresh(root.current-path); }
+                                    clicked => { root.list-focus-request += 1; root.refresh(root.current-path); }
                                     hovered => { root.open-submenu = ""; }
                                     close-menu => { file-menu.close(); }
                                 }

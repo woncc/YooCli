@@ -52,6 +52,7 @@ mod ssh_manager;
 mod session_runtime;
 mod session_trigger;
 mod settings_callbacks;
+mod settings_window;
 mod settings_search;
 mod sftp_callbacks;
 mod sftp_complete;

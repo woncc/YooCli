@@ -1062,7 +1062,17 @@ fn wheel_over_file_rows_scrolls_the_list() {
                 delta_y: dy,
             });
         };
+        press(&window, 770., 400.);
+        release(&window, 770., 400.);
         let top = name_column(&window);
+        let page = |key: Key| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            name_column(&window)
+        };
+        let next = page(Key::PageDown);
+        assert!(next != top, "PgDn must scroll over focused rows");
+        assert!(page(Key::PageUp) == top, "PgUp must return to the first row");
         // Over a row's file name, the list itself must scroll.
         wheel(770.0, 400.0, -120.0);
         assert!(name_column(&window) != top, "wheel over a file name did not scroll the list");
@@ -1500,11 +1510,11 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
         ui.set_dynamic_ui_active(true);
         ui.set_active_tab_id("t2".into());
-        ui.set_sidebar_width(520.0);
+        ui.set_sidebar_width(700.0);
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_chart_minutes(), 10);
         assert!(ui.get_load_one().ends_with("1m 1.25"));
-        assert_eq!(ui.get_net_top_history().row_count(), 100);
+        assert_eq!(ui.get_net_top_history().row_count(), 600);
         assert_eq!(ui.get_ssh_rtt(), "SSH RTT  20.0 ms");
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
         send("t1", SessionEvent::Closed("end".into()));

@@ -12,9 +12,10 @@ use slint::{ModelRc, Rgb8Pixel, VecModel};
 
 const W: usize = 260;
 const H: usize = 760;
-const HISTORY: usize = 60;
+const HISTORY: usize = 188;
 
 slint::slint! {
+    import { ProcRow } from "../ui/proc_window.slint";
     import { Sidebar } from "../ui/sidebar.slint";
     import { Theme, TerminalMeasure } from "../ui/theme.slint";
     import "../ui/fonts/MaterialIcons-Regular.ttf";
@@ -43,7 +44,11 @@ slint::slint! {
         in property <bool> suppress;
         in property <bool> latency: true;
         in property <bool> panel: true;
+        in property <[ProcRow]> top;
+        callback reorder(string, int);
         Sidebar {
+            top-processes: root.top;
+            move-mount(path, n) => { root.reorder(path, n); }
             local-source: root.local-shell;
             shell-no-latency: root.suppress;
             local-latency: root.latency;
@@ -66,7 +71,8 @@ slint::slint! {
             net-bot-down: "30.8 KB/s";
             net-bot-history: root.hist;
             app-version: "0.8.5";
-            disks: [{path: "/", detail: "1/2 GiB", percent: 0.5}];
+            disks: [{path: "/", detail: "1/2 GiB", percent: 0.5},
+                    {path: "/data", detail: "12/60 GiB", percent: 0.8}];
         }
     }
 }
@@ -243,4 +249,32 @@ fn interface_typography_does_not_resize_the_terminal_grid() {
     assert_eq!(ui.get_data().as_str(), "Custom Mono");
     assert_eq!(ui.get_asian().as_str(), "System CJK");
     assert_eq!((ui.get_cell_w(), ui.get_cell_h()), grid);
+}
+
+#[test]
+fn process_columns_and_mount_drag_in_monitor() {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let (window, ui) = fixture(false);
+    let rows = ["node", "sshd", "python", "bash"].into_iter().enumerate().map(|(i, name)| ProcRow {
+        cpu: format!("{}.0", 40 - 10 * i).into(),
+        cpu_frac: 0.4 - i as f32 * 0.1,
+        command: name.into(),
+        mem_mb: "64 MiB".into(),
+        mem: "5.0".into(),
+        ..Default::default()
+    }).collect::<Vec<_>>();
+    ui.set_top(ModelRc::new(VecModel::from(rows)));
+    let moved = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let dst = moved.clone();
+    ui.on_reorder(move |path, n| dst.borrow_mut().push((path, n)));
+    let pixels = render(&window);
+    save_png("monitor-full.png", &pixels);
+    let button = PointerEventButton::Left;
+    let position = slint::LogicalPosition::new(50., 447.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    let position = slint::LogicalPosition::new(position.x, position.y - 21.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(&*moved.borrow(), &[("/data".into(), -1)]);
 }

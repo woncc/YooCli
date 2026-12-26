@@ -214,10 +214,10 @@ export component SystemInfoWindow inherits Window {
     callback win-drag();
     callback win-resize-se();
 
-    min-width: 760px;
-    min-height: 520px;
-    preferred-width: 1160px;
-    preferred-height: 760px;
+    min-width: 620px;
+    min-height: 400px;
+    preferred-width: 900px;
+    preferred-height: 620px;
     // Frameless platforms reserve a transparent margin for the same cast
     // shadow the process window uses; macOS keeps its native frame + shadow.
     property <length> shadow-pad: root.custom-titlebar ? 16px : 0px;
@@ -254,6 +254,11 @@ export component SystemInfoWindow inherits Window {
     Rectangle { width: parent.width; height: parent.height; background: Theme.bg-root; }
 
     ModalScope {
+        page(down) => {
+            scroll.content-y = clamp(scroll.content-y + (down ? -scroll.height : scroll.height),
+                                     min(0px, scroll.height - scroll.content-height), 0px);
+            return true;
+        }
         width: parent.width;
         height: parent.height;
         active: true;
@@ -328,7 +333,7 @@ export component SystemInfoWindow inherits Window {
             }
         }
 
-        Flickable {
+        scroll := Flickable {
             vertical-stretch: 1;
             content-width: self.width;
             content-height: max(self.height, content.preferred-height);

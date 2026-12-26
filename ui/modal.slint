@@ -7,6 +7,7 @@ export enum ModalKind {
 
 // Keyboard behavior only: callers retain ownership of cancellation/confirmation.
 export component ModalScope inherits FocusScope {
+    callback page(bool) -> bool;
     in property <bool> active: false;
     in property <bool> is-mac: false;
     in property <bool> confirm-on-enter: false;
@@ -35,6 +36,10 @@ export component ModalScope inherits FocusScope {
     // Capture cancellation before a child TextInput can consume Escape.
     // PopupWindow traversal stops at the popup: its own Escape goes first.
     capture-key-pressed(event) => {
+        if root.active && !root.raw-keys && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+            && (event.text == Key.PageUp || event.text == Key.PageDown) {
+            if root.page(event.text == Key.PageDown) { return accept; }
+        }
         if root.active && (event.text == Key.Escape
             || (root.is-mac && event.text == "." && event.modifiers.control
                 && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta)) {
