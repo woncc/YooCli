@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.28] - 2026-12-27
+
+**SFTP 导航、底栏与在线更新**
+
+- SFTP 最近访问支持点击跳转。目录树可用滚轮、方向键和翻页键浏览，按回车打开选中目录。本地终端、串口和 Telnet 不再预留 SFTP 区域。#84 #87
+- 普通和专注模式共用紧凑底栏，按实际宽度显示连接状态、窗格数、终端尺寸和同步输入等控件。#88
+- 远端网速优先按采样时间计算，避免多次采样一起到达时出现虚假峰值。#89
+- 在「设置 → 软件更新」选择直连、跟随系统、HTTP 或 SOCKS5，点击「应用代理」后生效。检查更新、测速和下载共用设置。镜像可用于发现新版本，安装包摘要仍须由 GitHub 确认。下载验证完成后，独立设置窗口显示「安装并重启」。#85 #90
+- 备份时选择的连接、已保存身份、快捷命令和偏好设置会保留到下次启动。是否包含密码等敏感数据仍需单独确认。#86
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.28</summary>
+
+- Jump to recent SFTP folders and browse the directory tree with the wheel, arrow keys, Page Up, Page Down and Enter. Local, serial and Telnet sessions now use the full terminal area. #84 #87
+- Normal and focus modes share a compact status bar that measures the available space before showing groups of controls. #88
+- Network rates use remote sample times to avoid spikes when SSH delivers several samples together. #89
+- Select Direct, System, HTTP or SOCKS5 in Updates and click Apply proxy. Checks, speed tests and downloads share this setting. Mirrors can announce a release, but GitHub must confirm its checksums. Detached settings now show Install and restart after verification. #85 #90
+- YooCli remembers the four backup categories across restarts. Including secrets remains a separate choice. #86
+
+</details>
+
 ## [0.8.27] - 2026-12-27
 
 **SFTP 编辑器保存与草稿保护**
