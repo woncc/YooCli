@@ -137,6 +137,7 @@ fn bindings(main: &AppWindow, child: &AppWindow) -> Vec<SyncField> {
         get_update_mirror_error => set_update_mirror_error,
         get_update_mirrors => set_update_mirrors,
         get_update_mirrors_testing => set_update_mirrors_testing,
+        get_update_ready => set_update_ready,
         get_update_status => set_update_status,
         get_update_version => set_update_version,
         get_update_via_terminal => set_update_via_terminal,
@@ -628,6 +629,18 @@ mod tests {
             assert!(!dialog.view.get_blink_enabled());
             main.get_data_fonts().set_row_data(1, "Updated".into());
             assert_eq!(dialog.view.get_data_fonts().row_data(1).unwrap(), "Updated");
+            main.set_update_ready(true);
+            main.set_update_install_supported(true);
+            main.set_update_version("v99.0.0".into());
+            dialog.view.invoke_backup_page_opened();
+            assert!(dialog.view.get_update_ready());
+            assert!(dialog.view.get_update_install_supported());
+            assert_eq!(dialog.view.get_update_version(), "v99.0.0");
+            main.set_update_ready(false);
+            main.set_update_via_terminal(true);
+            dialog.view.invoke_backup_page_opened();
+            assert!(!dialog.view.get_update_ready());
+            assert!(dialog.view.get_update_via_terminal());
             dialog.view.set_backup_passphrase("editor draft".into());
             dialog.view.invoke_set_ctrl_d_cleanup(true);
             assert!(main.get_ctrl_d_cleanup() && peer.get_ctrl_d_cleanup());

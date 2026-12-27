@@ -256,8 +256,8 @@ fn download(core: &Rc<AppCore>) {
                     Ok(package) => {
                         state.package = Some(package);
                         state.status = t(
-                            "下载已验证，可以安装",
-                            "Download verified; ready to install",
+                            "下载已验证。请保存工作，然后点击“安装并重启”完成更新。",
+                            "Download verified. Save your work, then click Install and restart.",
                         )
                         .into();
                     }

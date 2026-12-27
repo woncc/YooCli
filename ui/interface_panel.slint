@@ -993,6 +993,7 @@ export component InterfacePanel inherits Rectangle {
     in property <bool> update-install-supported;
     in property <bool> update-via-terminal;
     in property <string> update-status;
+    in property <bool> update-ready;
     in property <string> update-action-label;
     callback check-for-updates();
     callback update-action();
@@ -4561,7 +4562,7 @@ export component InterfacePanel inherits Rectangle {
                 }
                 Text {
                     text: root.update-status;
-                    color: root.update-error ? Theme.danger : Theme.text-muted;
+                    color: root.update-error ? Theme.danger : root.update-ready ? Theme.success : Theme.text-muted;
                     font-size: Theme.fs-sm;
                     wrap: word-wrap;
                 }
