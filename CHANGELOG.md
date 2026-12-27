@@ -1,5 +1,24 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.27] - 2026-12-27
+
+**SFTP 编辑器保存与草稿保护**
+
+- 独立编辑器在服务器确认保存后才清除“已修改”。等待期间继续输入的内容仍标为未保存。
+- 保存失败时，编辑器会显示“保存失败”，SFTP 状态栏提供远端错误详情。关闭有未保存修改的窗口时，仍会询问是否放弃修改。
+- 独立窗口有未保存的修改时，打开其他文件会提示先保存或关闭当前文件，避免覆盖草稿。
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.27</summary>
+
+- The detached editor waits for the server to confirm a save. Edits made while the request is in progress stay marked as modified.
+- Editors show “Save failed” when a write fails. The SFTP status bar reports remote errors, and closing a modified document still prompts you before discarding changes.
+- Opening another file can no longer overwrite unsaved edits in the detached window. Save or close the current file first.
+
+</details>
+
 ## [0.8.26] - 2026-12-27
 
 **macOS 编辑器快捷键与 SFTP 状态栏**
