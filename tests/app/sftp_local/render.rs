@@ -1563,8 +1563,10 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         send("t1", sample(99, true));
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
         assert_eq!(ui.get_ssh_rtt(), "10ms");
+        ui.set_zen_mode(true);
         ui.set_dynamic_ui_active(false);
         send("t1", sample(30, false));
+        ui.set_zen_mode(false);
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-10");
         ui.set_dynamic_ui_active(true);
         ui.set_active_tab_id("t2".into());
