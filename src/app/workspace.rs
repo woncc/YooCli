@@ -203,6 +203,7 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
         let statuses = states.lock().unwrap();
         let mut reading = FocusGrid::default();
         let mut info = String::new();
+        let mut connection = "";
         let mut target = String::new();
         if let Some(s) = statuses.get(id.as_str()) {
             let state = match s.state {
@@ -225,13 +226,14 @@ pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, Sess
                     reading = grid(screen.dims(), screen.cursor_position());
                 }
             }
-            info.push_str(&format!("  {state}"));
+            connection = state;
         }
         if !w.get_resize_active() && (w.get_focus_grid() != reading || w.get_focus_id() != id) {
             w.set_focus_grid(reading);
             w.window().request_redraw();
         }
         if w.get_focus_id() != id { w.set_focus_id(id); }
+        if w.get_focus_connection().as_str() != connection { w.set_focus_connection(connection.into()); }
         if w.get_focus_info().as_str() != info { w.set_focus_info(info.into()); }
         if w.get_focus_target().as_str() != target { w.set_focus_target(target.into()); }
     });
