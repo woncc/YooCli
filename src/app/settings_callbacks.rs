@@ -559,6 +559,24 @@ pub(super) fn wire_interface_toggles(
             let _ = s.save();
         });
     }
+    window.set_hide_normal_status(store.borrow().cache.hide_normal_status);
+    {
+        let store = store.clone();
+        window.on_set_hide_normal_status(move |hide| {
+            let mut s = store.borrow_mut();
+            s.cache.hide_normal_status = hide;
+            let _ = s.save();
+        });
+    }
+    window.set_hide_connection_line(store.borrow().cache.hide_connection_line);
+    {
+        let store = store.clone();
+        window.on_set_hide_connection_line(move |hide| {
+            let mut s = store.borrow_mut();
+            s.cache.hide_connection_line = hide;
+            let _ = s.save();
+        });
+    }
     {
         let store = store.clone();
         window.on_set_download_always_ask(move |ask| {

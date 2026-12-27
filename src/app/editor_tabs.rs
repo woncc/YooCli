@@ -66,7 +66,7 @@ fn push_snapshot(stack: &mut ModelRc<SharedString>, text: SharedString) {
     *stack = ModelRc::new(VecModel::from(items));
 }
 
-fn record_edit(doc: &mut EditorDoc, next: SharedString) {
+pub(super) fn record_edit(doc: &mut EditorDoc, next: SharedString) {
     if doc.readonly || next == doc.content {
         return;
     }
@@ -75,7 +75,7 @@ fn record_edit(doc: &mut EditorDoc, next: SharedString) {
     doc.dirty = doc.content != doc.saved;
 }
 
-fn history_step(doc: &mut EditorDoc, redo: bool) -> bool {
+pub(super) fn history_step(doc: &mut EditorDoc, redo: bool) -> bool {
     if doc.readonly {
         return false;
     }

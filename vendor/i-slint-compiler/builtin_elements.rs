@@ -2248,6 +2248,7 @@ fn build(l: &mut Loader) {
         // colours and a virtual line-number gutter. Empty/zero by default.
         in property <string> syntax-source;
         in property <string> syntax-spans;
+        in property <string> search-query;
         in property <length> line-number-width;
         callback gutter-selection(anchor: int, focus: int);
         /// The text rendered and editable by the user.

@@ -9,6 +9,7 @@ slint::slint! {
         in-out property <string> content;
         in property <string> source;
         in property <string> spans;
+        in property <string> search;
         in property <length> text-width: 340px;
         in property <length> gutter-width: 0px;
         in property <length> scroll-y: 0px;
@@ -33,6 +34,7 @@ slint::slint! {
             text <=> root.content;
             syntax-source: root.source;
             syntax-spans: root.spans;
+            search-query: root.search;
             line-number-width: root.gutter-width;
             gutter-selection(a, b) => { root.start-byte = a; root.end-byte = b; }
             cursor-position-changed(position) => {
@@ -41,6 +43,16 @@ slint::slint! {
             }
         }
     }
+}
+
+fn press(window: &MinimalSoftwareWindow, key: impl Into<slint::SharedString>, ctrl: bool) {
+    use slint::platform::{Key, WindowEvent};
+    if ctrl { window.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() }); }
+    let text = key.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    if ctrl { window.dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() }); }
+    slint::platform::update_timers_and_animations();
 }
 
 struct Backend(Rc<MinimalSoftwareWindow>);
@@ -72,6 +84,13 @@ fn editor_native_render_preserves_geometry_selection_and_editing() {
         let text = "let 名称 = \"if 中文\"; // return\n\nfn main() {\n    let value = 12345;\n}\n";
         ui.set_content(text.into());
         ui.set_source(text.into());
+        let normal = render();
+        ui.set_search("let".into());
+        let highlighted = render();
+        let rows: Vec<_> = normal.chunks(360).zip(highlighted.chunks(360)).enumerate()
+            .filter_map(|(row, (a, b))| (a != b).then_some(row)).collect();
+        assert!(rows.windows(2).any(|pair| pair[1] > pair[0] + 10), "both matches must be painted");
+        ui.set_search("".into());
         for width in [340.0, 140.0] {
             ui.set_text_width(width);
             ui.set_spans("".into());
@@ -184,6 +203,8 @@ fn editor_app_window_renders_highlighted_document() {
         slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
         let ui = super::super::EditorWindow::new().unwrap();
         let text = "// Unicode and wrapping\nfn main() {\n    let message = \"Hello, 中文\";\n    println!(\"{}\", message);\n}\n";
+        super::super::wire_editor_window(&ui, Default::default());
+        ui.invoke_reset_history(text.into());
         ui.set_editor_path("example.rs".into());
         ui.set_editor_name("example.rs".into());
         ui.set_editor_content(text.into());
@@ -199,6 +220,40 @@ fn editor_app_window_renders_highlighted_document() {
         let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/editor-window-qa.png");
         image::save_buffer(path, &bytes, 1000, 700, image::ColorType::Rgb8).unwrap();
+
+        use slint::platform::Key;
+        slint::platform::update_timers_and_animations();
+        press(&window, "f", true);
+        press(&window, "n", false);
+        let hits: Vec<_> = text.match_indices('n').map(|(i, _)| i as i32).collect();
+        for expected in hits.iter().chain(hits.first()) {
+            press(&window, Key::Return, false);
+            assert_eq!(ui.get_editor_find_position(), *expected);
+        }
+        press(&window, Key::Tab, false);
+        press(&window, Key::Return, false);
+        assert_eq!(ui.get_editor_find_position(), *hits.last().unwrap());
+        press(&window, Key::Escape, false);
+        assert!(ui.get_editor_open());
+        assert_eq!(ui.get_editor_find_query(), "n");
+        press(&window, "h", true);
+        press(&window, "中", false);
+        assert_eq!(ui.get_editor_find_query(), "中");
+        press(&window, Key::Tab, false);
+        press(&window, Key::Tab, false);
+        press(&window, Key::Return, false);
+        assert_eq!(ui.get_editor_content().as_str(), text.replace('中', ""));
+        assert!(ui.get_editor_dirty());
+        press(&window, "z", true);
+        assert_eq!(ui.get_editor_content(), text);
+        assert!(!ui.get_editor_dirty());
+        press(&window, "y", true);
+        assert_eq!(ui.get_editor_content().as_str(), text.replace('中', ""));
+        press(&window, "h", true);
+        press(&window, Key::Tab, false);
+        press(&window, "a", false);
+        press(&window, Key::Escape, false);
+        assert_eq!(ui.get_editor_replace_text(), "a");
     }).join().unwrap();
 }
 
@@ -321,6 +376,15 @@ fn editor_tab_renders_in_a_split_pane() {
 
         use slint::platform::{Key, WindowEvent};
         let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let searches = events.clone();
+        ui.on_editor_find_step(move |text, query, pos, reverse| {
+            searches.borrow_mut().push(format!("find {query} {reverse}"));
+            super::super::find_step(&text, &query, pos, reverse)
+        });
+        let replacements = events.clone();
+        ui.on_editor_doc_replace_all(move |id, query, replacement| {
+            replacements.borrow_mut().push(format!("replace {id} {query} {replacement}"));
+        });
         let saves = events.clone();
         ui.on_editor_doc_save(move |id| saves.borrow_mut().push(format!("save {id}")));
         let closes = events.clone();
@@ -328,6 +392,17 @@ fn editor_tab_renders_in_a_split_pane() {
         let history = events.clone();
         ui.on_editor_doc_history(move |id, redo| history.borrow_mut().push(format!("history {id} {redo}")));
         slint::platform::update_timers_and_animations();
+        press(&window, "f", true);
+        press(&window, "s", false);
+        press(&window, Key::Return, false);
+        press(&window, Key::Escape, false);
+        press(&window, "h", true);
+        press(&window, Key::Tab, false);
+        press(&window, "t", false);
+        press(&window, Key::Tab, false);
+        press(&window, Key::Return, false);
+        assert_eq!(&*events.borrow(), &["find s false", "find s false", "replace editor-1 s t"]);
+        events.borrow_mut().clear();
         window.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
         for key in ["s", "z", "y", "w"] {
             window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });

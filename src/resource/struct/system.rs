@@ -67,6 +67,8 @@ pub(crate) struct TabStatus {
     pub(crate) swap_total_kib: u64,
     pub(crate) net: Vec<(String, u64, u64)>,
     pub(crate) selected_iface: String,
+    // SSH records every interface, independent of the displayed one.
+    pub(crate) iface_histories: Arc<HashMap<String, SampleHistory>>,
     pub(crate) net_hist: SampleHistory,
     pub(crate) rtt_hist: SampleHistory,
     pub(crate) disks: Vec<(String, u64, u64)>,
@@ -97,10 +99,6 @@ impl SampleHistory {
 
     pub(crate) fn len(&self) -> usize {
         self.0.len()
-    }
-
-    pub(crate) fn age_ms(&self) -> u64 {
-        self.0.front().map_or(0, |(t, ..)| t.elapsed().as_millis() as u64)
     }
 
     pub(crate) fn expire(&mut self, now: Instant) {

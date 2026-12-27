@@ -55,6 +55,9 @@ export component EditorWindow inherits Window {
     in-out property <int> editor-match-count: 0;
     in-out property <int> editor-find-position: -1;
 
+    callback reset-history(string);
+    callback edited(string);
+    callback history-step(bool);
     callback save-file();
     callback close-editor();
     callback editor-highlight(string);
@@ -96,7 +99,9 @@ export component EditorWindow inherits Window {
     editor-scope := ModalScope {
         active: root.editor-open && !root.discard-confirm-open;
         is-mac: root.is-mac;
-        cancel-requested => { root.request-close(); }
+        cancel-requested => {
+            if pane.searching { pane.close-search(); } else { root.request-close(); }
+        }
         focus-initial => { pane.focus-editor(); }
         width: parent.width;
         height: parent.height;
@@ -195,7 +200,9 @@ export component EditorWindow inherits Window {
                 editor-content <=> root.editor-content;
                 editor-readonly: root.editor-readonly;
                 editor-dirty: root.editor-dirty;
-                content-changed => { root.editor-dirty = true; }
+                mac: root.is-mac;
+                content-changed => { root.editor-dirty = true; root.edited(self.editor-content); }
+                history-step(redo) => { root.history-step(redo); }
                 editor-syntax-source: root.editor-syntax-source;
                 editor-syntax-spans: root.editor-syntax-spans;
                 editor-language: root.editor-language;

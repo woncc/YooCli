@@ -250,7 +250,7 @@ pub(super) fn refresh_panes(
         if window.get_active_tab_id().as_str() != fp.active.as_str() {
             window.set_active_tab_id(fp.active.clone().into());
             // Refresh once the caller has released the layout/session borrows.
-            if window.get_zen_mode() || window.get_sync_input() {
+            if window.get_zen_mode() || !window.get_hide_normal_status() || window.get_sync_input() {
                 let weak = window.as_weak();
                 slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                     if let Some(w) = weak.upgrade() { w.invoke_refresh_workspace(); }

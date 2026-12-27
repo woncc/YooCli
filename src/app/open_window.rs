@@ -835,6 +835,10 @@ pub(super) fn open_from(
             for tab in tick_statuses.lock().unwrap().values_mut() {
                 if tab.frozen_at.is_some() { continue; }
                 tab.net_hist.expire(now);
+                std::sync::Arc::make_mut(&mut tab.iface_histories).retain(|_, history| {
+                    history.expire(now);
+                    history.len() > 0
+                });
                 tab.rtt_hist.expire(now);
             }
             if tick_activity.get() == WinActivity::Hidden || !window.window().is_visible() {

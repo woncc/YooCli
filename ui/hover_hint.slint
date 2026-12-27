@@ -12,6 +12,9 @@ export global HoverHint {
 
 export component HintArea inherits TouchArea {
     in property <string> hint;
+    in property <length> hint-y;
+    in property <length> hint-height: self.height;
+    changed hint-y => { if self.showing { self.update-hint(); } }
     private property <int> token;
     private property <bool> dismissed;
     pointer-event(event) => {
@@ -28,8 +31,8 @@ export component HintArea inherits TouchArea {
             HoverHint.owner += 1;
             self.token = HoverHint.owner;
             HoverHint.center = self.anchor;
-            HoverHint.top = self.absolute-position.y;
-            HoverHint.bottom = self.absolute-position.y + self.height;
+            HoverHint.top = self.absolute-position.y + self.hint-y;
+            HoverHint.bottom = HoverHint.top + self.hint-height;
             HoverHint.label = self.hint;
         } else if self.token == HoverHint.owner {
             HoverHint.label = "";

@@ -29,10 +29,10 @@ fn latency_label(ms: f32) -> String {
     else { format!("{ms:.2}") }
 }
 
-// One logical pixel is one second. Reserve the 30px axis, 1px gap and 9px insets.
+// One logical pixel is one second. Reserve the 42px axis, 3px gap and 9px insets.
 // Only the view is cropped. The stored samples keep their original timestamps.
 pub(super) fn chart_seconds(width: f32) -> usize {
-    (width as usize).saturating_sub(49).clamp(1, 600)
+    (width as usize).saturating_sub(63).clamp(1, 600)
 }
 
 pub(super) fn chart_data(rx: &[f32], tx: &[f32], width: f32, latency: bool)

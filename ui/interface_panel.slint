@@ -1227,7 +1227,11 @@ export component InterfacePanel inherits Rectangle {
     callback set-ssh-keepalive(bool /* enabled */, int /* interval s */, int /* max missed */);
     callback set-zen-mode(bool);
     in-out property <bool> hide-focus-status;
+    in-out property <bool> hide-normal-status;
+    in-out property <bool> hide-connection-line;
     callback set-hide-focus-status(bool);
+    callback set-hide-normal-status(bool);
+    callback set-hide-connection-line(bool);
     callback set-welcome-as-sidebar(bool);
     callback set-quick-commands-as-sidebar(bool);
     callback set-update-check-enabled(bool);   // startup new-version check (#184)
@@ -3865,6 +3869,22 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: root.collapse-sidebar-default;
                         toggled(v) => { root.collapse-sidebar-default = v; root.set-collapse-sidebar-default(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Normal mode status bar" : "普通模式状态栏";
+                    desc: root.lang-en ? "Show the session, terminal size and sync controls. Broadcast warnings stay visible." : "显示当前会话、终端尺寸和同步控制。广播期间始终显示警告。";
+                    Switch {
+                        on: !root.hide-normal-status;
+                        toggled(v) => { root.hide-normal-status = !v; root.set-hide-normal-status(!v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Connection details below tabs" : "标签栏下方连接信息";
+                    desc: root.lang-en ? "Always hidden in Zen and fullscreen. Disconnect alerts remain visible." : "专注和全屏模式下始终隐藏，不影响断线提示。";
+                    Switch {
+                        on: !root.hide-connection-line;
+                        toggled(v) => { root.hide-connection-line = !v; root.set-hide-connection-line(!v); }
                     }
                 }
                 SettingRow {

@@ -765,6 +765,7 @@ pub struct TextInput {
     // and line-number gutter. Empty/zero by default.
     pub syntax_source: Property<SharedString>,
     pub syntax_spans: Property<SharedString>,
+    pub search_query: Property<SharedString>,
     pub line_number_width: Property<LogicalLength>,
     pub gutter_selection: Callback<(i32, i32)>,
     pub text: Property<SharedString>,

@@ -13,7 +13,7 @@ use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, ModelRc};
 
 slint::slint! {
-    import { SftpPanel, SftpEntry } from "../ui/sftp_panel.slint";
+    import { SftpPanel, SftpEntry, SftpPlaceRow } from "../ui/sftp_panel.slint";
     export { SftpEntry }
 
     export component DragFixture inherits Window {
@@ -38,6 +38,15 @@ slint::slint! {
             panel.end-drag(ax, ay);
         }
 
+        in-out property <string> actions;
+        for local[i] in [false, true] : SftpPlaceRow {
+            x: 400px; y: i * 26px; width: 300px;
+            path: "/srv/data"; removable: true; movable: local;
+            go => { root.actions += "go "; }
+            move-up => { root.actions += "up "; }
+            move-down => { root.actions += "down "; }
+            remove => { root.actions += local ? "local " : "remote "; }
+        }
         panel := SftpPanel {
             x: 0px; y: 0px;
             width: 400px; height: 400px;
@@ -173,6 +182,15 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
                 button: PointerEventButton::Left,
             });
         };
+        // Enter the row, then move onto each action. Hover must not unmount the button.
+        for y in [13., 39.] {
+            window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(450., y) });
+            click(686., y);
+        }
+        click(636., 39.);
+        click(661., 39.);
+        click(450., 13.);
+        assert_eq!(ui.get_actions(), "remote local up down go ");
         // The checkbox sits 8px from the row's left edge, 16px wide.
         let mut row0 = None;
         for y in (30..300).step_by(2) {

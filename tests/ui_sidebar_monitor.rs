@@ -12,9 +12,10 @@ use slint::{ModelRc, Rgb8Pixel, VecModel};
 
 const W: usize = 260;
 const H: usize = 760;
-const HISTORY: usize = W - 49;
+const HISTORY: usize = W - 63;
 
 slint::slint! {
+    import { HoverHint } from "../ui/hover_hint.slint";
     import { ProcRow } from "../ui/proc_window.slint";
     import { Sidebar, DiskInfo } from "../ui/sidebar.slint";
     import { Theme, TerminalMeasure } from "../ui/theme.slint";
@@ -50,6 +51,7 @@ slint::slint! {
         in-out property <bool> memory;
         in-out property <bool> dragging;
         in-out property <bool> dark <=> Theme.dark;
+        out property <string> hovered: HoverHint.label;
         in property <[DiskInfo]> mounts;
         callback reorder(string, int);
         callback open-processes();
@@ -89,6 +91,9 @@ slint::slint! {
             session-resolution: root.resolution;
             session-fps: root.fps;
             net-top-up: "33K";
+            net-show-selector: root.top.length > 0;
+            net-ifaces: ["enp4s0f1", "eth1"];
+            net-selected: "enp4s0f1";
             net-top-down: "121.6K";
             net-top-history: root.hist;
             net-top-label: root.remote-session ? "会话带宽" : "";
@@ -215,8 +220,7 @@ fn a_remote_desktop_panel_leaves_the_slack_empty() {
 
     let rows = inked_rows(&pixels);
     assert!(rows.len() > 40, "the panel painted almost nothing: {rows:?}");
-    // The local host footer sits at the very bottom, so the run to look for is the
-    // empty band between it and the graphs above.
+    // The removed local footer leaves the slack below the graphs empty.
     let mut longest = 0;
     let mut run = 0;
     for y in 0..H {
@@ -319,13 +323,13 @@ fn process_columns_and_mount_drag_in_monitor() {
         (14, 69, 0xf0faff), (65, 141, 0xaddcad), (65, 163, 0xfdd2ae),
         (1, 208, 0x5a96d2), (58, 208, 0xc86450), (252, 235, 0xf5fdff),
         (252, 255, 0xe6f5fa), (53, 233, 0xfad3b0), (95, 233, 0xa9ddaf),
-        (130, 504, 0xffffff), (250, 504, 0xcbe4de), (250, 524, 0xc7dfd9),
+        (130, 500, 0xffffff), (250, 500, 0xcbe4de), (250, 520, 0xc7dfd9),
     ] {
         assert_eq!(color(x, y), rgb, "monitor fill at {x}, {y}");
     }
-    let chart_contains = |y: usize, rgb| (y..y+54).any(|r| (40..W-9).any(|x| color(x, r) == rgb));
-    assert!(chart_contains(334, 0xbed4be) && chart_contains(334, 0xf9b499));
-    assert!(chart_contains(414, 0xc2d8f1));
+    let chart_contains = |y: usize, rgb| (y..y+54).any(|r| (54..W-9).any(|x| color(x, r) == rgb));
+    assert!(chart_contains(330, 0xbed4be) && chart_contains(330, 0xf9b499));
+    assert!(chart_contains(410, 0xc2d8f1));
     let actions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let events = actions.clone();
     ui.on_open_processes(move || events.borrow_mut().push("processes"));
@@ -343,9 +347,13 @@ fn process_columns_and_mount_drag_in_monitor() {
     click(93., 216.);
     assert!(!ui.get_memory());
     click(159., 216.);
+    for y in [235., 255., 275., 295.] { click(93., y); }
     click(232., 78.);
-    assert_eq!(*actions.borrow(), ["processes", "system"]);
+    assert_eq!(*actions.borrow(), ["processes", "processes", "processes", "processes", "processes", "system"]);
     let position = slint::LogicalPosition::new(50., 607.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    slint::platform::update_timers_and_animations();
+    assert_eq!(ui.get_hovered(), "/data-5");
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
     assert!(ui.get_dragging());

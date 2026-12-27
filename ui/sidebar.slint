@@ -104,9 +104,9 @@ component RatePlot inherits HorizontalLayout {
     in property <[float]> upload;
     in property <bool> latency;
     height: 54px;
-    spacing: 1px;
+    spacing: 3px;
     VerticalLayout {
-        width: 30px;
+        width: 42px;
         for label in [root.axis.high, root.axis.middle, root.axis.low] : Text {
             text: label;
             color: Monitor.ink;
@@ -150,7 +150,7 @@ component NetGraph inherits VerticalLayout {
         // Stack the two rates when their measured widths exceed the available space.
         rates := Rectangle {
             horizontal-stretch: 1;
-            min-width: 0px;
+            min-width: 68px;
             property <bool> stacked: up.preferred-width + down.preferred-width + 7px > self.width;
             property <length> line: max(up.preferred-height, down.preferred-height);
             height: self.stacked ? 2 * self.line : self.line;
@@ -172,13 +172,17 @@ component NetGraph inherits VerticalLayout {
             }
         }
         if root.show-selector : Rectangle {
-            width: 53px; height: 24px;
+            min-width: 53px;
+            preferred-width: max(53px, selector-label.preferred-width + 24px);
+            max-width: max(53px, selector-label.preferred-width + 24px);
+            horizontal-stretch: 0;
+            height: 24px;
             border-radius: 3px;
             background: sel-ta.has-hover ? Theme.bg-hover : transparent;
 
             HorizontalLayout {
                 padding-left: 1px; padding-right: 0px; spacing: 5px;
-                Text {
+                selector-label := Text {
                     text: root.selected;
                     horizontal-alignment: right;
                     color: Monitor.ink;
@@ -196,14 +200,15 @@ component NetGraph inherits VerticalLayout {
                 }
             }
 
-            sel-ta := TouchArea {
+            sel-ta := HintArea {
+                hint: root.selected;
                 mouse-cursor: pointer;
                 clicked => { popup.show(); }
             }
 
             popup := PopupWindow {
                 x: 0; y: parent.height + 2px;
-                width: 96px;
+                width: 164px;
                 Rectangle {
                     background: Theme.menu-bg;
                     border-radius: 4px;
@@ -248,7 +253,7 @@ component NetGraph inherits VerticalLayout {
 // Status header — also the drag handle (a grip TouchArea behind the texts) and
 // home of the collapse button, so collapsing follows the panel to any edge.
 component StatusBlock inherits Rectangle {
-    in property <int> conn-state;
+    in property <int> conn-state: -1; // neutral, 0 connecting, 1 connected, 2 disconnected
     in property <string> connection-state;
     in property <string> conn-host;        // clean IP/host to copy ("" = not clickable) (#192)
     in property <string> collapse-icon;   // chevron pointing toward the docked edge
@@ -291,7 +296,7 @@ component StatusBlock inherits Rectangle {
             Rectangle {
                 width: 8px; height: 8px; y: (parent.height - self.height) / 2;
                 border-radius: 4px;
-                background: root.conn-state == 1 ? #969696 : root.conn-state == 2 ? Theme.danger : Theme.warning;
+                background: root.conn-state == 1 ? Theme.success : root.conn-state == 2 ? Theme.danger : root.conn-state == 0 ? Theme.warning : Theme.text-muted;
             }
             Rectangle { horizontal-stretch: 1; }
             // Collapse button — sits in front of the drag grip so it takes the click.
@@ -590,7 +595,11 @@ component DiskBlock inherits Rectangle {
         }
         // One stationary input surface owns the gesture, even when a tick
         // refreshes row data or the list scrolls under the pointer.
-        drag := TouchArea {
+        drag := HintArea {
+            hint: !root.dragging && self.mouse-y + root.offset < root.disks.length * root.row-height && root.disks.length > 0
+                ? root.disks[root.target].path : "";
+            hint-y: root.target * root.row-height - root.offset;
+            hint-height: root.row-height;
             mouse-cursor: move;
             scroll-event(e) => {
                 if root.dragging { return accept; }
@@ -635,7 +644,7 @@ component TopCpu inherits VerticalLayout {
     vertical-stretch: 0;
     min-width: 136px;
     Rectangle {
-        height: 25px; background: #5a96d2;
+        height: 21px; background: #5a96d2;
         HorizontalLayout {
             Rectangle { width: 55px; background: root.by-memory ? #c86450 : transparent;
                 Text { text: @tr("Memory"); horizontal-alignment: center;
@@ -683,6 +692,10 @@ component TopCpu inherits VerticalLayout {
             Text { text: "  " + row.command; font-size: Theme.fs-sm; color: Theme.text-primary;
                 vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         }
+        HintArea {
+            hint: @tr("Processes"); enabled: root.proc-available;
+            mouse-cursor: pointer; clicked => { root.show-processes(); }
+        }
     }
 }
 
@@ -694,7 +707,7 @@ export component Sidebar inherits Rectangle {
     in property <string> connection-state: @tr("Not connected");
     in property <bool> system-info-available; // connected Linux session only (#268)
     in property <string> conn-host;                  // clean IP/host to copy (#192)
-    in property <int> conn-state;                    // 0 gray / 1 green / 2 yellow
+    in property <int> conn-state: -1; // neutral, 0 connecting, 1 connected, 2 disconnected
     in property <string> resource-title: @tr("Local resources");
     in property <float> cpu-percent;
     in property <string> load-one;
@@ -862,14 +875,7 @@ export component Sidebar inherits Rectangle {
             // A desktop has no disk list, so the slack sits here — empty —
             // instead of being spread through the graphs above.
             if root.remote-session || root.monitor-hidden[5] : Rectangle { vertical-stretch: 1; background: transparent; }
-            Rectangle { height: 1px; background: Theme.dark ? Theme.border-subtle : #eee; }
-            HorizontalLayout {
-                height: 23px; padding-left: 8px; spacing: 4px;
-                Text { text: "\u{E30C}"; font-family: "Material Icons"; font-size: 14px;
-                    color: Theme.dark ? Theme.text-secondary : #5a6478; vertical-alignment: center; }
-                Text { text: @tr("Local"); font-size: Theme.fs-sm; horizontal-stretch: 1;
-                    color: Theme.dark ? Theme.text-secondary : #5a6478; vertical-alignment: center; }
-            }
+
         }
     }
 

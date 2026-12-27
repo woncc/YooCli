@@ -658,7 +658,7 @@ export component AppWindow inherits Window {
     // --- Sidebar data ------------------------------------------------------
     in property <string> connection-state: @tr("Not connected");
     in property <string> conn-host;             // clean IP/host for click-to-copy (#192)
-    in property <int> conn-state;                       // 0 gray / 1 green / 2 yellow
+    in property <int> conn-state: -1; // neutral, 0 connecting, 1 connected, 2 disconnected
     in property <string> resource-title: @tr("Local resources");    // @tr("Local resources") | @tr("Server resources")
     in property <float> cpu-percent;
     in property <string> load-one;
@@ -1319,17 +1319,22 @@ export component AppWindow inherits Window {
     in-out property <bool> sync-all-tabs;
     in-out property <bool> sync-hint;
     in-out property <bool> hide-focus-status;
+    in-out property <bool> hide-normal-status;
+    in-out property <bool> hide-connection-line;
     in-out property <bool> focus-command;
     in-out property <string> focus-id;
     in-out property <FocusGrid> focus-grid;
-    property <bool> show-grid: root.zen-mode && !root.sync-hint && root.focus-id == root.active-tab-id && root.focus-grid.rows > 0;
+    property <bool> show-grid: root.focus-height > 0px && !root.sync-hint && root.focus-id == root.active-tab-id && root.focus-grid.rows > 0;
     in-out property <string> focus-info;
     in-out property <string> focus-target;
     property <string> sync-scope: root.sync-all-tabs ? (root.lang-en ? "All tabs" : "本窗全部标签") : (root.lang-en ? "Visible" : "可见窗格");
     property <bool> sync-controls;
-    property <length> focus-height: !root.term-fullscreen && ((root.zen-mode && !root.hide-focus-status) || root.sync-hint || root.sync-input || (!root.zen-mode && (root.sync-controls || root.panes.length > 1))) ? 24px : 0px;
+    property <length> focus-height: !root.term-fullscreen && (root.sync-hint || root.sync-input
+        || (root.zen-mode ? !root.hide-focus-status : (root.sync-controls || (!root.hide-normal-status && root.terminals.length > 0)))) ? 24px : 0px;
     callback arrange-panes(int);
     callback set-hide-focus-status(bool);
+    callback set-hide-normal-status(bool);
+    callback set-hide-connection-line(bool);
     callback exclude-sync(string);
     callback validate-sync(string) -> bool;
     pure callback sync-member(string, [string]) -> bool;
@@ -3211,6 +3216,7 @@ export component AppWindow inherits Window {
                         }
                         // Fullscreen also hides the status strip (#495).
                         zen-mode: root.hide-panels;
+                        hide-connection-line: root.hide-connection-line;
                         focus-mode: root.zen-mode;
                         // Popup menus keep themselves inside the window (#553).
                         window-width: root.width;
@@ -4247,7 +4253,7 @@ export component AppWindow inherits Window {
             : (root.sync-input ? "同步输入：开" : "同步输入");
         clicked => {
             if root.sync-input { root.set-sync-input(false); }
-            else if root.zen-mode || root.panes.length > 1 { root.set-sync-input(true); }
+            else if root.zen-mode || root.panes.length > 1 || (!root.hide-normal-status && root.terminals.length > 0) { root.set-sync-input(true); }
             else { root.sync-controls = !root.sync-controls; }
         }
     }
@@ -6881,7 +6887,11 @@ export component AppWindow inherits Window {
                     ssh-keepalive-max <=> root.ssh-keepalive-max;
                     zen-mode <=> root.zen-mode;
                     hide-focus-status <=> root.hide-focus-status;
+                    hide-normal-status <=> root.hide-normal-status;
+                    hide-connection-line <=> root.hide-connection-line;
                     set-hide-focus-status(v) => { root.set-hide-focus-status(v); root.focus-command = false; }
+                    set-hide-normal-status(v) => { root.set-hide-normal-status(v); }
+                    set-hide-connection-line(v) => { root.set-hide-connection-line(v); }
                     welcome-as-sidebar <=> root.welcome-as-sidebar;
                     quick-commands-as-sidebar <=> root.quick-commands-as-sidebar;
                     update-check-enabled <=> root.update-check-enabled;

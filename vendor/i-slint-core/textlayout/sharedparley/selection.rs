@@ -116,6 +116,17 @@ impl Layout {
         selection_range: Range<usize>,
         visible_band: &Range<PhysicalLength>,
     ) -> SelectionSpans {
+        self.range_geometry(selection_range, visible_band, None)
+    }
+
+    // Search is a single-line literal. Only inspect visible paragraphs, and
+    // resolve hits through the same shaped clusters as the native selection.
+    pub(super) fn range_geometry(
+        &self,
+        selection_range: Range<usize>,
+        visible_band: &Range<PhysicalLength>,
+        search: Option<(&str, &str)>,
+    ) -> SelectionSpans {
         let mut spans = Vec::new();
 
         for (paragraph_index, paragraph) in self.visible_paragraphs().iter().enumerate() {
@@ -140,42 +151,53 @@ impl Layout {
             let local_start = selection_start - paragraph.range.start;
             let local_end = selection_end - paragraph.range.start;
 
-            let selection = parley::editing::Selection::new(
-                parley::editing::Cursor::from_byte_index(
-                    &paragraph.layout,
-                    local_start,
-                    Default::default(),
-                ),
-                parley::editing::Cursor::from_byte_index(
-                    &paragraph.layout,
-                    local_end,
-                    Default::default(),
-                ),
-            );
-
-            selection.geometry_with(&paragraph.layout, |rect, line| {
-                // Snap the horizontal edges to device pixels once, here, so that the highlight
-                // rectangle and the glyph clip derived from the same span are pixel-identical.
-                let x = (rect.x0 as f32).round()..(rect.x1 as f32).round();
-                if x.end <= x.start {
-                    return;
-                }
-                // A giant wrapped paragraph passes the paragraph test above with all its lines;
-                // keep only the ones that can reach the band.
-                let top = PhysicalLength::new(rect.y0 as _) + paragraph_top;
-                let bottom = PhysicalLength::new(rect.y1 as _) + paragraph_top;
-                if bottom + line_pad < visible_band.start || top - line_pad > visible_band.end {
-                    return;
-                }
-                let background = PhysicalRect::new(
-                    PhysicalPoint::from_lengths(
-                        PhysicalLength::new(x.start),
-                        PhysicalLength::new(rect.y0 as _) + paragraph_top,
+            let mut append = |local_start, local_end| {
+                let selection = parley::editing::Selection::new(
+                    parley::editing::Cursor::from_byte_index(
+                        &paragraph.layout,
+                        local_start,
+                        Default::default(),
                     ),
-                    PhysicalSize::new(x.end - x.start, rect.height() as _),
+                    parley::editing::Cursor::from_byte_index(
+                        &paragraph.layout,
+                        local_end,
+                        Default::default(),
+                    ),
                 );
-                spans.push(SelectionSpan { paragraph: paragraph_index, line, background });
-            });
+
+                selection.geometry_with(&paragraph.layout, |rect, line| {
+                    // Snap the horizontal edges to device pixels once, here, so that the highlight
+                    // rectangle and the glyph clip derived from the same span are pixel-identical.
+                    let x = (rect.x0 as f32).round()..(rect.x1 as f32).round();
+                    if x.end <= x.start {
+                        return;
+                    }
+                    // A giant wrapped paragraph passes the paragraph test above with all its lines;
+                    // keep only the ones that can reach the band.
+                    let top = PhysicalLength::new(rect.y0 as _) + paragraph_top;
+                    let bottom = PhysicalLength::new(rect.y1 as _) + paragraph_top;
+                    if bottom + line_pad < visible_band.start || top - line_pad > visible_band.end {
+                        return;
+                    }
+                    let background = PhysicalRect::new(
+                        PhysicalPoint::from_lengths(
+                            PhysicalLength::new(x.start),
+                            PhysicalLength::new(rect.y0 as _) + paragraph_top,
+                        ),
+                        PhysicalSize::new(x.end - x.start, rect.height() as _),
+                    );
+                    spans.push(SelectionSpan { paragraph: paragraph_index, line, background });
+                });
+            };
+            if let Some((text, query)) = search {
+                if let Some(part) = text.get(selection_start..selection_end) {
+                    for (at, _) in part.match_indices(query) {
+                        append(local_start + at, local_start + at + query.len());
+                    }
+                }
+            } else {
+                append(local_start, local_end);
+            }
         }
 
         // Already in this order: paragraphs are visited in order, `geometry_with` walks a

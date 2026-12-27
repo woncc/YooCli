@@ -379,6 +379,19 @@ pub fn draw_text_input(
                 // that character and parley would panic, so empty ranges are filtered out. The
                 // spans only feed drawing (the highlight fill and the glyph clip), so only the
                 // lines the clip lets through need any.
+                let query = text_input.search_query();
+                if !query.is_empty() && !text_input.is_password() && visual_representation.preedit_range.is_empty() {
+                    let text = text_input.text();
+                    let hits = layout.range_geometry(
+                        0..text.len(), &draw::visible_band(item_renderer),
+                        Some((text.as_str(), query.as_str())),
+                    );
+                    for rect in hits.backgrounds() {
+                        item_renderer.fill_rectangle_with_color(
+                            rect, crate::graphics::Color::from_argb_u8(68, 232, 173, 44),
+                        );
+                    }
+                }
                 let selection_spans = if selection_range.is_empty() {
                     SelectionSpans::default()
                 } else {

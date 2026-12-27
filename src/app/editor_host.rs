@@ -16,6 +16,7 @@ pub(super) fn open_document(
     editor.set_editor_path(path.into());
     editor.set_editor_name(name.into());
     editor_syntax::refresh(editor, &content);
+    editor.invoke_reset_history(content.as_str().into());
     editor.set_editor_content(content.into());
     editor.set_editor_readonly(!edit);
     editor.set_editor_dirty(false);
@@ -26,6 +27,37 @@ pub(super) fn open_document(
 
 /// Save, close, syntax refresh and find/replace for the detached window.
 pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandles) {
+    // Use the same bounded document snapshots for typing and Replace all.
+    let history = Rc::new(RefCell::new(EditorDoc::default()));
+    {
+        let history = history.clone();
+        editor.on_reset_history(move |text| {
+            *history.borrow_mut() = EditorDoc { content: text.clone(), saved: text, ..Default::default() };
+        });
+    }
+    {
+        let history = history.clone();
+        let weak = editor.as_weak();
+        editor.on_edited(move |text| {
+            let Some(e) = weak.upgrade() else { return };
+            record_edit(&mut history.borrow_mut(), text);
+            e.set_editor_dirty(history.borrow().dirty);
+        });
+    }
+    {
+        let history = history.clone();
+        let weak = editor.as_weak();
+        editor.on_history_step(move |redo| {
+            let Some(e) = weak.upgrade() else { return };
+            if e.get_editor_readonly() { return; }
+            let mut doc = history.borrow_mut();
+            if history_step(&mut doc, redo) {
+                editor_syntax::refresh(&e, doc.content.as_str());
+                e.set_editor_content(doc.content.clone());
+                e.set_editor_dirty(doc.dirty);
+            }
+        });
+    }
     // Refresh syntax after edits. The debounced callback keeps typing
     // responsive while the native TextInput owns selection and IME handling.
     {
@@ -41,6 +73,7 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
     // Read-only (view) sessions never save.
     {
         let weak = editor.as_weak();
+        let history = history.clone();
         editor.on_save_file(move || {
             let Some(e) = weak.upgrade() else { return };
             if e.get_editor_readonly() {
@@ -52,9 +85,12 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
             if let Ok(handles) = sftp_handles.lock() {
                 if let Some(sftp) = handles.get(&tab_id) {
                     sftp.write_text(path, content);
+                    let mut doc = history.borrow_mut();
+                    doc.saved = doc.content.clone();
+                    doc.dirty = false;
+                    e.set_editor_dirty(false);
                 }
             }
-            e.set_editor_dirty(false);
         });
     }
 
@@ -93,10 +129,13 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
             let replaced = e
                 .get_editor_content()
                 .replace(query.as_str(), replacement.as_str());
+            if replaced == e.get_editor_content().as_str() { return; }
             editor_syntax::refresh(&e, &replaced);
-            e.set_editor_content(replaced.into());
-            e.set_editor_dirty(true);
-            e.set_editor_match_count(0);
+            let mut doc = history.borrow_mut();
+            record_edit(&mut doc, replaced.into());
+            e.set_editor_content(doc.content.clone());
+            e.set_editor_dirty(doc.dirty);
+            e.set_editor_match_count(count_matches(&doc.content, &query));
         });
     }
 }

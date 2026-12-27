@@ -33,6 +33,24 @@ export struct EditorDoc {
 // EditorWindow and the editor tabs in the main window (#494). It owns the find
 // bar, the line-number gutter, the text area and the debounced syntax refresh;
 // the host owns the document.
+component SearchAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> marked;
+    in property <bool> available: true;
+    callback trigger();
+    width: max(44px, caption.preferred-width + 16px);
+    border-radius: Theme.radius-sm;
+    background: root.marked ? Theme.select-wash(0.2) : hit.has-hover ? Theme.bg-hover : Theme.bg-elevated;
+    border-width: root.marked ? 1px : 0;
+    border-color: Theme.accent;
+    caption := Text {
+        text: root.label; font-size: Theme.fs-sm;
+        color: !root.available ? Theme.text-muted : root.marked ? Theme.accent : Theme.text-primary;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := TouchArea { enabled: root.available; mouse-cursor: pointer; clicked => { root.trigger(); } }
+}
+
 export component EditorPane inherits Rectangle {
     // True while a document is loaded; gates the highlight timer.
     in property <bool> active: false;
@@ -77,6 +95,44 @@ export component EditorPane inherits Rectangle {
     callback editor-find-step(string, string, int, bool) -> EditorFindResult;
     callback editor-replace-all(string, string);
 
+    in property <bool> mac: Theme.is-mac;
+    out property <bool> searching: root.mode != 0;
+    property <int> mode: 0; // 0 closed, 1 find, 2 replace
+    property <bool> reverse;
+    property <bool> mark-matches;
+    function open-search(kind: int) {
+        root.focus-pending = false;
+        root.mode = kind;
+        root.reverse = false;
+        root.mark-matches = false;
+        root.editor-find-position = -1;
+        query.focus();
+        query.select-all();
+    }
+    public function close-search() {
+        root.mode = 0;
+        root.mark-matches = false;
+        edit-input.focus();
+    }
+    function step(back: bool) {
+        root.mark-matches = true;
+        let found = root.editor-find-step(root.editor-content, root.editor-find-query, root.editor-find-position, back);
+        root.editor-match-count = found.count;
+        root.editor-find-position = found.count > 0 ? found.start : -1;
+        if found.count > 0 { edit-input.set-selection-offsets(found.start, found.end); }
+    }
+    function run-replace() {
+        if root.editor-readonly || root.editor-find-query == "" { return; }
+        root.editor-replace-all(root.editor-find-query, root.editor-replace-text);
+        root.close-search();
+    }
+    changed active => { if !root.active { root.mode = 0; root.mark-matches = false; } }
+    changed editor-content => {
+        root.editor-find-position = -1;
+        if root.searching {
+            root.editor-match-count = root.editor-count-matches(root.editor-content, root.editor-find-query);
+        }
+    }
     public function focus-editor() { edit-input.focus(); }
     function load-doc() {
         if root.doc-mode && root.editor-content != root.doc-content {
@@ -121,11 +177,37 @@ export component EditorPane inherits Rectangle {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         capture-key-pressed(e) => {
+            if root.searching && e.text == Key.Escape { root.close-search(); return accept; }
+            if root.searching && !e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt {
+                if e.text == Key.Tab {
+                    if query.has-focus {
+                        if root.mode == 1 { root.reverse = !root.reverse; }
+                        else {
+                            root.step(false);
+                            replacement.focus();
+                            replacement.select-all();
+                        }
+                        return accept;
+                    }
+                    if replacement.has-focus { apply.focus(); return accept; }
+                    if apply.has-focus { query.focus(); query.select-all(); return accept; }
+                }
+                if e.text == Key.Return {
+                    if query.has-focus { root.step(root.reverse); return accept; }
+                    if replacement.has-focus || apply.has-focus { root.run-replace(); return accept; }
+                }
+            }
             if (root.esc-closes && e.text == Key.Escape) {
                 root.request-close();
                 return accept;
             }
-            if ((e.modifiers.control || (Theme.is-mac && e.modifiers.meta)) && !e.modifiers.alt) {
+            if ((e.modifiers.control || (root.mac && e.modifiers.meta)) && !e.modifiers.alt) {
+                if !e.modifiers.shift && (e.text == "f" || e.text == "F" || e.text == "\u{0006}") {
+                    root.open-search(1); return accept;
+                }
+                if !e.modifiers.shift && (e.text == "h" || e.text == "H" || e.text == "\u{0008}") {
+                    root.open-search(2); return accept;
+                }
                 if (!e.modifiers.shift && (e.text == "s" || e.text == "S" || e.text == "\u{0013}")) {
                     if root.can-save && !root.editor-readonly { root.save-file(); }
                     return accept;
@@ -134,7 +216,7 @@ export component EditorPane inherits Rectangle {
                     root.request-close();
                     return accept;
                 }
-                if root.doc-mode && edit-input.has-focus {
+                if edit-input.has-focus {
                     let z = e.text == "z" || e.text == "Z" || e.text == "\u{001a}";
                     let y = e.text == "y" || e.text == "Y" || e.text == "\u{0019}";
                     if z || y {
@@ -217,93 +299,72 @@ export component EditorPane inherits Rectangle {
             }
             if root.show-header : Rectangle { height: 1px; background: Theme.border-subtle; }
 
-            // Lightweight find/replace bar (#287). Replacement is explicit;
-            // closing the editor never writes the file.
             Rectangle {
                 height: 38px;
                 background: Theme.popup-bg;
                 HorizontalLayout {
                     padding-left: 8px; padding-right: 8px;
-                    padding-top: 5px; padding-bottom: 5px; spacing: 6px;
-                    Text { text: @tr("Find"); color: Theme.text-muted; vertical-alignment: center; }
-                    TextInput {
-                        horizontal-stretch: 1;
-                        single-line: true;
-                        vertical-alignment: center;
-                        font-family: Theme.ui-font-family;
-                        font-size: Theme.fs-md;
-                        color: Theme.text-primary;
-                        text <=> root.editor-find-query;
-                        edited => {
-                            root.editor-find-position = -1;
-                            root.editor-match-count = root.editor-count-matches(
-                                root.editor-content, root.editor-find-query);
-                        }
-                    }
-                    Text {
-                        width: 42px;
-                        text: root.editor-find-query == "" ? "" : root.editor-match-count;
-                        color: Theme.text-muted;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                    }
+                    padding-top: 5px; padding-bottom: 5px; spacing: 5px;
+                    SearchAction { label: @tr("Find"); marked: root.mode == 1; trigger => { root.open-search(1); } }
+                    SearchAction { label: @tr("Replace"); marked: root.mode == 2; trigger => { root.open-search(2); } }
+                    if !root.searching : Rectangle { horizontal-stretch: 1; }
                     Rectangle {
-                        width: 28px;
-                        border-radius: Theme.radius-sm;
-                        background: find-prev-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
-                        find-prev-ta := TouchArea {
-                            enabled: root.editor-match-count > 0;
-                            clicked => {
-                                let found = root.editor-find-step(root.editor-content,
-                                    root.editor-find-query, root.editor-find-position, true);
-                                root.editor-find-position = found.start;
-                                root.editor-match-count = found.count;
-                                edit-input.set-selection-offsets(found.start, found.end);
-                                edit-input.focus();
+                        visible: root.searching;
+                        horizontal-stretch: root.searching ? 1 : 0;
+                        max-width: root.searching ? 10000px : 0px;
+                        background: Theme.bg-root; border-radius: Theme.radius-sm;
+                        border-width: 1px; border-color: query.has-focus ? Theme.accent : Theme.border-subtle;
+                        query := TextInput {
+                            x: 6px; width: max(0px, parent.width - 12px);
+                            enabled: root.searching; single-line: true;
+                            vertical-alignment: center; font-family: Theme.ui-font-family;
+                            font-size: Theme.fs-md; color: Theme.text-primary;
+                            text <=> root.editor-find-query;
+                            edited => {
+                                root.editor-find-position = -1;
+                                root.mark-matches = false;
+                                root.editor-match-count = root.editor-count-matches(root.editor-content, self.text);
                             }
                         }
-                        Text { text: "↑"; color: Theme.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    if root.searching : Text {
+                        width: 32px; text: root.editor-find-query == "" ? "" : root.editor-match-count;
+                        color: Theme.text-secondary; font-size: Theme.fs-sm;
+                        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                    }
+                    if root.mode == 1 : SearchAction {
+                        label: "↑"; marked: root.reverse;
+                        trigger => { root.reverse = true; root.step(true); query.focus(); }
+                    }
+                    if root.mode == 1 : SearchAction {
+                        label: "↓"; marked: !root.reverse;
+                        trigger => { root.reverse = false; root.step(false); query.focus(); }
                     }
                     Rectangle {
-                        width: 28px;
-                        border-radius: Theme.radius-sm;
-                        background: find-next-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
-                        find-next-ta := TouchArea {
-                            enabled: root.editor-match-count > 0;
-                            clicked => {
-                                let found = root.editor-find-step(root.editor-content,
-                                    root.editor-find-query, root.editor-find-position, false);
-                                root.editor-find-position = found.start;
-                                root.editor-match-count = found.count;
-                                edit-input.set-selection-offsets(found.start, found.end);
-                                edit-input.focus();
-                            }
+                        visible: root.mode == 2;
+                        horizontal-stretch: root.mode == 2 ? 1 : 0;
+                        max-width: root.mode == 2 ? 10000px : 0px;
+                        background: Theme.bg-root; border-radius: Theme.radius-sm;
+                        border-width: 1px; border-color: replacement.has-focus ? Theme.accent : Theme.border-subtle;
+                        replacement := TextInput {
+                            x: 6px; width: max(0px, parent.width - 12px);
+                            enabled: root.mode == 2; single-line: true;
+                            vertical-alignment: center; font-family: Theme.ui-font-family;
+                            font-size: Theme.fs-md; color: Theme.text-primary;
+                            text <=> root.editor-replace-text;
                         }
-                        Text { text: "↓"; color: Theme.text-primary; horizontal-alignment: center; vertical-alignment: center; }
                     }
-                    Text { text: @tr("Replace"); color: Theme.text-muted; vertical-alignment: center; }
-                    TextInput {
-                        horizontal-stretch: 1;
-                        single-line: true;
-                        vertical-alignment: center;
-                        font-family: Theme.ui-font-family;
-                        font-size: Theme.fs-md;
-                        color: Theme.text-primary;
-                        text <=> root.editor-replace-text;
-                    }
-                    Rectangle {
-                        width: 88px;
-                        border-radius: Theme.radius-sm;
-                        background: replace-all-ta.has-hover ? Theme.bg-hover : Theme.bg-elevated;
-                        replace-all-ta := TouchArea {
-                            enabled: !root.editor-readonly && root.editor-find-query != "";
-                            clicked => {
-                                root.editor-replace-all(root.editor-find-query, root.editor-replace-text);
-                            }
+                    apply := FocusScope {
+                        visible: root.mode == 2;
+                        enabled: root.mode == 2;
+                        width: root.mode == 2 ? replace-action.width : 0px;
+                        replace-action := SearchAction {
+                            label: @tr("Replace all"); marked: apply.has-focus;
+                            available: !root.editor-readonly && root.editor-find-query != "";
+                            trigger => { root.run-replace(); }
                         }
-                        Text { text: @tr("Replace all"); color: replace-all-ta.enabled ? Theme.text-primary : Theme.text-muted;
-                               font-size: Theme.fs-sm; horizontal-alignment: center; vertical-alignment: center; }
                     }
+                    if root.searching : SearchAction { label: "×"; width: 24px; trigger => { root.close-search(); } }
                 }
             }
             Rectangle { height: 1px; background: Theme.border-subtle; }
@@ -365,6 +426,7 @@ export component EditorPane inherits Rectangle {
                                 width: max(1px, ed-scroll.visible-width - 16px);
                                 height: max(ed-scroll.visible-height - 16px, self.preferred-height);
                                 text <=> root.editor-content;
+                                search-query: root.mark-matches ? root.editor-find-query : "";
                                 syntax-source: root.editor-syntax-source;
                                 syntax-spans: root.editor-syntax-spans;
                                 read-only: root.editor-readonly;

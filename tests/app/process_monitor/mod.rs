@@ -104,7 +104,7 @@ fn rate_axis_uses_only_the_visible_peak_across_both_directions() {
         let (rx, tx) = tab.net_hist.directions(later, chart_seconds(width));
         chart_data(&rx, &tx, width, false)
     };
-    let (rx, tx, axis) = view(97.0);
+    let (rx, tx, axis) = view(111.0);
     assert_eq!(axis.high, "512B");
     assert_eq!(rx.last().copied(), Some(1.0));
     assert_eq!(tx.last().copied(), Some(0.0));
@@ -132,7 +132,7 @@ fn sidebar_units_and_latency_range_keep_significant_values_and_gaps() {
 #[test]
 fn each_monitor_sample_occupies_one_pixel_and_widening_restores_history() {
     let history: Vec<_> = (1..=600).map(|i| i as f32).collect();
-    for (width, count) in [(720., 600), (257., 208), (97., 48), (720., 600)] {
+    for (width, count) in [(720., 600), (257., 194), (111., 48), (720., 600)] {
         let (down, up, _) = chart_data(&history, &history, width, false);
         for bars in [down, up] {
             assert_eq!(bars.len(), count);

@@ -289,6 +289,7 @@ export component TerminalView inherits Rectangle {
             root.focus-pending = true;
         }
     }
+    in property <bool> hide-connection-line;
     in property <bool> zen-mode: false; // shared status strip policy, including fullscreen
     in property <bool> focus-mode: false; // user-selected focus mode only
     changed focus-mode => {
@@ -819,8 +820,8 @@ export component TerminalView inherits Rectangle {
         }
         // --- Status strip ---------------------------------------------------
         Rectangle {
-            visible: !root.zen-mode;
-            height: root.zen-mode ? 0px : 24px;
+            visible: !root.zen-mode && !root.hide-connection-line;
+            height: !self.visible ? 0px : 24px;
             background: Theme.bg-panel-alt;
             HorizontalLayout {
                 padding-left: 10px; padding-right: 10px;

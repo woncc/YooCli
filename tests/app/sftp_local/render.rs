@@ -321,6 +321,15 @@ fn split_view_honours_the_remembered_ratio() {
             best.0
         );
         let (_, rect) = active_sftp_local_pane_rect(&ui).expect("local half");
+        ui.set_hide_connection_line(true);
+        let (_, bottom) = active_sftp_local_pane_rect(&ui).unwrap();
+        assert_eq!((bottom.y, bottom.h), (rect.y, rect.h));
+        ui.set_sftp_dock("left".into());
+        let (_, expanded) = active_sftp_local_pane_rect(&ui).unwrap();
+        ui.set_hide_connection_line(false);
+        let (_, normal) = active_sftp_local_pane_rect(&ui).unwrap();
+        assert_eq!(expanded.y, normal.y - 24.);
+        assert_eq!(expanded.h, normal.h + 24.);
         assert!(
             (rect.w - 330.0).abs() <= 8.0,
             "hit-test width {} should match the 30% share",
@@ -1402,9 +1411,16 @@ fn focus_mode_reclaims_panel_space_and_restores_the_previous_layout() {
         ui.set_cmd_bar_hidden(false);
         let normal = measure();
         assert!(normal.0 > 0. && normal.1 < without_bar.1);
+        ui.set_hide_connection_line(true);
+        assert!(measure().1 > normal.1);
+        ui.set_hide_connection_line(false);
+        assert_eq!(measure(), normal);
         ui.set_zen_mode(true);
         let focused = measure();
         assert!(focused.0 > normal.0 && focused.1 > without_bar.1);
+        ui.set_hide_connection_line(true);
+        assert_eq!(measure(), focused);
+        ui.set_hide_connection_line(false);
         assert!(!ui.get_cmd_bar_hidden());
         ui.set_zen_mode(false);
         assert_eq!(measure(), normal);
@@ -1430,6 +1446,7 @@ fn ssh_offline_has_no_remote_graph_and_sftp_off_reclaims_space() {
                 state, is_ssh: true, host: "test".into(), ..Default::default()
             });
             crate::app::refresh_sidebar(&ui, &statuses, &local, &hist);
+            assert_eq!(ui.get_conn_state(), i32::from(state));
             assert_eq!(ui.get_resource_title().is_empty(), state != 1);
             assert_eq!(ui.get_net_top_up().is_empty(), state != 1);
             assert!(!ui.get_net_bot_up().is_empty());
@@ -1448,6 +1465,19 @@ fn ssh_offline_has_no_remote_graph_and_sftp_off_reclaims_space() {
         assert!(expanded > 0. && expanded < hidden);
         assert!(active_sftp_local_pane_rect(&ui).is_some());
         assert!(measure(false) > expanded);
+        // The dock engine receives the space above the global bar, even with SFTP open.
+        let available = Rc::new(std::cell::Cell::new(0.));
+        let observed = available.clone();
+        ui.on_content_resized(move |_, height| observed.set(height));
+        ui.set_hide_normal_status(true);
+        measure(true);
+        let full = available.get();
+        assert!(full > 300.);
+        ui.set_hide_normal_status(false);
+        measure(true);
+        assert_eq!(available.get(), full - 24.);
+        measure(false);
+        assert_eq!(available.get(), full - 24.);
         assert!(active_sftp_local_pane_rect(&ui).is_none());
         assert_eq!(measure(true), expanded);
     }).join().unwrap();
@@ -1490,7 +1520,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
             mem_total_kib: 100,
             swap_used_kib: 0,
             swap_total_kib: 0,
-            net: vec![("eth0".into(), rate, 0)],
+            net: vec![("eth0".into(), rate, 0), ("eth1".into(), 0, 1)],
             disks: vec![(format!("/disk-{rate}"), 25, 100)],
             current_user: String::new(),
             procs: Vec::new(),
@@ -1528,9 +1558,11 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_top_processes().row_data(0).unwrap().pid, "1");
         assert_eq!(ui.get_top_processes().row_count(), 4);
-        assert_eq!(statuses.lock().unwrap()["t2"].net_hist.len(), 1);
+        assert_eq!(statuses.lock().unwrap()["t2"].iface_histories["eth0"].len(), 1);
         ui.set_mount_dragging(true);
+        statuses.lock().unwrap().get_mut("t2").unwrap().selected_iface = "eth1".into();
         send("t2", sample(29, false));
+        statuses.lock().unwrap().get_mut("t2").unwrap().selected_iface = "eth0".into();
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-20");
         ui.set_mount_dragging(false);
         let original = ui.get_net_top_history();
@@ -1544,7 +1576,7 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         send("t1", sample(90, false));
         let tabs = statuses.lock().unwrap();
         assert!(tabs["t1"].frozen_at.is_some());
-        assert!(tabs["t1"].net_hist.len() > 0);
+        assert!(tabs["t1"].iface_histories["eth0"].len() > 0);
         assert_eq!(tabs["t1"].rtt_hist.len(), 1);
         drop(tabs);
         ui.set_active_tab_id("t1".into());
@@ -1559,9 +1591,14 @@ fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
         refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(ui.get_disks().row_data(0).unwrap().path, "/disk-40");
         let tabs = statuses.lock().unwrap();
+        assert_eq!(tabs["t2"].iface_histories["eth1"].len(), 3);
         // The two extra samples during and after dragging belong only to t2.
-        assert_eq!(tabs["t2"].net_hist.len(), 3);
+        assert_eq!(tabs["t2"].iface_histories["eth0"].len(), 3);
         assert_eq!(tabs["t2"].rtt_hist.len(), 1);
+        drop(tabs);
+        ui.set_active_tab_id("welcome".into());
+        refresh_sidebar(&ui, &statuses, &local, &history);
+        assert_eq!(ui.get_conn_state(), -1);
     }).join().unwrap();
 }
 

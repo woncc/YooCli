@@ -243,12 +243,13 @@ pub(super) fn apply_session_event_to_window(
                     st.swap_total_kib = swap_total_kib;
                     st.net = net;
                     st.disks = disks;
-                    if !st.net.is_empty() {
-                        let (_, rx, tx) = selected_iface(st);
-                        st.net_hist.push_pair(sampled_at, rx as f32, tx as f32);
+                    let histories = std::sync::Arc::make_mut(&mut st.iface_histories);
+                    for (name, rx, tx) in &st.net {
+                        histories.entry(name.clone()).or_default()
+                            .push_pair(sampled_at, *rx as f32, *tx as f32);
                     }
-                    tracing::debug!(target: "hicli_monitor", tab_id, speed = st.net_hist.len(),
-                        rtt = st.rtt_hist.len(), oldest_ms = st.net_hist.age_ms(), "sample");
+                    tracing::debug!(target: "hicli_monitor", tab_id, interfaces = histories.len(),
+                        rtt = st.rtt_hist.len(), "sample");
                 }
             }
             if win.get_active_tab_id().as_str() == tab_id

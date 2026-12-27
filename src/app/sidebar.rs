@@ -497,8 +497,10 @@ pub(super) fn refresh_sidebar(
             let (name, rx, tx) = selected_iface(&st);
             win.set_net_top_up(monitor_size(tx).into());
             win.set_net_top_down(monitor_size(rx).into());
-            let rates = st.net_hist.window(now, seconds);
-            let (downloads, uploads) = st.net_hist.directions(now, seconds);
+            let empty = Default::default();
+            let history = st.iface_histories.get(&name).unwrap_or(&empty);
+            let rates = history.window(now, seconds);
+            let (downloads, uploads) = history.directions(now, seconds);
             let (down, up, axis) = chart_data(&downloads, &uploads, width, false);
             sync_rows(win, win.get_net_top_history(), AppWindow::set_net_top_history, down);
             sync_rows(win, win.get_net_top_upload(), AppWindow::set_net_top_upload, up);
@@ -567,7 +569,7 @@ pub(super) fn refresh_sidebar(
         }
         // Welcome tab (or unknown) → local machine top + bottom.
         None => {
-            win.set_conn_state(0);
+            win.set_conn_state(-1);
             win.set_connection_state(t("未连接", "Not connected").into());
             win.set_conn_host("".into());
             show_local_res(win);

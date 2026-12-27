@@ -304,6 +304,10 @@ pub struct ConfigFile {
     pub zen_mode: bool,
     #[serde(default)]
     pub hide_focus_status: bool,
+    #[serde(default)]
+    pub hide_normal_status: bool,
+    #[serde(default)]
+    pub hide_connection_line: bool,
     /// Saved quick commands (#55).
     #[serde(default)]
     pub quick_commands: Vec<QuickCommand>,

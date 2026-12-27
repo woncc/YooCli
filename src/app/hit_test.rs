@@ -99,7 +99,7 @@ pub(super) fn terminal_wheel_hit(
     let mut term_h = term.h;
 
     // Zen and fullscreen both hide the status strip. Only zen hides SFTP and commands.
-    if !panels_hidden(win) {
+    if !panels_hidden(win) && !win.get_hide_connection_line() {
         term_y += 24.0;
         term_h = (term_h - 24.0).max(0.0);
     }
@@ -344,13 +344,12 @@ pub(super) fn active_sftp_local_pane_rect(win: &AppWindow) -> Option<(String, Lo
         return None;
     }
 
-    // TerminalView starts with a 24px connection-status strip; the SFTP panel
-    // is docked inside the region below it.
+    let strip = if win.get_hide_connection_line() { 0.0 } else { 24.0 };
     let region = LogicalRect {
         x: term.x,
-        y: term.y + 24.0,
+        y: term.y + strip,
         w: term.w,
-        h: (term.h - 24.0).max(0.0),
+        h: (term.h - strip).max(0.0),
     };
     let dock = win.get_sftp_dock().to_string();
     let vertical = dock == "left" || dock == "right";
