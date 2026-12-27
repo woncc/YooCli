@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub mod inplace;
 pub mod linux;
 pub mod mirror;
+pub mod network;
 #[cfg(windows)]
 pub mod windows;
 
@@ -87,24 +88,71 @@ pub fn caught_up(version: &str, tag: &str) -> bool {
     }
 }
 
-pub fn check() -> Result<Option<Release>> {
-    check_release(RELEASE_MANIFEST, RELEASE_API, &API_RETRY_AT)
+pub fn check(proxy: &str, mirrors: &[String]) -> Result<Option<Release>> {
+    let agent = network::builder(proxy)?.build();
+    discover(&agent, RELEASE_MANIFEST, RELEASE_API, &API_RETRY_AT, mirrors)
+        .with_context(|| if proxy.is_empty() { "无法连接更新源 / Update source unavailable" }
+            else { "检查更新失败，请检查代理连接 / Check the update proxy" })
 }
 
-fn request(url: &str) -> std::result::Result<ureq::Response, ureq::Error> {
-    ureq::get(url)
+fn discover(agent: &ureq::Agent, manifest: &str, api: &str, retry: &Mutex<Option<SystemTime>>,
+    mirrors: &[String]) -> Result<Option<Release>> {
+    let error = match check_via(agent, manifest, api, retry) {
+        Ok(release) => return Ok(release),
+        Err(error) if error.is::<RateLimited>() => return Err(error),
+        Err(error) => error,
+    };
+    // A mirror may announce a version, but cannot supply its own trusted hashes.
+    for prefix in mirrors {
+        let Ok(response) = request(agent, &format!("{prefix}{manifest}")) else { continue };
+        let Ok(body) = response.into_string() else { continue };
+        if let Ok(Some(mut release)) = newer_release(&body, env!("CARGO_PKG_VERSION")) {
+            release.assets.clear();
+            return Ok(Some(release));
+        }
+    }
+    if !mirrors.is_empty() {
+        if let Ok(response) = request(agent, api) {
+            return newer_release(&response.into_string()?, env!("CARGO_PKG_VERSION"));
+        }
+    }
+    Err(error)
+}
+
+impl Release {
+    pub fn confirmed(self, proxy: &str) -> Result<Self> {
+        if !self.assets.is_empty() { return Ok(self); }
+        let agent = network::builder(proxy)?.build();
+        let body = request(&agent, RELEASE_API)
+            .context("无法从 GitHub 验证镜像版本，请检查代理 / Could not verify mirror release")?
+            .into_string()?;
+        let release = newer_release(&body, env!("CARGO_PKG_VERSION"))?
+            .context("GitHub 未确认此版本 / Unconfirmed release")?;
+        ensure!(self.tag_name == release.tag_name, "版本已变更，请重新检查 / Release changed");
+        Ok(release)
+    }
+}
+
+fn request(agent: &ureq::Agent, url: &str) -> std::result::Result<ureq::Response, ureq::Error> {
+    agent.get(url)
         .set("User-Agent", "yoocli-update-check")
         .timeout(Duration::from_secs(15))
         .call()
 }
 
-fn check_release(
+#[cfg(test)]
+fn check_release(manifest: &str, api: &str, retry: &Mutex<Option<SystemTime>>) -> Result<Option<Release>> {
+    check_via(&network::builder("")?.build(), manifest, api, retry)
+}
+
+fn check_via(
+    agent: &ureq::Agent,
     manifest_url: &str,
     api_url: &str,
     api_retry_at: &Mutex<Option<SystemTime>>,
 ) -> Result<Option<Release>> {
     // Release assets do not consume the anonymous REST API quota shared by an IP.
-    let response = match request(manifest_url) {
+    let response = match request(agent, manifest_url) {
         Ok(response) => response,
         Err(ureq::Error::Status(404, _)) => {
             // Older releases have no manifest. Only this path needs the API.
@@ -113,7 +161,7 @@ fn check_release(
                     return Err(RateLimited { retry_at }.into());
                 }
             }
-            match request(api_url) {
+            match request(agent, api_url) {
                 Err(ureq::Error::Status(status, response)) if status == 403 || status == 429 => {
                     if let Some(limit) = rate_limit(&response, SystemTime::now()) {
                         *api_retry_at.lock().unwrap() = Some(limit.retry_at);
@@ -229,7 +277,7 @@ impl Asset {
             output.set_len(0)?;
             output.seek(SeekFrom::Start(0))?;
             tracing::info!("update: downloading from {label}");
-            let result = ureq::AgentBuilder::new()
+            let result = network::builder(&sources.proxy)?
                 .timeout_connect(Duration::from_secs(15))
                 .timeout_read(Duration::from_secs(60))
                 .build()

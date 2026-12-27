@@ -1006,7 +1006,15 @@ export component InterfacePanel inherits Rectangle {
     callback test-update-mirrors();
     in property <bool> update-mirror-auto: true;
     callback select-update-mirror(string /* key */);
+    in property <int> update-proxy-mode;
+    in property <string> update-proxy-address;
+    in property <string> update-proxy-message;
+    callback set-update-proxy(int, string);
     callback set-update-mirror-auto(bool);
+    property <int> proxy-mode: root.update-proxy-mode;
+    property <string> proxy-address: root.update-proxy-address;
+    changed update-proxy-mode => { root.proxy-mode = root.update-proxy-mode; }
+    changed update-proxy-address => { root.proxy-address = root.update-proxy-address; }
     property <string> new-mirror;
     in-out property <bool> mcp-enabled: true;
     in-out property <bool> mcp-use-saved-credentials: true;
@@ -4511,6 +4519,37 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: root.update-check-enabled;
                         toggled(v) => { root.update-check-enabled = v; root.set-update-check-enabled(v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Update proxy" : "更新代理";
+                    desc: root.lang-en ? "Applies to checks, speed tests and downloads." : "用于检查更新、镜像测速和下载安装包。";
+                    ComboBox {
+                        width: 124px;
+                        model: root.lang-en ? ["Direct", "System", "HTTP", "SOCKS5"] : ["直连", "跟随系统", "HTTP", "SOCKS5"];
+                        current-index: root.proxy-mode;
+                        selected(v) => { root.proxy-mode = self.current-index; }
+                    }
+                }
+                if root.proxy-mode >= 2 : LabeledInput {
+                    label: root.lang-en ? "Host and port" : "代理主机和端口";
+                    placeholder: "127.0.0.1:7890";
+                    value <=> root.proxy-address;
+                    accepted => { root.set-update-proxy(root.proxy-mode, root.proxy-address); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    GhostButton {
+                        text: root.lang-en ? "Apply proxy" : "应用代理";
+                        clicked => { root.set-update-proxy(root.proxy-mode, root.proxy-address); }
+                    }
+                    Text {
+                        text: root.update-proxy-message;
+                        color: Theme.text-secondary;
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
                     }
                 }
                 Rectangle { height: 16px; }

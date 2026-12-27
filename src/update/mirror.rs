@@ -87,6 +87,7 @@ pub fn normalize(input: &str) -> Result<String> {
 /// Where an update may be downloaded from. The empty prefix is GitHub itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sources {
+    pub proxy: String,
     prefixes: Vec<String>,
     /// The source the user picked; tried first, without a speed test.
     preferred: Option<String>,
@@ -94,7 +95,7 @@ pub struct Sources {
 
 impl Sources {
     pub fn github() -> Self {
-        Self { prefixes: vec![String::new()], preferred: None }
+        Self { proxy: String::new(), prefixes: vec![String::new()], preferred: None }
     }
 
     /// Try `choice` (a prefix, `""` = GitHub) first. Ignored if it is not
@@ -140,7 +141,7 @@ impl Sources {
                 .prefixes
                 .iter()
                 .cloned()
-                .zip(probe_all(&self.prefixes, url, size))
+                .zip(probe_all(&self.prefixes, url, size, &self.proxy))
                 .collect();
             for (prefix, time) in &timings {
                 tracing::info!(
@@ -162,13 +163,13 @@ impl Sources {
 
 /// Probe every prefix (`""` = GitHub) against `url` in parallel; the result
 /// at each index is that source's time, or `None` if it failed.
-pub fn probe_all(prefixes: &[String], url: &str, size: u64) -> Vec<Option<Duration>> {
+pub fn probe_all(prefixes: &[String], url: &str, size: u64, proxy: &str) -> Vec<Option<Duration>> {
     std::thread::scope(|scope| {
         let probes: Vec<_> = prefixes
             .iter()
             .map(|prefix| {
                 let target = format!("{prefix}{url}");
-                scope.spawn(move || probe(&target, size))
+                scope.spawn(move || probe(&target, size, proxy))
             })
             .collect();
         probes.into_iter().map(|p| p.join().ok().flatten()).collect()
@@ -219,9 +220,9 @@ fn order(mut timings: Vec<(String, Option<Duration>)>) -> Vec<String> {
 
 /// Time to fetch the first [`PROBE_BYTES`] of the real file, or `None` if
 /// the source fails, is slow, or answers with an HTML page.
-fn probe(url: &str, size: u64) -> Option<Duration> {
+fn probe(url: &str, size: u64, proxy: &str) -> Option<Duration> {
     let start = Instant::now();
-    let response = ureq::AgentBuilder::new()
+    let response = super::network::builder(proxy).ok()?
         .timeout_connect(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
         .build()

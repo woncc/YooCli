@@ -1460,6 +1460,10 @@ export component AppWindow inherits Window {
     callback test-update-mirrors();
     in property <bool> update-mirror-auto: true;
     callback select-update-mirror(string);
+    in property <int> update-proxy-mode;
+    in property <string> update-proxy-address;
+    in property <string> update-proxy-message;
+    callback set-update-proxy(int, string);
     callback set-update-mirror-auto(bool);
 
     // --- Editor tabs (#70, #494) ------------------------------------------
@@ -6925,6 +6929,10 @@ export component AppWindow inherits Window {
                     remove-update-mirror(url) => { root.remove-update-mirror(url); }
                     reset-update-mirrors => { root.reset-update-mirrors(); }
                     test-update-mirrors => { root.test-update-mirrors(); }
+                    update-proxy-mode: root.update-proxy-mode;
+                    update-proxy-address: root.update-proxy-address;
+                    update-proxy-message: root.update-proxy-message;
+                    set-update-proxy(mode, addr) => { root.set-update-proxy(mode, addr); }
                     update-mirror-auto: root.update-mirror-auto;
                     select-update-mirror(key) => { root.select-update-mirror(key); }
                     set-update-mirror-auto(v) => { root.set-update-mirror-auto(v); }

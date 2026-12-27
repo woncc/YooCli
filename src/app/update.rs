@@ -91,8 +91,23 @@ fn check(core: &Rc<AppCore>, manual: bool) {
         state.status = t("正在检查更新…", "Checking for updates…").into();
     }
     publish(core);
+    let proxy = core.store.borrow().cache.update_proxy.clone();
+    let mut mirrors = Vec::new();
+    if mirror::applies(crate::i18n::is_en()) {
+        let state = core.update.borrow();
+        let mut tested: Vec<_> = state.pings.iter().filter_map(|(prefix, ping)| match ping {
+            Ping::Done(Some(ms)) if !prefix.is_empty() => Some((*ms, prefix.clone())),
+            _ => None,
+        }).collect();
+        tested.sort();
+        mirrors.extend(tested.into_iter().map(|(_, p)| p));
+        if let Some(picked) = valid_choice(core) {
+            mirrors.retain(|p| *p != picked);
+            if picked.is_empty() { mirrors.clear(); } else { mirrors.insert(0, picked); }
+        }
+    }
     std::thread::spawn(move || {
-        let mut result = crate::update::check();
+        let mut result = crate::update::check(&proxy, &mirrors);
         // The AUR package follows the GitHub release by a little while; offer
         // the update once the AUR has it, or paru would find nothing to do.
         let mut aur_behind = None;
@@ -185,13 +200,14 @@ fn download(core: &Rc<AppCore>) {
     }
     // Chinese UI in a mainland China time zone: the picked source first, or
     // race the mirrors against GitHub when the choice is automatic.
-    let sources = if mirror::applies(crate::i18n::is_en()) {
+    let mut sources = if mirror::applies(crate::i18n::is_en()) {
         let store = core.store.borrow();
         mirror::Sources::with_mirrors(&store.update_mirrors())
             .prefer(store.update_mirror_choice().as_deref())
     } else {
         mirror::Sources::github()
     };
+    sources.proxy = core.store.borrow().cache.update_proxy.clone();
     {
         let mut state = core.update.borrow_mut();
         state.busy = true;
@@ -221,7 +237,7 @@ fn download(core: &Rc<AppCore>) {
                 });
             }
         };
-        let result = match method {
+        let result = release.confirmed(&sources.proxy).and_then(|release| match method {
             #[cfg(windows)]
             Method::Msi(_) => release.windows_installer().and_then(|asset| {
                 crate::update::windows::Download::fetch(asset, &sources, progress)
@@ -231,7 +247,7 @@ fn download(core: &Rc<AppCore>) {
                 inplace::prepare(&release, &target, &sources, progress).map(Package::InPlace)
             }
             _ => unreachable!("download is offered only for one-click updates"),
-        };
+        });
         on_ui(move |core| {
             {
                 let mut state = core.update.borrow_mut();
@@ -562,8 +578,9 @@ fn test_mirrors(core: &Rc<AppCore>) {
         state.ping_generation
     };
     publish_mirrors(core, "");
+    let proxy = core.store.borrow().cache.update_proxy.clone();
     std::thread::spawn(move || {
-        let times = mirror::probe_all(&prefixes, &mirror::speed_test_url(&tag), u64::MAX);
+        let times = mirror::probe_all(&prefixes, &mirror::speed_test_url(&tag), u64::MAX, &proxy);
         on_ui(move |core| {
             {
                 let mut state = core.update.borrow_mut();
@@ -591,7 +608,57 @@ fn save_mirrors(core: &Rc<AppCore>, mirrors: Option<Vec<String>>) {
     test_mirrors(core);
 }
 
+fn show_proxy(window: &AppWindow, value: &str) {
+    let (mode, address) = match value {
+        "" => (0, ""),
+        "system" => (1, ""),
+        _ => (if value.starts_with("socks5://") { 3 } else { 2 },
+              value.split_once("://").map_or(value, |(_, host)| host)),
+    };
+    window.set_update_proxy_mode(mode);
+    window.set_update_proxy_address(address.into());
+}
+
 fn wire_mirrors(core: &Rc<AppCore>, window: &AppWindow) {
+    show_proxy(window, &core.store.borrow().cache.update_proxy);
+    {
+        let core = core.clone();
+        let weak = window.as_weak();
+        window.on_set_update_proxy(move |mode, address| {
+            let Some(w) = weak.upgrade() else { return };
+            let value = match mode {
+                0 => String::new(),
+                1 => "system".into(),
+                2 => format!("http://{}", address.trim()),
+                3 => format!("socks5://{}", address.trim()),
+                _ => return,
+            };
+            if crate::update::network::validate(&value).is_err() {
+                w.set_update_proxy_message(t("地址无效，请填写主机:端口，例如 127.0.0.1:7890", "Invalid address. Use host:port, e.g. 127.0.0.1:7890").into());
+                return;
+            }
+            {
+                let mut store = core.store.borrow_mut();
+                let old = std::mem::replace(&mut store.cache.update_proxy, value.clone());
+                if let Err(err) = store.save() {
+                    store.cache.update_proxy = old;
+                    w.set_update_proxy_message(err.to_string().into());
+                    return;
+                }
+            }
+            core.registry.for_each(|weak| {
+                if let Some(window) = weak.upgrade() {
+                    show_proxy(&window, &value);
+                    window.set_update_proxy_message(t("已应用", "Applied").into());
+                }
+            });
+            let mut state = core.update.borrow_mut();
+            state.ping_generation += 1;
+            state.pings.clear();
+            drop(state);
+            publish_mirrors(&core, "");
+        });
+    }
     window.set_update_china_tz(mirror::china_time_zone());
     {
         let core = core.clone();

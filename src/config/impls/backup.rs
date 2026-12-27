@@ -78,6 +78,7 @@ const NON_PREFERENCE_KEYS: &[&str] = &[
     // Secret: sealed with the other secrets instead.
     "webdav_password",
     // Machine-local.
+    "update_proxy",
     "recent_connections",
     "command_history",
     "defaults_rev",

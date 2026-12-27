@@ -173,3 +173,15 @@ fn retry_after_accepts_http_dates_and_expired_reset_waits_a_minute() {
         now + Duration::from_secs(60)
     );
 }
+
+#[test]
+fn mirror_can_announce_an_update_but_cannot_authorize_an_installer() {
+    let body = release_body().to_string().replace("0.8.0", "99.0.0");
+    let (mirror, server) = server(vec![response(200, "", &body)]);
+    let agent = network::builder("").unwrap().build();
+    let release = discover(&agent, "http://127.0.0.1:0/manifest", "", &Mutex::new(None),
+        &[format!("{mirror}/")]).unwrap().unwrap();
+    server.join().unwrap();
+    assert_eq!(release.tag_name, "v99.0.0");
+    assert!(release.assets.is_empty());
+}
