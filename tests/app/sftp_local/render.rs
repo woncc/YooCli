@@ -1731,3 +1731,73 @@ fn collapsed_sftp_expands_from_the_middle_of_the_side_strip() {
         assert_eq!(clicks.get(), 1);
     }).join().unwrap();
 }
+
+#[test]
+fn detached_editor_waits_for_its_own_sftp_save_and_keeps_later_edits() {
+    use crate::sftp::{SftpCommand, SftpHandle, SftpHandles};
+    use crate::ssh::SessionEvent;
+    std::thread::spawn(|| {
+        let (ui, _window) = build_ui(false, 300.0, 0.0, 1200, 800, "bottom");
+        let editor = crate::ui::EditorWindow::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let (commands, mut writes) = tokio::sync::mpsc::unbounded_channel();
+        let handles = SftpHandles::default();
+        handles.lock().unwrap().insert("t1".into(), SftpHandle {
+            commands,
+            join: runtime.spawn(async {}),
+        });
+        crate::app::wire_editor_window(&editor, handles);
+        editor.set_editor_open(true);
+        editor.set_editor_tab_id("t1".into());
+        editor.set_editor_path("/demo.txt".into());
+        editor.invoke_reset_history("original".into());
+        let edit = |text: &str| {
+            editor.set_editor_content(text.into());
+            editor.invoke_edited(text.into());
+        };
+        let send = |owner, event| crate::app::apply_session_event_to_window(
+            &ui, &editor, 0, owner, event, &Default::default(), &Default::default(),
+            &Default::default(), &Default::default(), &Default::default(),
+        );
+        let saved = |path: &str| SessionEvent::SftpFileSaved {
+            path: path.into(), content: "first".into(),
+        };
+
+        edit("first");
+        editor.invoke_save_file();
+        assert!(matches!(writes.try_recv(), Ok(SftpCommand::WriteText { remote, content })
+            if remote == "/demo.txt" && content == "first"));
+        assert!(editor.get_editor_dirty());
+        assert!(!editor.get_save_failed());
+        send("t1", SessionEvent::SftpSaveFailed {
+            path: "/demo.txt".into(), message: "permission denied".into(),
+        });
+        assert_eq!(ui.get_terminals().row_data(0).unwrap().sftp_status, "permission denied");
+        editor.invoke_request_close();
+        assert!(editor.get_discard_confirm_open());
+        editor.set_discard_confirm_open(false);
+        ui.set_editor_embedded(false);
+        send("t1", SessionEvent::SftpFileText {
+            path: "/other.txt".into(), name: "other.txt".into(), content: "other".into(),
+            edit: true, error: String::new(),
+        });
+        assert_eq!(editor.get_editor_path(), "/demo.txt");
+        assert_eq!(editor.get_editor_content(), "first");
+        send("t2", saved("/demo.txt"));
+        send("t1", saved("/other.txt"));
+        assert!(editor.get_save_failed() && editor.get_editor_dirty());
+
+        editor.invoke_save_file();
+        edit("second");
+        send("t1", saved("/demo.txt"));
+        assert!(!editor.get_save_failed());
+        assert!(editor.get_editor_dirty());
+        editor.invoke_history_step(false);
+        assert_eq!(editor.get_editor_content(), "first");
+        assert!(!editor.get_editor_dirty());
+        drop(writes);
+        edit("offline");
+        editor.invoke_save_file();
+        assert!(editor.get_save_failed() && editor.get_editor_dirty());
+    }).join().unwrap();
+}

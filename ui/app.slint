@@ -1480,6 +1480,7 @@ export component AppWindow inherits Window {
     callback editor-doc-edited(string /* id */, string /* content */);
     callback editor-doc-highlight(string /* id */, string /* content */);
     callback editor-doc-saved(string, string, string);
+    callback editor-doc-save-failed(string, string);
     callback editor-doc-history(string, bool);
     callback editor-doc-save(string /* id */);
     callback editor-doc-replace-all(string /* id */, string /* query */, string /* replacement */);
@@ -3571,7 +3572,7 @@ export component AppWindow inherits Window {
                         doc-content: doc.content;
                         doc-revision: doc.revision;
                         can-save: !doc.orphaned;
-                        status-note: doc.orphaned ? @tr("Connection closed") : "";
+                        status-note: doc.orphaned ? @tr("Connection closed") : (doc.save-failed ? @tr("Save failed") : "");
                         editor-name: doc.name;
                         editor-readonly: doc.readonly;
                         editor-dirty: doc.dirty;

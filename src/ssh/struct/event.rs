@@ -160,6 +160,7 @@ pub enum SessionEvent {
         error: String,
     },
     SftpFileSaved { path: String, content: String },
+    SftpSaveFailed { path: String, message: String },
     /// A double-clicked file could not be opened as text (#493): download it
     /// the usual way instead (download folder, conflict prompt and all).
     SftpDownloadInstead { path: String },

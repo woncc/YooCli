@@ -22,6 +22,7 @@ export struct EditorDoc {
     future: [string],
     revision: int,       // bumped when Rust replaces `content` (open, replace all)
     readonly: bool,      // opened with View
+    save-failed: bool,
     dirty: bool,         // edited since load / last save
     orphaned: bool,      // owner tab closed: nothing left to save through
     language: string,

@@ -312,6 +312,7 @@ fn editor_doc(id: &str, owner: &str, path: &str, content: &str, dirty: bool) -> 
         revision: 0,
         readonly: false,
         dirty,
+        save_failed: false,
         orphaned: false,
         language: super::super::editor_syntax::language(path).into(),
         syntax_source: content.into(),

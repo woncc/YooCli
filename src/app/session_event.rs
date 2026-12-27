@@ -71,6 +71,11 @@ pub(super) fn apply_session_event_to_window(
     local: &LocalSnap,
     local_net_hist: &NetHist,
 ) {
+    let detached_matches = |path: &str| {
+        editor.get_editor_open()
+            && editor.get_editor_tab_id().as_str() == tab_id
+            && editor.get_editor_path().as_str() == path
+    };
     let terminals_rc = win.get_terminals();
     // `ModelRc::as_any` lets us downcast to the concrete `VecModel<T>`.
     let terminals = terminals_rc
@@ -438,7 +443,18 @@ pub(super) fn apply_session_event_to_window(
             });
         }
         SessionEvent::SftpFileSaved { path, content } => {
-            win.invoke_editor_doc_saved(tab_id.into(), path.into(), content.into());
+            let content: SharedString = content.into();
+            if detached_matches(&path) {
+                editor.invoke_file_saved(content.clone());
+            }
+            win.invoke_editor_doc_saved(tab_id.into(), path.into(), content);
+        }
+        SessionEvent::SftpSaveFailed { path, message } => {
+            update_terminal(&|t| t.sftp_status = message.clone().into());
+            if detached_matches(&path) {
+                editor.set_save_failed(true);
+            }
+            win.invoke_editor_doc_save_failed(tab_id.into(), path.into());
         }
         SessionEvent::SftpFileText {
             path,
@@ -464,6 +480,14 @@ pub(super) fn apply_session_event_to_window(
                         content.into(),
                         !edit,
                     );
+                } else if editor.get_editor_open() && editor.get_editor_dirty() {
+                    // A second read must never replace unsaved text in the single window.
+                    update_terminal(&|row| {
+                        row.sftp_status = crate::i18n::t(
+                            "请先保存或关闭独立编辑器中的文件，再重新打开目标文件",
+                            "Save or close the file in the editor window first, then try again",
+                        ).into();
+                    });
                 } else {
                     open_document(editor, tab_id, path, name, content, edit);
                 }

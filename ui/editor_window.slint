@@ -59,6 +59,8 @@ export component EditorWindow inherits Window {
     callback edited(string);
     callback history-step(bool);
     callback save-file();
+    callback file-saved(string);
+    in-out property <bool> save-failed: false;
     callback close-editor();
     callback editor-highlight(string);
     callback editor-count-matches(string, string) -> int;
@@ -127,7 +129,8 @@ export component EditorWindow inherits Window {
                     text: root.editor-name + "  ·  " + root.editor-language
                         + (root.editor-readonly
                             ? "  ·  " + @tr("Read-only")
-                            : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""));
+                            : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""))
+                            + (root.save-failed ? "  ·  " + @tr("Save failed") : "");
                     color: Theme.text-secondary;
                     font-size: Theme.fs-sm;
                     horizontal-alignment: center;
@@ -164,7 +167,8 @@ export component EditorWindow inherits Window {
                         text: root.editor-name + "  ·  " + root.editor-language
                             + (root.editor-readonly
                                 ? "  ·  " + @tr("Read-only")
-                                : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""));
+                                : (root.editor-dirty ? "  ·  " + @tr("Document modified") : ""))
+                            + (root.save-failed ? "  ·  " + @tr("Save failed") : "");
                         color: Theme.text-secondary;
                         font-size: Theme.fs-sm;
                         horizontal-stretch: 1;

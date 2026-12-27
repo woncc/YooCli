@@ -20,6 +20,7 @@ pub(super) fn open_document(
     editor.set_editor_content(content.into());
     editor.set_editor_readonly(!edit);
     editor.set_editor_dirty(false);
+    editor.set_save_failed(false);
     editor.set_editor_open(true);
     let _ = editor.show();
     editor.window().with_winit_window(|ww| ww.focus_window());
@@ -73,7 +74,6 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
     // Read-only (view) sessions never save.
     {
         let weak = editor.as_weak();
-        let history = history.clone();
         editor.on_save_file(move || {
             let Some(e) = weak.upgrade() else { return };
             if e.get_editor_readonly() {
@@ -82,15 +82,25 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
             let path = e.get_editor_path().to_string();
             let content = e.get_editor_content().to_string();
             let tab_id = e.get_editor_tab_id().to_string();
-            if let Ok(handles) = sftp_handles.lock() {
-                if let Some(sftp) = handles.get(&tab_id) {
-                    sftp.write_text(path, content);
-                    let mut doc = history.borrow_mut();
-                    doc.saved = doc.content.clone();
-                    doc.dirty = false;
-                    e.set_editor_dirty(false);
-                }
+            let queued = sftp_handles.lock().is_ok_and(|handles| {
+                handles.get(&tab_id).is_some_and(|sftp| sftp.write_text(path, content))
+            });
+            if !queued {
+                e.set_save_failed(true);
             }
+        });
+    }
+    // A queued write can still fail. Only the acknowledged snapshot is saved.
+    {
+        let weak = editor.as_weak();
+        let history = history.clone();
+        editor.on_file_saved(move |content| {
+            let Some(e) = weak.upgrade() else { return };
+            let mut doc = history.borrow_mut();
+            doc.saved = content;
+            doc.dirty = doc.content != doc.saved;
+            e.set_editor_dirty(doc.dirty);
+            e.set_save_failed(false);
         });
     }
 

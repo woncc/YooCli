@@ -272,6 +272,7 @@ pub(super) fn wire_editor_tabs(
                             revision: 0,
                             readonly,
                             dirty: false,
+                            save_failed: false,
                             orphaned: false,
                             language: SharedString::default(),
                             syntax_source: SharedString::default(),
@@ -353,10 +354,22 @@ pub(super) fn wire_editor_tabs(
             if doc.readonly || doc.orphaned {
                 return;
             }
-            if let Ok(handles) = sftp_handles.lock() {
-                if let Some(sftp) = handles.get(doc.owner.as_str()) {
-                    sftp.write_text(doc.path.to_string(), doc.content.to_string());
-                }
+            let queued = sftp_handles.lock().is_ok_and(|handles| {
+                handles.get(doc.owner.as_str()).is_some_and(|sftp| {
+                    sftp.write_text(doc.path.to_string(), doc.content.to_string())
+                })
+            });
+            if !queued {
+                update_doc(&models.docs, id.as_str(), |d| d.save_failed = true);
+            }
+        });
+    }
+    {
+        let models = models.clone();
+        window.on_editor_doc_save_failed(move |owner, path| {
+            let target = models.docs.iter().find(|d| d.owner == owner && d.path == path);
+            if let Some(row) = target {
+                update_doc(&models.docs, row.id.as_str(), |d| d.save_failed = true);
             }
         });
     }
@@ -368,6 +381,7 @@ pub(super) fn wire_editor_tabs(
             let target = models.docs.iter().find(|d| d.owner == owner && d.path == path);
             if let Some(row) = target {
                 update_doc(&models.docs, row.id.as_str(), |d| {
+                    d.save_failed = false;
                     d.saved = content;
                     d.dirty = d.content != d.saved;
                     set_tab_saved(&w, &models.tabs, d.id.as_str(), !d.dirty);

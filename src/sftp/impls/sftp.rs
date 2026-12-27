@@ -155,10 +155,10 @@ impl SftpHandle {
     pub fn open_or_download(&self, remote: String) {
         let _ = self.commands.send(SftpCommand::OpenOrDownload { remote });
     }
-    pub fn write_text(&self, remote: String, content: String) {
-        let _ = self
-            .commands
-            .send(SftpCommand::WriteText { remote, content });
+    pub fn write_text(&self, remote: String, content: String) -> bool {
+        self.commands
+            .send(SftpCommand::WriteText { remote, content })
+            .is_ok()
     }
     pub fn close(&self) {
         let _ = self.commands.send(SftpCommand::Close);
@@ -1846,10 +1846,10 @@ async fn run_sftp(
                         )));
                     }
                     Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
-                            "{}: {e:#}",
-                            t("保存失败", "Save failed")
-                        )));
+                        let _ = events.send(SessionEvent::SftpSaveFailed {
+                            path: remote,
+                            message: format!("{}: {e:#}", t("保存失败", "Save failed")),
+                        });
                     }
                 }
             }
@@ -2356,7 +2356,7 @@ async fn write_text_file(sftp: &SftpSession, remote: &str, content: &str) -> Res
         .await
         .context("write remote file")?;
     f.flush().await.context("flush remote file")?;
-    let _ = f.shutdown().await;
+    f.shutdown().await.context("close remote file")?;
     Ok(())
 }
 

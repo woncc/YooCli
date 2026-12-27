@@ -267,6 +267,9 @@ msgstr "Octal mode, e.g. 755"
 msgid "Read-only"
 msgstr "Read-only"
 
+msgid "Save failed"
+msgstr "Save failed"
+
 msgid "Document modified"
 msgstr "Modified"
 
