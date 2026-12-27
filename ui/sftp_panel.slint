@@ -317,6 +317,10 @@ component SftpPlacesButton inherits Rectangle {
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000060;
             ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, root.rows-h + 10px);
                 VerticalLayout {
                     padding: 4px;
                     spacing: 1px;
@@ -339,7 +343,7 @@ component SftpPlacesButton inherits Rectangle {
                         icon: "\u{E838}"; // star
                         current: b == root.current-path;
                         removable: true;
-                        go => { places-menu.close(); root.navigate(b); }
+                        go => { root.navigate(b); places-menu.close(); }
                         remove => { root.remove-bookmark(b); }
                     }
                     Rectangle { height: 8px; }
@@ -361,7 +365,7 @@ component SftpPlacesButton inherits Rectangle {
                         path: r;
                         icon: "\u{E889}"; // history
                         current: r == root.current-path;
-                        go => { places-menu.close(); root.navigate(r); }
+                        go => { root.navigate(r); places-menu.close(); }
                     }
                     if root.recent.length > 0 : SftpMenuItem {
                         label: @tr("Clear recent");
@@ -491,6 +495,10 @@ component LocalPlacesButton inherits Rectangle {
             drop-shadow-blur: 12px;
             drop-shadow-color: #00000060;
             ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, root.rows-h + 10px);
                 VerticalLayout {
                     padding: 4px;
                     spacing: 1px;
@@ -514,7 +522,7 @@ component LocalPlacesButton inherits Rectangle {
                         current: b == root.current-path;
                         removable: true;
                         movable: true;
-                        go => { places-menu.close(); root.navigate(b); }
+                        go => { root.navigate(b); places-menu.close(); }
                         remove => { root.remove-bookmark(b); }
                         move-up => { root.move-bookmark(b, -1); }
                         move-down => { root.move-bookmark(b, 1); }
@@ -539,7 +547,7 @@ component LocalPlacesButton inherits Rectangle {
                         icon: "\u{E889}"; // history
                         current: r == root.current-path;
                         removable: true;
-                        go => { places-menu.close(); root.navigate(r); }
+                        go => { root.navigate(r); places-menu.close(); }
                         remove => { root.remove-recent(r); }
                     }
                     if root.recent.length > 0 : SftpMenuItem {
@@ -550,7 +558,7 @@ component LocalPlacesButton inherits Rectangle {
                     SftpMenuItem {
                         label: @tr("Open in file manager");
                         icon: "\u{E2C7}"; // folder
-                        clicked => { places-menu.close(); root.reveal(); }
+                        clicked => { root.reveal(); places-menu.close(); }
                     }
                     Rectangle { height: 8px; }
                     for place in root.quick-places : SftpPlaceRow {
@@ -558,7 +566,7 @@ component LocalPlacesButton inherits Rectangle {
                         path: place.path;
                         icon: place.icon;
                         current: place.current;
-                        go => { places-menu.close(); root.navigate(place.path); }
+                        go => { root.navigate(place.path); places-menu.close(); }
                     }
                     if root.quick-places.length > 0 && root.drive-places.length > 0 : Rectangle {
                         height: 8px;
@@ -568,7 +576,7 @@ component LocalPlacesButton inherits Rectangle {
                         path: place.path;
                         icon: place.icon;
                         current: place.current;
-                        go => { places-menu.close(); root.navigate(place.path); }
+                        go => { root.navigate(place.path); places-menu.close(); }
                     }
                 }
             }
@@ -2495,61 +2503,76 @@ export component SftpPanel inherits Rectangle {
                 Rectangle { height: 1px; background: Theme.border-subtle; }
 
                 // Tree list with scrollbar
-                tree-scroll := ScrollView {
+                tree-keys := FocusScope {
                     vertical-stretch: 1;
-
-                    tree-list := VerticalLayout {
-                        min-height: tree-scroll.visible-height;
-                        spacing: 0;
-
-                        for node[i] in root.tree-nodes : Rectangle {
-                            height: 22px;
-                            background: node-ta.has-hover
-                                ? Theme.bg-hover
-                                : (node.path == root.current-path
-                                    ? Theme.select-wash(0.19)
-                                    : (mod(i, 2) == 0 ? transparent : #ffffff08));
-
-                            node-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { file-keys.focus(); root.tree-expand(node.path); }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 0;
-                                padding-top: 1px;
-
-                                // Depth indent spacer
-                                Rectangle { width: node.depth * 12px; }
-
-                                // Expand/collapse arrow
-                                Text {
-                                    width: 14px;
-                                    text: node.has-children
-                                        ? (node.expanded ? "▼" : "▶")
-                                        : " ";
-                                    color: Theme.text-muted;
-                                    font-size: 9px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-
-                                // Folder name
-                                Text {
-                                    text: node.depth == 0 ? "/" : node.name;
-                                    color: node.path == root.current-path
-                                        ? Theme.accent
-                                        : Theme.text-primary;
-                                    font-size: Theme.fs-sm;
-                                    horizontal-stretch: 1;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                }
-                            }
+                    property <int> cursor: -1;
+                    key-pressed(e) => {
+                        if root.tree-nodes.length == 0 || e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+                        if e.text == Key.Return && self.cursor >= 0 && self.cursor < root.tree-nodes.length {
+                            root.tree-expand(root.tree-nodes[self.cursor].path);
+                            return accept;
                         }
-                        Rectangle {
-                            vertical-stretch: 1;
-                            TouchArea { clicked => { file-keys.focus(); } }
+                        if e.text != Key.UpArrow && e.text != Key.DownArrow && e.text != Key.PageUp && e.text != Key.PageDown { return reject; }
+                        let page = max(1, floor(tree-scroll.visible-height / 22px));
+                        let step = e.text == Key.PageUp || e.text == Key.PageDown ? page : 1;
+                        self.cursor = clamp(self.cursor + (e.text == Key.UpArrow || e.text == Key.PageUp ? -step : step), 0, root.tree-nodes.length - 1);
+                        let top = self.cursor * 22px;
+                        tree-scroll.content-y = min(0px, clamp(tree-scroll.content-y, -top, max(-top, tree-scroll.visible-height - top - 22px)));
+                        return accept;
+                    }
+                    tree-scroll := ScrollView {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, root.tree-nodes.length * 22px);
+                        tree-list := Rectangle {
+
+                            for node[i] in root.tree-nodes : Rectangle {
+                                y: i * 22px;
+                                height: 22px;
+                                background: tree-keys.has-focus && tree-keys.cursor == i ? Theme.select-wash(0.32) : node-ta.has-hover
+                                    ? Theme.bg-hover
+                                    : (node.path == root.current-path
+                                        ? Theme.select-wash(0.19)
+                                        : (mod(i, 2) == 0 ? transparent : #ffffff08));
+
+                                node-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { tree-keys.cursor = i; tree-keys.focus(); root.tree-expand(node.path); }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 0;
+                                    padding-top: 1px;
+
+                                    // Depth indent spacer
+                                    Rectangle { width: node.depth * 12px; }
+
+                                    // Expand/collapse arrow
+                                    Text {
+                                        width: 14px;
+                                        text: node.has-children
+                                            ? (node.expanded ? "▼" : "▶")
+                                            : " ";
+                                        color: Theme.text-muted;
+                                        font-size: 9px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    // Folder name
+                                    Text {
+                                        text: node.depth == 0 ? "/" : node.name;
+                                        color: node.path == root.current-path
+                                            ? Theme.accent
+                                            : Theme.text-primary;
+                                        font-size: Theme.fs-sm;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -1801,3 +1801,47 @@ fn detached_editor_waits_for_its_own_sftp_save_and_keeps_later_edits() {
         assert!(editor.get_save_failed() && editor.get_editor_dirty());
     }).join().unwrap();
 }
+
+#[test]
+fn directory_tree_pages_and_activates_the_keyboard_selection() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(false, 700.0, 0.0, 1400, 900, "bottom");
+        let terminals = ui.get_terminals();
+        let model = terminals.as_any().downcast_ref::<VecModel<TerminalState>>().unwrap();
+        let mut row = model.row_data(0).unwrap();
+        row.sftp_tree_nodes = ModelRc::new(VecModel::from((0..100).map(|i| crate::ui::SftpTreeNode {
+            name: format!("folder{i}").into(), path: format!("/{i}").into(), depth: 1,
+            ..Default::default()
+        }).collect::<Vec<_>>()));
+        model.set_row_data(0, row);
+        let selected = Rc::new(std::cell::Cell::new(-1));
+        let last = selected.clone();
+        ui.on_sftp_tree_expand(move |_, path| last.set(path[1..].parse::<i32>().unwrap()));
+        render_frame(&window, 1400, 900);
+        let click = || {
+            press(&window, 72., 732.);
+            release(&window, 72., 732.);
+            selected.get()
+        };
+        let first = click();
+        assert!(first >= 0);
+        let key = |key: Key| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        };
+        key(Key::PageDown);
+        key(Key::DownArrow);
+        key(Key::Return);
+        assert!(selected.get() > first + 1);
+        key(Key::PageUp);
+        key(Key::UpArrow);
+        key(Key::Return);
+        assert_eq!(selected.get(), first);
+        let before = click();
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(72., 732.), delta_x: 0., delta_y: -120.,
+        });
+        render_frame(&window, 1400, 900);
+        assert!(click() > before);
+    }).join().unwrap();
+}
