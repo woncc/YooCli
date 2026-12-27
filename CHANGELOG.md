@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.25] - 2026-12-27
+
+**SFTP 书签与编辑器、网卡历史和状态栏**
+
+- 修复书签菜单中点击 × 无法移除目录的问题。本地书签的上下移动按钮也能稳定点击。#79
+- 编辑器标签页和独立窗口支持 Ctrl+F 查找、Ctrl+H 替换。按 Enter 循环选中匹配项，Tab 可切换查找方向，或依次进入替换框和「全部替换」。Esc 收起工具栏并保留输入。替换框留空可批量删除，支持撤销和恢复。#80
+- 点击进程行即可查看完整列表。悬停查看磁盘完整路径。切换网卡时各自的流量历史连续保留，图表为刻度留出更多空间。#81
+- 侧栏连接灯与标签页同步，在线绿色、连接中黄色、断开红色，欢迎页保持中性。#82
+- 普通模式底栏显示会话、终端尺寸、光标位置和同步控制。移除侧栏「本机」行，保留 SFTP 自己的底栏。可分别隐藏普通模式底栏和标签下方的连接信息。#83
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.25</summary>
+
+- Remove bookmarks directly from the SFTP menu and reorder local bookmarks reliably. #79
+- Use Ctrl+F and Ctrl+H in editor tabs and detached windows. Enter cycles through matches. Tab reverses direction or moves through the replacement controls. Esc preserves both fields. Replace all supports empty replacements, undo and redo. #80
+- Click a process row to open the full list and hover to read full mount paths. Each network interface keeps its own history. Wider chart margins leave room for tick labels. #81
+- Connection indicators match the session tabs. The welcome page uses a neutral indicator. #82
+- The normal status bar shows session details, grid size, cursor position and sync controls. SFTP keeps its own footer. Hide the main bar and the connection strip independently in settings. #83
+
+</details>
+
 ## [0.8.24] - 2026-12-27
 
 **监控侧栏布局与图表可读性**
