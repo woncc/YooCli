@@ -1799,11 +1799,7 @@ async fn run_sftp(
             }
             SftpCommand::ReadText { remote, edit } => {
                 let name = base_name(&remote);
-                let _ = events.send(SessionEvent::SftpStatus(format!(
-                    "{} {}...",
-                    t("打开", "Opening"),
-                    name
-                )));
+                let _ = events.send(SessionEvent::SftpStatus(opening_status(&name)));
                 let (content, error) = match read_text_guarded(&sftp, &remote).await {
                     Ok(text) => (text, String::new()),
                     Err(msg) => (String::new(), msg),
@@ -1818,11 +1814,7 @@ async fn run_sftp(
             }
             SftpCommand::OpenOrDownload { remote } => {
                 let name = base_name(&remote);
-                let _ = events.send(SessionEvent::SftpStatus(format!(
-                    "{} {}...",
-                    t("打开", "Opening"),
-                    name
-                )));
+                let _ = events.send(SessionEvent::SftpStatus(opening_status(&name)));
                 // Same checks as "Edit": anything the built-in editor would
                 // refuse (binary, not UTF-8, too large, unreadable) is
                 // downloaded instead, without an error message.
@@ -2366,6 +2358,10 @@ async fn write_text_file(sftp: &SftpSession, remote: &str, content: &str) -> Res
     f.flush().await.context("flush remote file")?;
     let _ = f.shutdown().await;
     Ok(())
+}
+
+pub(crate) fn opening_status(name: &str) -> String {
+    format!("{} {}...", crate::i18n::t("打开", "Opening"), name)
 }
 
 /// File name component of a path.  Handles both remote (`/`) and local Windows

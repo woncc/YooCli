@@ -570,25 +570,45 @@ fn matching_command_key(text: &str, native: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+fn current_key_flags(text: &str) -> Option<objc2_app_kit::NSEventModifierFlags> {
+    use objc2_app_kit::{NSApplication, NSEventType};
+    if text.len() != 1 { return None; }
+    let event = NSApplication::sharedApplication(objc2::MainThreadMarker::new()?).currentEvent()?;
+    if event.r#type() != NSEventType::KeyDown
+        || !matching_command_key(text, &event.charactersIgnoringModifiers()?.to_string())
+    {
+        return None;
+    }
+    Some(event.modifierFlags())
+}
+
+#[cfg(target_os = "macos")]
 fn mac_shortcut_modifiers(
     text: &str,
     slint: (bool, bool, bool, bool),
 ) -> (bool, bool, bool, bool) {
-    use objc2_app_kit::{NSApplication, NSEventModifierFlags as Flags, NSEventType};
-    if slint.0 || text.len() != 1 {
-        return slint;
-    }
-    let Some(event) = objc2::MainThreadMarker::new()
-        .and_then(|mtm| NSApplication::sharedApplication(mtm).currentEvent())
-    else { return slint };
-    let flags = event.modifierFlags();
-    if event.r#type() != NSEventType::KeyDown || !flags.contains(Flags::Command)
-        || !event.charactersIgnoringModifiers().is_some_and(|key| matching_command_key(text, &key.to_string()))
-    {
-        return slint;
-    }
+    use objc2_app_kit::NSEventModifierFlags as Flags;
+    if slint.0 { return slint; }
+    let Some(flags) = current_key_flags(text) else { return slint };
+    if !flags.contains(Flags::Command) { return slint; }
     (true, slint.1 || flags.contains(Flags::Control),
         slint.2 || flags.contains(Flags::Option), slint.3 || flags.contains(Flags::Shift))
+}
+
+// 0 = ordinary input, 1 = Command/Control, 2 = shifted shortcut.
+// The editor accepts both primary modifiers, unlike the terminal keymap.
+pub(super) fn editor_chord(text: SharedString) -> i32 {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSEventModifierFlags as Flags;
+        let Some(flags) = current_key_flags(&text) else { return 0 };
+        if flags.intersects(Flags::Command | Flags::Control) && !flags.contains(Flags::Option) {
+            return if flags.contains(Flags::Shift) { 2 } else { 1 };
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = text;
+    0
 }
 
 pub(super) fn wire_shortcuts(ctx: &WinCtx) {

@@ -448,6 +448,11 @@ pub(super) fn apply_session_event_to_window(
             error,
         } => {
             if error.is_empty() {
+                // Clear only this read's progress, preserving unrelated transfer messages.
+                let opening = crate::sftp::opening_status(&name);
+                update_terminal(&|row| {
+                    if row.sftp_status.as_str() == opening { row.sftp_status = row.sftp_path.clone(); }
+                });
                 // Open the built-in viewer/editor (#70): as an editor tab in
                 // this window or in the detached editor window, per
                 // Settings → SFTP (#494).

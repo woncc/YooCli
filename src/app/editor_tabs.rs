@@ -435,6 +435,7 @@ pub(super) fn wire_editor_tabs(
     window.on_editor_count_matches(|content: SharedString, query: SharedString| {
         count_matches(content.as_str(), query.as_str())
     });
+    window.on_editor_chord(super::shortcuts::editor_chord);
     window.on_editor_find_step(
         |content: SharedString, query: SharedString, current: i32, reverse: bool| {
             find_step(content.as_str(), query.as_str(), current, reverse)

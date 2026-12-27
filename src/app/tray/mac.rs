@@ -6,6 +6,8 @@ use objc2_app_kit::{NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSS
 use objc2_foundation::{NSData, NSSize, NSString};
 
 thread_local! {
+    // Remember only the item whose default Command-H we temporarily released.
+    static HIDE_ITEM: RefCell<Option<Retained<NSMenuItem>>> = const { RefCell::new(None) };
     // Menu items hold weak targets. Retain the receiver until the loop stops.
     static ITEM: RefCell<Option<(Retained<NSStatusItem>, Retained<Actions>)>> = const { RefCell::new(None) };
 }
@@ -37,7 +39,16 @@ define_class!(
     }
 );
 
+fn restore_hide_key() {
+    if let Some(item) = HIDE_ITEM.take() {
+        if item.keyEquivalent().is_empty() {
+            item.setKeyEquivalent(&NSString::from_str("h"));
+        }
+    }
+}
+
 pub(super) fn clear() {
+    restore_hide_key();
     if let Some((item, _target)) = ITEM.take() {
         NSStatusBar::systemStatusBar().removeStatusItem(&item);
     }
@@ -86,6 +97,28 @@ pub(in crate::app) fn bind_menu() {
     let Some(menu) = NSApplication::sharedApplication(mtm).mainMenu()
         .and_then(|m| m.itemAtIndex(0)).and_then(|i| i.submenu())
     else { return };
+    // AppKit consumes menu equivalents before winit sees KeyDown. Leave
+    // Hide in the menu, but let the active editor receive Command-H.
+    restore_hide_key();
+    let editing = NEW_WINDOW_CORE.with_borrow(|core| core.as_ref().is_some_and(|core| {
+        core.window_states.borrow().values().any(|state| {
+            (state.main_win.get_editor_owns_keys()
+                && state.main_win.window().with_winit_window(|w| w.has_focus()) == Some(true))
+            || (state.editor_win.get_editor_owns_keys()
+                && state.editor_win.window().with_winit_window(|w| w.has_focus()) == Some(true))
+        })
+    }));
+    if editing {
+        for item in menu.itemArray().iter() {
+            if item.action() == Some(sel!(hide:)) && item.keyEquivalent().to_string() == "h"
+                && item.keyEquivalentModifierMask() == objc2_app_kit::NSEventModifierFlags::Command
+            {
+                item.setKeyEquivalent(&NSString::from_str(""));
+                HIDE_ITEM.set(Some(item));
+                break;
+            }
+        }
+    }
     ITEM.with_borrow(|state| {
         let Some((_, target)) = state else { return };
         for entry in menu.itemArray().iter() {

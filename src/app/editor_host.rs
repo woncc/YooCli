@@ -114,6 +114,7 @@ pub(super) fn wire_editor_window(editor: &EditorWindow, sftp_handles: SftpHandle
     editor.on_editor_count_matches(|content: SharedString, query: SharedString| {
         count_matches(content.as_str(), query.as_str())
     });
+    editor.on_editor_chord(super::shortcuts::editor_chord);
     editor.on_editor_find_step(
         |content: SharedString, query: SharedString, current: i32, reverse: bool| {
             find_step(content.as_str(), query.as_str(), current, reverse)

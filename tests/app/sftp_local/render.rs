@@ -1484,6 +1484,32 @@ fn ssh_offline_has_no_remote_graph_and_sftp_off_reclaims_space() {
 }
 
 #[test]
+fn editor_open_clears_only_its_own_sftp_progress() {
+    use crate::ssh::SessionEvent;
+    std::thread::spawn(|| {
+        let (ui, _window) = build_ui(false, 300.0, 0.0, 1200, 800, "bottom");
+        let editor = crate::ui::EditorWindow::new().unwrap();
+        ui.set_editor_embedded(true);
+        let send = |event| crate::app::apply_session_event_to_window(
+            &ui, &editor, 0, "t1", event, &Default::default(), &Default::default(),
+            &Default::default(), &Default::default(), &Default::default(),
+        );
+        let open = |edit| SessionEvent::SftpFileText {
+            path: "/demo.txt".into(), name: "demo.txt".into(), content: "demo".into(),
+            edit, error: String::new(),
+        };
+        for edit in [true, false] {
+            send(SessionEvent::SftpStatus(crate::sftp::opening_status("demo.txt")));
+            send(open(edit));
+            assert_eq!(ui.get_terminals().row_data(0).unwrap().sftp_status, "/home/me");
+        }
+        send(SessionEvent::SftpStatus("uploading".into()));
+        send(open(true));
+        assert_eq!(ui.get_terminals().row_data(0).unwrap().sftp_status, "uploading");
+    }).join().unwrap();
+}
+
+#[test]
 fn same_host_ssh_monitors_survive_unfocus_without_mixing_samples() {
     use crate::app::{apply_session_event_to_window, refresh_sidebar};
     use crate::resource::{LocalSnap, NetHist, TabStatus, TabStatuses};

@@ -365,6 +365,7 @@ fn editor_tab_renders_in_a_split_pane() {
         ui.show().unwrap();
         ui.set_dock_central_w(1400.);
         ui.set_dock_central_h(800.);
+        ui.set_is_mac(true);
         ui.set_active_tab_id("editor-1".into());
         window.set_size(slint::PhysicalSize::new(1400, 800));
         let mut pixels = vec![Rgb8Pixel::default(); 1400 * 800];
@@ -376,6 +377,12 @@ fn editor_tab_renders_in_a_split_pane() {
 
         use slint::platform::{Key, WindowEvent};
         let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        // Accessibility key-downs may carry Command/Control only in AppKit.
+        ui.on_editor_chord(|key| match key.as_str() {
+            "f" | "h" => 1,
+            "z" => 2,
+            _ => 0,
+        });
         let searches = events.clone();
         ui.on_editor_find_step(move |text, query, pos, reverse| {
             searches.borrow_mut().push(format!("find {query} {reverse}"));
@@ -403,6 +410,17 @@ fn editor_tab_renders_in_a_split_pane() {
         press(&window, Key::Return, false);
         assert_eq!(&*events.borrow(), &["find s false", "find s false", "replace editor-1 s t"]);
         events.borrow_mut().clear();
+        press(&window, "f", false);
+        assert!(ui.get_editor_owns_keys());
+        press(&window, "x", false);
+        press(&window, Key::Return, false);
+        press(&window, Key::Escape, false);
+        press(&window, "h", false);
+        press(&window, Key::Tab, false);
+        press(&window, Key::Escape, false);
+        press(&window, "z", false);
+        assert_eq!(&*events.borrow(), &["find x false", "find x false", "history editor-1 true"]);
+        events.borrow_mut().clear();
         window.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
         for key in ["s", "z", "y", "w"] {
             window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
@@ -411,6 +429,8 @@ fn editor_tab_renders_in_a_split_pane() {
         window.dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
         assert_eq!(&*events.borrow(), &["save editor-1", "history editor-1 false",
                                       "history editor-1 true", "close 1 editor-1"]);
+        ui.set_active_tab_id("welcome".into());
+        assert!(!ui.get_editor_owns_keys());
     }).join().unwrap();
 }
 

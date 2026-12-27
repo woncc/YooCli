@@ -92,6 +92,11 @@ export component EditorPane inherits Rectangle {
     callback content-changed();          // the user typed; host marks dirty
     callback editor-highlight(string);
     callback editor-count-matches(string, string) -> int;
+    callback editor-chord(string) -> int;
+    callback editor-focus(bool);
+    private property <bool> owns-keys: root.active && (edit-input.has-focus || query.has-focus
+        || replacement.has-focus || apply.has-focus);
+    changed owns-keys => { if root.mac { root.editor-focus(root.owns-keys); } }
     callback editor-find-step(string, string, int, bool) -> EditorFindResult;
     callback editor-replace-all(string, string);
 
@@ -201,18 +206,22 @@ export component EditorPane inherits Rectangle {
                 root.request-close();
                 return accept;
             }
-            if ((e.modifiers.control || (root.mac && e.modifiers.meta)) && !e.modifiers.alt) {
-                if !e.modifiers.shift && (e.text == "f" || e.text == "F" || e.text == "\u{0006}") {
+            // A synthetic macOS key-down can arrive without FlagsChanged.
+            let native-chord = root.mac && !e.modifiers.control && !e.modifiers.meta && !e.modifiers.alt
+                ? root.editor-chord(e.text) : 0;
+            let shifted = e.modifiers.shift || native-chord == 2;
+            if ((e.modifiers.control || (root.mac && e.modifiers.meta) || native-chord > 0) && !e.modifiers.alt) {
+                if !shifted && (e.text == "f" || e.text == "F" || e.text == "\u{0006}") {
                     root.open-search(1); return accept;
                 }
-                if !e.modifiers.shift && (e.text == "h" || e.text == "H" || e.text == "\u{0008}") {
+                if !shifted && (e.text == "h" || e.text == "H" || e.text == "\u{0008}") {
                     root.open-search(2); return accept;
                 }
-                if (!e.modifiers.shift && (e.text == "s" || e.text == "S" || e.text == "\u{0013}")) {
+                if (!shifted && (e.text == "s" || e.text == "S" || e.text == "\u{0013}")) {
                     if root.can-save && !root.editor-readonly { root.save-file(); }
                     return accept;
                 }
-                if (!e.modifiers.shift && (e.text == "w" || e.text == "W" || e.text == "\u{0017}")) {
+                if (!shifted && (e.text == "w" || e.text == "W" || e.text == "\u{0017}")) {
                     root.request-close();
                     return accept;
                 }
@@ -220,7 +229,7 @@ export component EditorPane inherits Rectangle {
                     let z = e.text == "z" || e.text == "Z" || e.text == "\u{001a}";
                     let y = e.text == "y" || e.text == "Y" || e.text == "\u{0019}";
                     if z || y {
-                        root.history-step(y || e.modifiers.shift);
+                        root.history-step(y || shifted);
                         return accept;
                     }
                 }

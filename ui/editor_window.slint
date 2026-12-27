@@ -62,6 +62,11 @@ export component EditorWindow inherits Window {
     callback close-editor();
     callback editor-highlight(string);
     callback editor-count-matches(string, string) -> int;
+    callback editor-chord(string) -> int;
+    property <bool> pane-focused;
+    out property <bool> editor-owns-keys: root.pane-focused && root.editor-open && !root.discard-confirm-open;
+    callback editor-focus-changed();
+    changed editor-owns-keys => { root.editor-focus-changed(); }
     callback editor-find-step(string, string, int, bool) -> EditorFindResult;
     callback editor-replace-all(string, string);
     callback win-drag();
@@ -214,6 +219,8 @@ export component EditorWindow inherits Window {
                 request-close => { root.request-close(); }
                 editor-highlight(text) => { root.editor-highlight(text); }
                 editor-count-matches(content, query) => { return root.editor-count-matches(content, query); }
+                editor-focus(focused) => { root.pane-focused = focused; }
+                editor-chord(text) => { return root.editor-chord(text); }
                 editor-find-step(content, query, current, reverse) => {
                     return root.editor-find-step(content, query, current, reverse);
                 }

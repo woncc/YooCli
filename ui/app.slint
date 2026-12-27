@@ -1489,6 +1489,11 @@ export component AppWindow inherits Window {
     in-out property <string> editor-discard-id;
     callback editor-discard-confirmed(string /* id */);
     callback editor-count-matches(string /* content */, string /* query */) -> int;
+    callback editor-chord(string) -> int;
+    property <string> focused-editor;
+    out property <bool> editor-owns-keys: root.focused-editor != "" && root.focused-editor == root.active-tab-id && !root.modal-open;
+    callback editor-focus-changed();
+    changed editor-owns-keys => { root.editor-focus-changed(); }
     callback editor-find-step(string /* content */, string /* query */, int /* current */, bool /* reverse */) -> EditorFindResult;
 
     // --- Session list ------------------------------------------------------
@@ -3557,6 +3562,7 @@ export component AppWindow inherits Window {
                         width: doc.id == pane.active-id ? parent.width : 0px;
                         height: doc.id == pane.active-id ? parent.height : 0px;
                         doc-mode: true;
+                        mac: root.is-mac;
                         shown: doc.id == pane.active-id;
                         active: self.shown;
                         show-header: true;
@@ -3580,6 +3586,11 @@ export component AppWindow inherits Window {
                         save-file => { root.editor-doc-save(doc.id); }
                         editor-highlight(text) => { root.editor-doc-highlight(doc.id, text); }
                         editor-count-matches(content, query) => { return root.editor-count-matches(content, query); }
+                        editor-focus(focused) => {
+                            if focused { root.focused-editor = doc.id; }
+                            else if root.focused-editor == doc.id { root.focused-editor = ""; }
+                        }
+                        editor-chord(text) => { return root.editor-chord(text); }
                         editor-find-step(content, query, current, reverse) => {
                             return root.editor-find-step(content, query, current, reverse);
                         }

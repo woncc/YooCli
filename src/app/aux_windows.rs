@@ -137,6 +137,17 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
 /// Editor window close, drag and resize callbacks.
 pub(super) fn wire_editor_window_chrome(ctx: &WinCtx) {
     let WinCtx { editor_win, .. } = ctx;
+    #[cfg(target_os = "macos")]
+    {
+        use i_slint_backend_winit::{EventResult, winit::event::WindowEvent};
+        let refresh = || slint::Timer::single_shot(std::time::Duration::ZERO, tray::bind_menu);
+        ctx.window.on_editor_focus_changed(refresh);
+        editor_win.on_editor_focus_changed(refresh);
+        editor_win.window().on_winit_window_event(move |_, event| {
+            if matches!(event, WindowEvent::Focused(_)) { refresh(); }
+            EventResult::Propagate
+        });
+    }
     {
         // The OS close button goes through the unsaved-changes check; the
         // actual close (`close-editor`) is wired with the other editor logic
