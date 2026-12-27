@@ -111,7 +111,7 @@ pub(super) fn terminal_wheel_hit(
         super::panes::sftp_merge_state(win),
         Some((edge, true)) if edge == sftp_dock
     );
-    let sftp_take = if win.get_zen_mode() || (!win.get_sftp_enabled() && term_state.sftp_available) {
+    let sftp_take = if win.get_zen_mode() || !win.get_sftp_enabled() || !term_state.sftp_available {
         0.0
     } else if term_state.sftp_collapsed {
         if sftp_strip_external { 0.0 } else { 36.0 }
@@ -340,7 +340,7 @@ pub(super) fn active_sftp_local_pane_rect(win: &AppWindow) -> Option<(String, Lo
         return None;
     }
     let (active, term, state) = active_terminal_panel_rects(win)?;
-    if !win.get_sftp_enabled() || state.sftp_collapsed || !state.sftp_dual {
+    if !win.get_sftp_enabled() || !state.sftp_available || state.sftp_collapsed || !state.sftp_dual {
         return None;
     }
 

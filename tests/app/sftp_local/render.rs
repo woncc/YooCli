@@ -1845,3 +1845,28 @@ fn directory_tree_pages_and_activates_the_keyboard_selection() {
         assert!(click() > before);
     }).join().unwrap();
 }
+
+#[test]
+fn unsupported_sessions_never_reserve_a_folded_or_expanded_sftp_dock() {
+    std::thread::spawn(|| {
+        let (ui, window) = build_ui(false, 320., 0., 1200, 800, "bottom");
+        let terminals = ui.get_terminals();
+        let model = terminals.as_any().downcast_ref::<VecModel<TerminalState>>().unwrap();
+        let frame = |available, collapsed| {
+            let mut row = model.row_data(0).unwrap();
+            row.sftp_available = available;
+            row.sftp_collapsed = collapsed;
+            model.set_row_data(0, row);
+            render_frame(&window, 1200, 800)
+        };
+        for dock in ["bottom", "right"] {
+            ui.set_sftp_dock(dock.into());
+            let expanded = frame(true, false);
+            let local = frame(false, false);
+            assert!(expanded != local);
+            assert!(local == frame(false, true));
+            assert!(local != frame(true, true));
+            assert!(expanded == frame(true, false));
+        }
+    }).join().unwrap();
+}
