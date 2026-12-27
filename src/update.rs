@@ -106,10 +106,15 @@ fn discover(agent: &ureq::Agent, manifest: &str, api: &str, retry: &Mutex<Option
     for prefix in mirrors {
         let Ok(response) = request(agent, &format!("{prefix}{manifest}")) else { continue };
         let Ok(body) = response.into_string() else { continue };
-        if let Ok(Some(mut release)) = newer_release(&body, env!("CARGO_PKG_VERSION")) {
-            release.assets.clear();
-            return Ok(Some(release));
-        }
+        let Ok(mut release) = serde_json::from_str::<Release>(&body) else { continue };
+        if release.draft || release.prerelease { continue; }
+        let Some(latest) = version(&release.tag_name) else { continue };
+        let current = version(env!("CARGO_PKG_VERSION").split('-').next().unwrap())
+            .context("Invalid installed version")?;
+        if latest == current { return Ok(None); }
+        if latest < current { continue; } // stale mirror
+        release.assets.clear();
+        return Ok(Some(release));
     }
     if !mirrors.is_empty() {
         if let Ok(response) = request(agent, api) {

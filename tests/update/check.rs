@@ -185,3 +185,62 @@ fn mirror_can_announce_an_update_but_cannot_authorize_an_installer() {
     assert_eq!(release.tag_name, "v99.0.0");
     assert!(release.assets.is_empty());
 }
+
+#[test]
+fn current_mirror_version_does_not_require_a_second_direct_connection() {
+    let body = release_body().to_string().replace("0.8.0", env!("CARGO_PKG_VERSION"));
+    let (mirror, server) = server(vec![response(200, "", &body)]);
+    let agent = network::builder("").unwrap().build();
+    assert!(discover(&agent, "http://127.0.0.1:0/manifest", "", &Mutex::new(None),
+        &[format!("{mirror}/")]).unwrap().is_none());
+    server.join().unwrap();
+}
+
+#[test]
+fn update_requests_use_the_configured_http_and_socks5_tunnels() {
+    use std::io::{BufRead, BufReader};
+    for scheme in ["http", "socks5"] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let agent = network::builder(&proxy).unwrap().build();
+        let url = if scheme == "http" { "https://127.0.0.1:9/latest.json" } else { "http://127.0.0.1:9/latest.json" };
+        let client = thread::spawn(move || request(&agent, url));
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            if let Ok((socket, _)) = listener.accept() { break socket; }
+            assert!(Instant::now() < deadline && !client.is_finished(), "missing {scheme} connection");
+            thread::sleep(Duration::from_millis(10));
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let headers = |stream: &mut std::net::TcpStream| {
+            let mut reader = BufReader::new(stream);
+            let mut lines = String::new();
+            while !lines.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut lines).unwrap(), 0);
+            }
+            lines
+        };
+        if scheme == "http" {
+            assert!(headers(&mut stream).starts_with("CONNECT 127.0.0.1:9 "));
+            // Reject the HTTPS tunnel before TLS. A proxy failure must not
+            // cause the updater to bypass the configured route.
+            stream.write_all(response(403, "", "").as_bytes()).unwrap();
+            assert!(client.join().unwrap().is_err());
+            continue;
+        } else {
+            let mut hello = [0; 3];
+            stream.read_exact(&mut hello).unwrap();
+            assert_eq!(hello, [5, 1, 0]);
+            stream.write_all(&[5, 0]).unwrap();
+            let mut destination = [0; 10];
+            stream.read_exact(&mut destination).unwrap();
+            assert_eq!(destination, [5, 1, 0, 1, 127, 0, 0, 1, 0, 9]);
+            stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 9]).unwrap();
+        }
+        assert!(headers(&mut stream).contains("/latest.json"));
+        stream.write_all(response(200, "", "ok").as_bytes()).unwrap();
+        assert_eq!(client.join().unwrap().unwrap().into_string().unwrap(), "ok");
+    }
+}
