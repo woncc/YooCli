@@ -1,5 +1,24 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.26] - 2026-12-27
+
+**macOS 编辑器快捷键与 SFTP 状态栏**
+
+- 修复 macOS 辅助输入偶尔把查找、替换和撤销快捷键当成普通字母写入文件的问题。#80
+- 编辑器获得焦点时，⌘H 打开替换框。切回其他区域后，⌘H 仍可隐藏应用。标签页和独立编辑窗口均支持。#80
+- SFTP 成功打开文本文件后，底栏恢复显示当前目录，不再停留在“正在打开”。其他传输提示会保留。#83
+
+**下载** · Windows x64（MSI / ZIP）和 Apple 芯片 Mac（DMG / ZIP）。
+
+<details>
+<summary>English · YooCli v0.8.26</summary>
+
+- Fixed a macOS accessibility input issue that could insert letters into a document when using Find, Replace or Undo. #80
+- ⌘H opens Replace when an editor tab or detached editor has focus. Elsewhere it retains the macOS Hide shortcut. #80
+- After a text file opens, the SFTP status bar shows the current directory again while preserving unrelated transfer messages. #83
+
+</details>
+
 ## [0.8.25] - 2026-12-27
 
 **SFTP 书签与编辑器、网卡历史和状态栏**
