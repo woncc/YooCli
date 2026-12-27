@@ -386,11 +386,12 @@ mod window_tests {
             w.set_active_tab_id("b".into());
             draw(&mut pixels);
             assert_eq!((w.get_focus_grid().cols, w.get_focus_grid().col), (92, 7));
-            // Both readings must repaint. Their origins vary by platform font,
-            // but the two fixed-width slots are 90 logical pixels apart.
+            // The readings now fit their text. Both digit clusters must repaint,
+            // separated by the unchanged cursor icon (18 px) and the gap.
             let changed: Vec<_> = (0..1120).filter(|&x| (616..640).any(|y|
                 pixels[y * 1120 + x] != before[y * 1120 + x])).collect();
-            assert!(changed.last().zip(changed.first()).is_some_and(|(r, l)| r - l >= 80),
+            assert!(changed.windows(2).enumerate().any(|(i, pair)|
+                i >= 2 && i + 4 <= changed.len() && pair[1] - pair[0] >= 18),
                 "stale dimensions or cursor: {changed:?}");
             w.set_active_tab_id("a".into());
             // Only the active pane keeps a solid cursor in a background window.
