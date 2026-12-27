@@ -364,3 +364,19 @@ fn proxy_login_is_stripped_from_every_url_shape() {
     assert_eq!(strip_proxy_login("socks5://host:1080"), None);
     assert_eq!(strip_proxy_login(""), None);
 }
+
+#[test]
+fn backup_selection_survives_restart_and_preference_restore() {
+    let mut profile: ConfigFile = serde_json::from_str("{}").unwrap();
+    assert_eq!(profile.backup_selection.unwrap_or([true; 4]), [true; 4]);
+    for selection in [[false; 4], [true, false, false, true]] {
+        profile.backup_selection = Some(selection);
+        profile.update_proxy = "http://localhost:7890".into();
+        let restored: ConfigFile = serde_json::from_slice(&serde_json::to_vec(&profile).unwrap()).unwrap();
+        let prefs = preference_map(&restored).unwrap();
+        assert!(!prefs.contains_key("backup_selection") && !prefs.contains_key("update_proxy"));
+        let applied = apply_preferences(&restored, &preference_map(&source_config()).unwrap()).unwrap();
+        assert_eq!(applied.backup_selection, Some(selection));
+        assert_eq!(applied.update_proxy, profile.update_proxy);
+    }
+}

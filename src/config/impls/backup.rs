@@ -79,6 +79,7 @@ const NON_PREFERENCE_KEYS: &[&str] = &[
     "webdav_password",
     // Machine-local.
     "update_proxy",
+    "backup_selection",
     "recent_connections",
     "command_history",
     "defaults_rev",

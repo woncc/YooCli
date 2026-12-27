@@ -549,6 +549,9 @@ pub struct ConfigFile {
     /// Empty = direct, "system" = desktop settings, otherwise a credential-free URL.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub update_proxy: String,
+    /// Connections, credentials, quick commands, preferences. Secrets never persist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_selection: Option<[bool; 4]>,
     /// Enable the local stdio MCP server (`yoocli mcp serve`).
     #[serde(default = "default_mcp_preview_enabled")]
     pub mcp_enabled: bool,

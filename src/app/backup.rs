@@ -275,6 +275,14 @@ fn write_backup_file(path: &std::path::Path, raw: &str) -> Result<()> {
     Ok(())
 }
 
+fn apply_selection(w: &AppWindow, selection: Option<[bool; 4]>) {
+    let [connections, credentials, quick, prefs] = selection.unwrap_or([true; 4]);
+    w.set_backup_connections(connections);
+    w.set_backup_credentials(credentials);
+    w.set_backup_quick(quick);
+    w.set_backup_prefs(prefs);
+}
+
 pub(super) fn wire_backup(ctx: &WinCtx) {
     let WinCtx {
         store,
@@ -284,6 +292,31 @@ pub(super) fn wire_backup(ctx: &WinCtx) {
     } = ctx;
     let pending: Rc<RefCell<Option<LoadedBackup>>> = Rc::new(RefCell::new(None));
 
+    apply_selection(window, store.borrow().cache.backup_selection);
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let registry = registry.clone();
+        window.on_save_backup_selection(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let s = scope_from(&w);
+            let selection = Some([s.connections, s.credentials, s.quick_commands, s.preferences]);
+            {
+                let mut store = store.borrow_mut();
+                let old = store.cache.backup_selection;
+                store.cache.backup_selection = selection;
+                if let Err(error) = store.save() {
+                    store.cache.backup_selection = old;
+                    apply_selection(&w, old);
+                    w.set_backup_status(error.to_string().into());
+                    return;
+                }
+            }
+            registry.for_each(|weak| {
+                if let Some(peer) = weak.upgrade() { apply_selection(&peer, selection); }
+            });
+        });
+    }
     window.set_backup_inventory(inventory_text(&store.borrow()).into());
     {
         let weak = window.as_weak();

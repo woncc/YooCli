@@ -951,6 +951,7 @@ export component InterfacePanel inherits Rectangle {
     in-out property <bool> webdav-accept-invalid-certs;
     in-out property <string> webdav-status;
     // Backup & restore (#604). Rust fills the inventory / preview text.
+    callback save-backup-selection();
     in-out property <bool> backup-connections: true;
     in-out property <bool> backup-credentials: true;
     in-out property <bool> backup-quick: true;
@@ -4108,23 +4109,23 @@ export component InterfacePanel inherits Rectangle {
                     desc: root.lang-en
                         ? "Saved connections with their groups, jump hosts and SFTP bookmarks."
                         : "已保存的连接，含分组、跳板关系和 SFTP 书签。";
-                    Switch { on: root.backup-connections; toggled(v) => { root.backup-connections = v; } }
+                    Switch { on: root.backup-connections; toggled(v) => { root.backup-connections = v; root.save-backup-selection(); } }
                 }
                 SettingRow {
                     label: root.lang-en ? "Saved logins" : "已保存身份";
                     desc: root.lang-en ? "Logins shared by several connections." : "多个连接共用的登录身份。";
-                    Switch { on: root.backup-credentials; toggled(v) => { root.backup-credentials = v; } }
+                    Switch { on: root.backup-credentials; toggled(v) => { root.backup-credentials = v; root.save-backup-selection(); } }
                 }
                 SettingRow {
                     label: root.lang-en ? "Quick commands" : "快捷命令";
-                    Switch { on: root.backup-quick; toggled(v) => { root.backup-quick = v; } }
+                    Switch { on: root.backup-quick; toggled(v) => { root.backup-quick = v; root.save-backup-selection(); } }
                 }
                 SettingRow {
                     label: root.lang-en ? "Preferences" : "偏好设置";
                     desc: root.lang-en
                         ? "Appearance, terminal, input and other settings. Folders, window size and custom wallpaper files stay on this computer."
                         : "外观、终端、输入等设置。本机文件夹路径、窗口大小和自定义壁纸文件不会备份。";
-                    Switch { on: root.backup-prefs; toggled(v) => { root.backup-prefs = v; } }
+                    Switch { on: root.backup-prefs; toggled(v) => { root.backup-prefs = v; root.save-backup-selection(); } }
                 }
                 SettingRow {
                     label: root.lang-en ? "Include passwords and keys" : "包含密码和私钥";

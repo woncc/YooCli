@@ -353,6 +353,7 @@ fn create(
         on_add_output_highlight_rule => invoke_add_output_highlight_rule(p0, p1, p2, p3, p4),
         on_add_update_mirror => invoke_add_update_mirror(p0),
         on_add_wsl_profile => invoke_add_wsl_profile(p0, p1, p2),
+        on_save_backup_selection => invoke_save_backup_selection(),
         on_backup_export_file => invoke_backup_export_file(),
         on_backup_export_webdav => invoke_backup_export_webdav(),
         on_backup_page_opened => invoke_backup_page_opened(),

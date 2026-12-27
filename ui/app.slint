@@ -1380,6 +1380,7 @@ export component AppWindow inherits Window {
     callback webdav-upload(string, string);
     callback webdav-download(string, bool);
     // Backup & restore (#604).
+    callback save-backup-selection();
     in-out property <bool> backup-connections: true;
     in-out property <bool> backup-credentials: true;
     in-out property <bool> backup-quick: true;
@@ -6872,6 +6873,7 @@ export component AppWindow inherits Window {
                     webdav-remote-path <=> root.webdav-remote-path;
                     webdav-accept-invalid-certs <=> root.webdav-accept-invalid-certs;
                     webdav-status <=> root.webdav-status;
+                    save-backup-selection => { root.save-backup-selection(); }
                     backup-connections <=> root.backup-connections;
                     backup-credentials <=> root.backup-credentials;
                     backup-quick <=> root.backup-quick;
