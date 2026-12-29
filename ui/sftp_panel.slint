@@ -2702,7 +2702,7 @@ export component SftpPanel inherits Rectangle {
                 // still spans the directory tree too.
                 Rectangle {
                     visible: root.dual;
-                    height: 28px;
+                    height: root.dual ? 28px : 0px; clip: true;
                     background: Theme.bg-panel-alt;
                     HorizontalLayout {
                         padding-left: 6px;
@@ -2876,7 +2876,7 @@ export component SftpPanel inherits Rectangle {
                         }
                     }
                 }
-                Rectangle { visible: root.dual; height: 1px; background: Theme.border-subtle; }
+                Rectangle { visible: root.dual; height: root.dual ? 1px : 0px; background: Theme.border-subtle; }
 
                 // Remote name filter: mirrors the local pane's row so both
                 // listings start at the same height. Rust filters the unfiltered
