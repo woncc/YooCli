@@ -235,7 +235,7 @@ fn titles_and_later_foreign_osc7_cannot_rebind_the_initial_hostname() {
     assert_eq!(tracker.feed("\x1b]0;root@other: /wrong\x07"), None);
     assert_eq!(
         tracker.feed("\x1b]7;file://other.local/explicit\x07"),
-        Some("/explicit".into())
+        None
     );
     tracker.input(b"\r");
     assert_eq!(tracker.feed("\x1b]2;root@other.local: /wrong\x07"), None);
@@ -559,4 +559,15 @@ fn a_prompt_redrawn_by_ctrl_c_does_not_report_the_same_directory_again() {
     // A different directory after a cancel is still followed.
     tracker.input(b"\x03");
     assert_eq!(tracker.feed(&prompt("/srv")), Some("/srv".into()));
+}
+
+#[test]
+fn multiplexers_require_complete_local_frames_and_restore_outer_cwd() {
+    for prefix in ["\x1bPtmux;\x1b", "\x1bP"] {
+        assert_every_utf8_split(&format!("{prefix}\x1b]7;file://host/tmp%20work\x07\x1b\\"), "/tmp work");
+        let mut t = ready_for_title();
+        assert_eq!(t.feed(&format!("{prefix}\x1b]7;file://foreign/tmp\x07\x1b\\")), None);
+        assert_eq!(t.feed(LOGIN_CWD), Some("/home/asus".into()));
+    }
+    assert_every_utf8_split("\x1bPtmux;\x1b\x1b]7;file://host/tmp\x1b\x1b\\\x1b\\", "/tmp");
 }

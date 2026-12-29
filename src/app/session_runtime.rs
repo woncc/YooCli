@@ -79,6 +79,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
             initial_cols,
             initial_rows,
             process_detail,
+            ctx.sftp_follow_cd.clone(),
         ),
         SessionKind::Serial => crate::terminal::serial::spawn_serial_session(
             ctx.runtime.handle(),

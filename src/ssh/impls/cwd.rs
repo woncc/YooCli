@@ -8,6 +8,8 @@
 
 pub(super) struct CwdTracker {
     osc: OscReader,
+    pub(super) login_pid: Option<u32>,
+    pub(super) generation: u64,
     host: Option<String>,
     authoritative: bool,
     title_fallback: bool,
@@ -22,6 +24,8 @@ impl CwdTracker {
         Self {
             osc: OscReader::default(),
             host: None,
+            login_pid: None,
+            generation: 0,
             authoritative: false,
             title_fallback,
             last: None,
@@ -34,6 +38,7 @@ impl CwdTracker {
         // starts a new prompt cycle; until then a real OSC 7 remains authoritative.
         // Only the last such key counts: Ctrl+C then Enter is a submission.
         if let Some(&key) = bytes.iter().rev().find(|byte| matches!(byte, b'\r' | b'\n' | 3)) {
+            self.generation += 1;
             self.authoritative = false;
             self.cancelled = key == 3;
         }
@@ -43,7 +48,14 @@ impl CwdTracker {
         let mut reported = None;
         for byte in text.bytes() {
             let path = match self.osc.feed(byte) {
+                Some(Notification::Login(pid)) if self.host.is_none() && self.login_pid.is_none() => {
+                    self.login_pid = Some(pid);
+                    continue;
+                }
                 Some(Notification::Cwd { host, path }) => {
+                    if self.host.as_deref().is_some_and(|expected| !same_host(&host, expected)) {
+                        continue;
+                    }
                     // The first login hook identifies the SFTP host. A later
                     // nested SSH must not rebind the title fallback's host.
                     if self.host.is_none() && !host.is_empty() {
@@ -71,6 +83,7 @@ impl CwdTracker {
             if self.cancelled && self.last.as_deref() == Some(path.as_str()) {
                 continue;
             }
+            self.generation += 1;
             self.last = Some(path.clone());
             reported = Some(path);
         }
@@ -79,6 +92,7 @@ impl CwdTracker {
 }
 
 enum Notification {
+    Login(u32),
     Cwd { host: String, path: String },
     RootTitle { host: String, path: String },
 }
@@ -130,6 +144,8 @@ enum State {
     Escape,
     Osc,
     OscEscape,
+    Dcs,
+    DcsEscape,
     IgnoredString,
     IgnoredStringEscape,
 }
@@ -164,7 +180,8 @@ impl OscReader {
                         self.overflow = false;
                         State::Osc
                     }
-                    b'P' | b'X' | b'^' | b'_' => State::IgnoredString,
+                    b'P' => { self.overflow = false; State::Dcs },
+                    b'X' | b'^' | b'_' => State::IgnoredString,
                     0x1b => State::Escape,
                     _ => State::Ground,
                 };
@@ -175,6 +192,25 @@ impl OscReader {
                 _ if self.content.len() < 16 * 1024 => self.content.push(byte),
                 _ => self.overflow = true,
             },
+            State::Dcs if byte == 0x1b => self.state = State::DcsEscape,
+            State::Dcs | State::DcsEscape => {
+                if matches!(self.state, State::DcsEscape) {
+                    if byte == b'\\' {
+                        self.state = State::Ground;
+                        if self.overflow { return None; }
+                        // Require exactly one framed OSC. tmux doubles each inner ESC.
+                        let body = self.content.strip_prefix(b"tmux;\x1b\x1b]")
+                            .or_else(|| self.content.strip_prefix(b"\x1b]"))?;
+                        let inner = body.strip_suffix(b"\x07")
+                            .or_else(|| body.strip_suffix(b"\x1b\x1b\\"))?;
+                        if inner.iter().any(|b| b.is_ascii_control()) { return None; }
+                        return parse_notification(inner).filter(|n| !matches!(n, Notification::Login(_)));
+                    }
+                    self.state = State::Dcs;
+                    if self.content.len() < 16384 { self.content.push(0x1b); } else { self.overflow = true; }
+                }
+                if self.content.len() < 16384 { self.content.push(byte); } else { self.overflow = true; }
+            }
             State::IgnoredString if byte == 0x1b => self.state = State::IgnoredStringEscape,
             State::IgnoredStringEscape => {
                 self.state = match byte {
@@ -200,6 +236,9 @@ impl OscReader {
 
 fn parse_notification(content: &[u8]) -> Option<Notification> {
     let text = std::str::from_utf8(content).ok()?;
+    if let Some(pid) = text.strip_prefix("698;") {
+        return pid.parse().ok().filter(|v| *v > 1).map(Notification::Login);
+    }
     if let Some(title) = text.strip_prefix("0;").or_else(|| text.strip_prefix("2;")) {
         parse_root_title(title)
     } else {

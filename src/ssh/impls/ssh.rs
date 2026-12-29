@@ -250,7 +250,7 @@ macro_rules! prompt_setup_head {
 }
 macro_rules! prompt_setup_tail {
     () => {
-        "__cl=\"$(fc -ln -1 2>/dev/null)\"; printf \"\\033]699;ready\\007\"; __ms7'"
+        "__cl=\"$(fc -ln -1 2>/dev/null)\"; printf \"\\033]699;ready\\007\\033]698;$$\\007\"; __ms7'"
     };
 }
 /// zsh: precmd hook plus default bindings for keys left unbound (#519).
@@ -364,6 +364,27 @@ where
     F: std::future::Future<Output = T>,
 {
     tokio::time::timeout(timeout, future).await
+}
+
+// A shell without our hook may be running behind an attached multiplexer.
+// Never inject commands into its PTY. Only a decimal PID enters this script.
+async fn nested_cwd(handle: &Arc<tokio::sync::Mutex<Handle<ClientHandler>>>, pid: u32) -> Option<String> {
+    let command = format!("p={pid}\n{}", include_str!("nested_cwd.sh"));
+    let channel = handle.lock().await.channel_open_session().await.ok()?;
+    channel.exec(true, command.as_bytes()).await.ok()?;
+    let mut channel = channel;
+    let mut buf = Vec::new();
+    while let Some(msg) = channel.wait().await {
+        match msg {
+            ChannelMsg::Data { data } if buf.len() + data.len() <= 16384 => buf.extend_from_slice(&data),
+            ChannelMsg::Data { .. } | ChannelMsg::Failure => return None,
+            ChannelMsg::Eof => break,
+            _ => {}
+        }
+    }
+    let text = std::str::from_utf8(&buf).ok()?;
+    let path = text.strip_prefix("YC:")?.strip_suffix('\n')?;
+    (path.starts_with('/') && !path.chars().any(char::is_control)).then(|| path.to_owned())
 }
 
 async fn open_auxiliary_channel(
@@ -1148,6 +1169,7 @@ pub fn spawn_session(
     initial_cols: u32,
     initial_rows: u32,
     process_detail: bool,
+    follow: Arc<AtomicBool>,
 ) -> (SessionHandle, UnboundedReceiver<SessionEvent>) {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<SessionCommand>();
     let (evt_tx, evt_rx) = mpsc::unbounded_channel::<SessionEvent>();
@@ -1162,6 +1184,7 @@ pub fn spawn_session(
             initial_cols,
             initial_rows,
             process_detail,
+            follow,
         )
         .await
         {
@@ -2484,6 +2507,7 @@ async fn run_session(
     initial_cols: u32,
     initial_rows: u32,
     initial_process_detail: bool,
+    follow: Arc<AtomicBool>,
 ) -> Result<()> {
     let session_started = std::time::Instant::now();
     let _ = events.send(SessionEvent::Status(format!(
@@ -2847,6 +2871,7 @@ async fn run_session(
     let mut extended_decoder = crate::terminal::TerminalEncoding::new(&session.encoding);
     let terminal_encoder = crate::terminal::TerminalEncoding::new(&session.encoding);
     let mut trigger_engine = TriggerEngine::new(&session.triggers);
+    let mut fallback = tokio::task::JoinSet::new();
     let mut cwd_tracker = CwdTracker::new(prompt_setup_supported);
     let mut interrupt_epoch = 0u64;
 
@@ -2877,6 +2902,13 @@ async fn run_session(
     // --- Main pump ------------------------------------------------------
     loop {
         tokio::select! {
+            Some(result) = fallback.join_next(), if !fallback.is_empty() => {
+                if let Ok((generation, Some(path))) = result {
+                    if generation == cwd_tracker.generation && follow.load(Ordering::Relaxed) {
+                        let _ = events.send(SessionEvent::CwdChanged(path));
+                    }
+                }
+            }
             _ = async {
                 match inject_deadline {
                     Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -2932,6 +2964,7 @@ async fn run_session(
                     );
                     if !text.is_empty() {
                         if let Some(cwd) = cwd_tracker.feed(&text) {
+                            fallback.abort_all();
                             let _ = events.send(SessionEvent::CwdChanged(cwd));
                         }
                         let _ = events.send(SessionEvent::Output(text));
@@ -3002,6 +3035,17 @@ async fn run_session(
                             }
                         }
                         cwd_tracker.input(&bytes);
+                        if let Some(pid) = cwd_tracker.login_pid.filter(|_| follow.load(Ordering::Relaxed)
+                            && bytes.iter().any(|b| matches!(b, b'\r' | b'\n'))) {
+                            fallback.abort_all();
+                            let generation = cwd_tracker.generation;
+                            let transport = handle.clone();
+                            fallback.spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(420)).await;
+                                let path = tokio::time::timeout(std::time::Duration::from_secs(3), nested_cwd(&transport, pid)).await.ok().flatten();
+                                (generation, path)
+                            });
+                        }
                         let is_interrupt = input_contains_interrupt(&bytes);
                         let bytes = terminal_encoder.encode(&bytes);
                         if let Err(err) = channel.data(&bytes[..]).await {
@@ -3178,6 +3222,7 @@ async fn run_session(
                                     if !leftover.is_empty() {
                                         let text = terminal_decoder.decode(&leftover);
                                         if let Some(cwd) = cwd_tracker.feed(&text) {
+                            fallback.abort_all();
                                             let _ =
                                                 events.send(SessionEvent::CwdChanged(cwd));
                                         }
@@ -3272,6 +3317,7 @@ async fn run_session(
                         // after sudo discards our hook. Only complete control
                         // strings count; visible prompt text never does.
                         if let Some(cwd) = cwd_tracker.feed(&text) {
+                            fallback.abort_all();
                             let _ = events.send(SessionEvent::CwdChanged(cwd));
                         }
 
@@ -3303,6 +3349,7 @@ async fn run_session(
                     Some(ChannelMsg::ExtendedData { data, ext: _ }) => {
                         let text = extended_decoder.decode(&data);
                         if let Some(cwd) = cwd_tracker.feed(&text) {
+                            fallback.abort_all();
                             let _ = events.send(SessionEvent::CwdChanged(cwd));
                         }
                         for (response, append_enter) in trigger_engine.feed(&text) {
