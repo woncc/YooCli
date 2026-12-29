@@ -48,10 +48,8 @@ pub(super) fn clear_blue(win: &AppWindow) {
 
 fn mutate_tab(win: &AppWindow, tab_id: &str, mutator: impl Fn(&mut TabInfo)) {
     let tabs_rc = win.get_tabs();
-    let tabs = tabs_rc
-        .as_any()
-        .downcast_ref::<VecModel<TabInfo>>()
-        .expect("tabs model must be a VecModel");
+    // A new window may publish its active id before installing the model.
+    let Some(tabs) = tabs_rc.as_any().downcast_ref::<VecModel<TabInfo>>() else { return };
 
     for i in 0..tabs.row_count() {
         if let Some(mut row) = tabs.row_data(i) {

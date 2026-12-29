@@ -14,12 +14,17 @@ use slint::{ComponentHandle, LogicalPosition, ModelRc};
 
 slint::slint! {
     import { SftpPanel, SftpEntry, SftpPlaceRow } from "../ui/sftp_panel.slint";
-    import { PageTrack } from "../ui/widgets.slint";
+    import { PageTrack, StripBudget } from "../ui/widgets.slint";
+    import { Theme } from "../ui/theme.slint";
     export { SftpEntry }
 
     export component DragFixture inherits Window {
         preferred-width: 720px; preferred-height: 520px;
         in property <[SftpEntry]> items;
+        public function mac-command(pressed: bool) {
+            Theme.is-mac = true;
+            Theme.file-primary = pressed;
+        }
         in-out property <string> moved-path;
         in-out property <string> moved-dir;
         in-out property <bool> moved-selection;
@@ -40,6 +45,9 @@ slint::slint! {
         }
 
         in-out property <string> actions;
+        public pure function tier(space: length) -> int {
+            return StripBudget.level(space, 120px, 100px, 70px, 80px, 40px, 140px, 110px);
+        }
         in-out property <float> position: 0.5;
         in-out property <int> seeks;
         PageTrack {
@@ -113,6 +121,11 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
         let ui = DragFixture::new().unwrap();
+
+        for (index, edge) in [120., 220., 290., 370., 410., 550., 660.].into_iter().enumerate() {
+            assert_eq!(ui.invoke_tier(edge - 1.), index as i32 + 1);
+            assert_eq!(ui.invoke_tier(edge), index as i32 + 2);
+        }
 
         // src (dir, row 0), logs (dir, row 1), notes.txt (file, row 2).
         ui.set_items(rows(vec![
@@ -262,6 +275,14 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         release(Key::Control);
         assert_eq!(ui.get_clicked_row(), 1);
 
+        click(145., y);
+        ui.set_actions("".into());
+        ui.invoke_mac_command(true);
+        press(Key::Backspace);
+        release(Key::Backspace);
+        ui.invoke_mac_command(false);
+        assert_eq!(ui.get_actions(), "/srv/src");
+
         click(510., 202.);
         assert_eq!(ui.get_seeks(), 0);
         click(510., 300.);
@@ -274,6 +295,14 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
             position: LogicalPosition::new(510., 245.), button: PointerEventButton::Left,
         });
         assert!((ui.get_position() - 0.7).abs() < 0.001);
+        let position = LogicalPosition::new(510., 125.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        assert!((ui.get_position() - 0.6).abs() < 0.001);
+        std::thread::sleep(std::time::Duration::from_millis(430));
+        slint::platform::update_timers_and_animations();
+        assert!(ui.get_position() < 0.6);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
     })
     .join()
     .unwrap();

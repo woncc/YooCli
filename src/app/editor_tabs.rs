@@ -286,7 +286,7 @@ pub(super) fn wire_editor_tabs(
                             title: name,
                             kind: "editor".into(),
                             notice: 0,
-                disconnected: false,
+                            disconnected: false,
                             connected: true,
                             local: false,
                         });

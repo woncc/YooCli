@@ -484,6 +484,22 @@ export component DockExpandButton inherits Rectangle {
     }
 }
 
+// Each cost includes the gap before the entire group. Hidden groups never
+// contribute a partially visible control or change the width measurement.
+export global StripBudget {
+    public pure function level(space: length, layout: length, sync: length, counts: length,
+                               grid: length, state: length, target: length, protocol: length) -> int {
+        let a = space - layout;
+        let b = a - sync;
+        let c = b - counts;
+        let d = c - grid;
+        let e = d - state;
+        let f = e - target;
+        return a < 0px ? 1 : b < 0px ? 2 : c < 0px ? 3 : d < 0px ? 4
+            : e < 0px ? 5 : f < 0px ? 6 : f < protocol ? 7 : 8;
+    }
+}
+
 // Shared desktop track. A press is either a drag or a page gesture, never both.
 export component PageTrack inherits TouchArea {
     in property <length> top;

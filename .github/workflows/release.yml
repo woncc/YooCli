@@ -78,6 +78,8 @@ jobs:
         run: |
           cargo --config 'profile.dev.package."*".opt-level=0' test --locked --test ui_font_render -- --nocapture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo --config 'profile.dev.package."*".opt-level=0' test --locked --test ui_sftp_remote_drag --test ui_terminal_key_routing -- --nocapture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:YOOCLI_FONT_TRACE")) { throw "Missing software font trace" }
           cargo --config 'profile.dev.package."*".opt-level=0' test --locked --test ui_hint_popup -- shift_insert --nocapture
       - uses: actions/upload-artifact@v4

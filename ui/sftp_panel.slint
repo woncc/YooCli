@@ -597,7 +597,7 @@ component LocalPane inherits Rectangle {
     local-keys := FocusScope {
         width: 0px; height: 0px;
         key-pressed(e) => {
-            let chord = e.modifiers.control || e.modifiers.meta;
+            let chord = (e.modifiers.control || Theme.file-primary) || e.modifiers.meta;
             let valid = root.selected-row >= 0 && root.selected-row < root.entries.length;
             if e.text == Key.F5 && !chord && !e.modifiers.alt { root.refresh(); return accept; }
             if !chord && !e.modifiers.alt && (e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.PageUp || e.text == Key.PageDown) {
@@ -605,11 +605,16 @@ component LocalPane inherits Rectangle {
                     let page = max(1, floor(local-scroll.visible-height / 24px));
                     let step = e.text == Key.PageUp || e.text == Key.PageDown ? page : 1;
                     let next = clamp(root.selected-row + (e.text == Key.UpArrow || e.text == Key.PageUp ? -step : step), 0, root.entries.length - 1);
-                    if e.modifiers.shift && root.select-anchor >= 0 { root.select-range(root.select-anchor, next); }
+                    if (e.modifiers.shift || Theme.file-shift) && root.select-anchor >= 0 { root.select-range(root.select-anchor, next); }
                     else { root.select-anchor = next; if root.selected-count > 0 { root.check-all(false); } }
                     root.selected-row = next;
                     let top = next * 24px;
-                    local-scroll.content-y = min(0px, clamp(local-scroll.content-y, -top, max(-top, local-scroll.visible-height - top - 24px)));
+                    if e.text == Key.PageUp || e.text == Key.PageDown {
+                        let delta = (e.text == Key.PageUp ? page : -page) * 24px;
+                        local-scroll.content-y = clamp(local-scroll.content-y + delta, min(0px, local-scroll.visible-height - local-scroll.content-height), 0px);
+                    } else {
+                        local-scroll.content-y = min(0px, clamp(local-scroll.content-y, -top, max(-top, local-scroll.visible-height - top - 24px)));
+                    }
                 }
                 return accept;
             }
@@ -620,16 +625,16 @@ component LocalPane inherits Rectangle {
                 }
                 return accept;
             }
-            if e.text == Key.Delete || (Theme.is-mac && e.modifiers.meta && e.text == Key.Backspace) {
+            if e.text == Key.Delete || (Theme.is-mac && (e.modifiers.control || Theme.file-primary) && e.text == Key.Backspace) {
                 if valid || root.selected-count > 0 { root.file-action("delete", valid ? root.entries[root.selected-row].full-path : ""); }
                 return accept;
             }
-            if chord && !e.modifiers.alt && !e.modifiers.shift {
+            if chord && !e.modifiers.alt && !(e.modifiers.shift || Theme.file-shift) {
                 if e.text == "a" || e.text == "A" { root.check-all(root.selected-count < root.entries.length); return accept; }
                 if e.text == "c" || e.text == "C" { root.file-action("copy", valid ? root.entries[root.selected-row].full-path : ""); return accept; }
                 if e.text == "v" || e.text == "V" { root.file-action("paste", ""); return accept; }
             }
-            if e.text == Key.Backspace && !e.modifiers.control && !e.modifiers.meta && !e.modifiers.shift && !e.modifiers.alt {
+            if e.text == Key.Backspace && !(e.modifiers.control || Theme.file-primary) && !e.modifiers.meta && !(e.modifiers.shift || Theme.file-shift) && !e.modifiers.alt {
                 if root.path != "/" && root.path != "" { root.up(); }
                 return accept;
             }
@@ -1133,8 +1138,8 @@ component LocalPane inherits Rectangle {
                                 if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
                                     local-keys.focus();
                                     root.shift-click-pending = false;
-                                    if !ev.modifiers.shift && (ev.modifiers.control || ev.modifiers.meta) {
-                                        if root.selected-count == 0 && root.selected-row >= 0 && root.selected-row != i { root.toggle-select(root.selected-row); }
+                                    if !(ev.modifiers.shift || Theme.file-shift) && ((ev.modifiers.control || Theme.file-primary) || ev.modifiers.meta) {
+                                        if root.selected-count == 0 && root.selected-row >= 0 { root.toggle-select(root.selected-row); }
                                         root.toggle-select(i);
                                         root.select-anchor = i;
                                         root.shift-click-pending = true;
@@ -1142,7 +1147,7 @@ component LocalPane inherits Rectangle {
                                 }
                                 if (ev.kind == PointerEventKind.down
                                         && ev.button == PointerEventButton.left
-                                        && ev.modifiers.shift) {
+                                        && (ev.modifiers.shift || Theme.file-shift)) {
                                     root.shift-click-pending = true;
                                     root.select-range(root.select-anchor < 0 ? i : root.select-anchor, i);
                                     if (root.select-anchor < 0) { root.select-anchor = i; }
@@ -1188,7 +1193,7 @@ component LocalPane inherits Rectangle {
                                         }
                                         if (ev.kind == PointerEventKind.down
                                                 && ev.button == PointerEventButton.left
-                                                && ev.modifiers.shift) {
+                                                && (ev.modifiers.shift || Theme.file-shift)) {
                                             root.shift-click-pending = true;
                                             root.select-range(root.select-anchor < 0 ? i : root.select-anchor, i);
                                             if (root.select-anchor < 0) { root.select-anchor = i; }
@@ -1620,8 +1625,6 @@ export component SftpPanel inherits Rectangle {
     callback paste-upload(string /* remote dir */);
     // The keymap (src/app/shortcuts.rs): which app action a key is, "" if none.
     callback match-shortcut(string, bool, bool, bool, bool) -> string;
-    // A key the file list does not handle, for the terminal (focus moves back).
-    callback forward-key(string, bool /* ctrl */, bool /* alt */, bool /* shift */);
     // Split view: local pane + two-way transfers (the panel forwards these to
     // the app shell, which owns the local filesystem side).
     callback toggle-dual();
@@ -2551,13 +2554,13 @@ export component SftpPanel inherits Rectangle {
                     property <int> cursor: -1;
                     key-pressed(e) => {
                         if e.text == Key.F5 { root.refresh(root.current-path); return accept; }
-                        if e.text == Key.Delete || (Theme.is-mac && e.modifiers.meta && e.text == Key.Backspace) {
+                        if e.text == Key.Delete || (Theme.is-mac && (e.modifiers.control || Theme.file-primary) && e.text == Key.Backspace) {
                             if root.selected-count > 0 { root.delete-selected(); }
                             else if root.selected-row >= 0 && root.selected-row < root.entries.length { root.delete(root.entries[root.selected-row].full-path); }
                             return accept;
                         }
-                        if e.text == Key.Backspace && !e.modifiers.meta && !e.modifiers.control { root.navigate(".."); return accept; }
-                        if root.tree-nodes.length == 0 || e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return reject; }
+                        if e.text == Key.Backspace && !e.modifiers.meta && !(e.modifiers.control || Theme.file-primary) { root.navigate(".."); return accept; }
+                        if root.tree-nodes.length == 0 || (e.modifiers.control || Theme.file-primary) || e.modifiers.alt || e.modifiers.meta { return reject; }
                         if e.text == Key.Return && self.cursor >= 0 && self.cursor < root.tree-nodes.length {
                             root.tree-expand(root.tree-nodes[self.cursor].path);
                             return accept;
@@ -3163,7 +3166,7 @@ export component SftpPanel inherits Rectangle {
                         x: 0; y: 0;
                         width: 0; height: 0;
                         key-pressed(event) => {
-                            let chord = event.modifiers.control || event.modifiers.meta;
+                            let chord = (event.modifiers.control || Theme.file-primary) || event.modifiers.meta;
                             let valid = root.selected-row >= 0 && root.selected-row < root.entries.length;
                             if event.text == Key.F5 && !chord && !event.modifiers.alt { root.refresh(root.current-path); return accept; }
                             if !chord && !event.modifiers.alt && (event.text == Key.UpArrow || event.text == Key.DownArrow || event.text == Key.PageUp || event.text == Key.PageDown) {
@@ -3171,11 +3174,16 @@ export component SftpPanel inherits Rectangle {
                                     let page = max(1, floor(remote-scroll.visible-height / 24px));
                                     let step = event.text == Key.PageUp || event.text == Key.PageDown ? page : 1;
                                     let next = clamp(root.selected-row + (event.text == Key.UpArrow || event.text == Key.PageUp ? -step : step), 0, root.entries.length - 1);
-                                    if event.modifiers.shift && root.select-anchor >= 0 { root.select-range(root.select-anchor, next); }
+                                    if (event.modifiers.shift || Theme.file-shift) && root.select-anchor >= 0 { root.select-range(root.select-anchor, next); }
                                     else { root.select-anchor = next; if root.selected-count > 0 { root.check-all(false); } }
                                     root.selected-row = next;
                                     let top = next * 24px;
-                                    remote-scroll.content-y = min(0px, clamp(remote-scroll.content-y, -top, max(-top, remote-scroll.visible-height - top - 24px)));
+                                    if event.text == Key.PageUp || event.text == Key.PageDown {
+                                        let delta = (event.text == Key.PageUp ? page : -page) * 24px;
+                                        remote-scroll.content-y = clamp(remote-scroll.content-y + delta, min(0px, remote-scroll.visible-height - remote-scroll.content-height), 0px);
+                                    } else {
+                                        remote-scroll.content-y = min(0px, clamp(remote-scroll.content-y, -top, max(-top, remote-scroll.visible-height - top - 24px)));
+                                    }
                                 }
                                 return accept;
                             }
@@ -3197,24 +3205,24 @@ export component SftpPanel inherits Rectangle {
                                 // A bare modifier: wait for the chord.
                                 accept
                             } else if (event.text == Key.Backspace
-                                    && !event.modifiers.control && !event.modifiers.meta
-                                    && !event.modifiers.alt && !event.modifiers.shift) {
+                                    && !(event.modifiers.control || Theme.file-primary) && !event.modifiers.meta
+                                    && !event.modifiers.alt && !(event.modifiers.shift || Theme.file-shift)) {
                                 // Only this list owns plain Backspace. Never pass it
                                 // through to the shell, even at the remote root.
                                 if (root.current-path != "/" && root.current-path != "") {
                                     root.navigate("..");
                                 }
                                 accept
-                            } else if (root.match-shortcut(event.text, event.modifiers.control,
+                            } else if (root.match-shortcut(event.text, (event.modifiers.control || Theme.file-primary),
                                         event.modifiers.meta, event.modifiers.alt,
-                                        event.modifiers.shift) == "paste"
-                                    || (event.modifiers.control && !event.modifiers.alt
+                                        (event.modifiers.shift || Theme.file-shift)) == "paste"
+                                    || ((event.modifiers.control || Theme.file-primary) && !event.modifiers.alt
                                         && (event.text == "v" || event.text == "V"))) {
                                 root.paste-upload(root.current-path);
                                 accept
                             } else if ((event.text == "c" || event.text == "C")
-                                    && (Theme.is-mac ? event.modifiers.meta : event.modifiers.control)
-                                    && !event.modifiers.alt && !event.modifiers.shift) {
+                                    && (event.modifiers.control || Theme.file-primary)
+                                    && !event.modifiers.alt && !(event.modifiers.shift || Theme.file-shift)) {
                                 // Cmd/Ctrl+C copies remote entries within the app
                                 // (#611): the checked set, else the highlighted row.
                                 if (root.selected-count > 0) {
@@ -3224,17 +3232,17 @@ export component SftpPanel inherits Rectangle {
                                 }
                                 accept
                             } else if ((event.text == "a" || event.text == "A")
-                                    && (Theme.is-mac ? event.modifiers.meta : event.modifiers.control)
-                                    && !event.modifiers.alt && !event.modifiers.shift) {
+                                    && (event.modifiers.control || Theme.file-primary)
+                                    && !event.modifiers.alt && !(event.modifiers.shift || Theme.file-shift)) {
                                 // Ctrl+A (Cmd+A on macOS) checks every row, or clears
                                 // them when all are already checked (#566).
                                 root.check-all(root.entries.length == 0
                                     || root.selected-count < root.entries.length);
                                 accept
                             } else if ((event.text == Key.Delete
-                                        || (Theme.is-mac && event.modifiers.meta && event.text == Key.Backspace))
-                                    && !event.modifiers.control && !event.modifiers.alt
-                                    && !event.modifiers.shift) {
+                                        || (Theme.is-mac && (event.modifiers.control || Theme.file-primary) && event.text == Key.Backspace))
+                                    && !event.modifiers.meta && !event.modifiers.alt
+                                    && !(event.modifiers.shift || Theme.file-shift)) {
                                 // Del (Cmd+Backspace on macOS) deletes the checked
                                 // entries, else the highlighted row, after the
                                 // usual confirmation (#531).
@@ -3362,8 +3370,8 @@ export component SftpPanel inherits Rectangle {
                                         if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
                                             file-keys.focus();
                                             root.shift-click-pending = false;
-                                            if !ev.modifiers.shift && (ev.modifiers.control || ev.modifiers.meta) {
-                                                if root.selected-count == 0 && root.selected-row >= 0 && root.selected-row != i { root.toggle-select(root.selected-row); }
+                                            if !(ev.modifiers.shift || Theme.file-shift) && ((ev.modifiers.control || Theme.file-primary) || ev.modifiers.meta) {
+                                                if root.selected-count == 0 && root.selected-row >= 0 { root.toggle-select(root.selected-row); }
                                                 root.toggle-select(i);
                                                 root.select-anchor = i;
                                                 root.shift-click-pending = true;
@@ -3371,7 +3379,7 @@ export component SftpPanel inherits Rectangle {
                                         }
                                         if (ev.kind == PointerEventKind.down
                                                 && ev.button == PointerEventButton.left
-                                                && ev.modifiers.shift) {
+                                                && (ev.modifiers.shift || Theme.file-shift)) {
                                             root.shift-click-pending = true;
                                             root.select-range(root.select-anchor < 0 ? i : root.select-anchor, i);
                                             if (root.select-anchor < 0) { root.select-anchor = i; }
@@ -3428,7 +3436,7 @@ export component SftpPanel inherits Rectangle {
                                                 }
                                                 if (ev.kind == PointerEventKind.down
                                                         && ev.button == PointerEventButton.left
-                                                        && ev.modifiers.shift) {
+                                                        && (ev.modifiers.shift || Theme.file-shift)) {
                                                     root.shift-click-pending = true;
                                                     root.select-range(root.select-anchor < 0 ? i : root.select-anchor, i);
                                                     if (root.select-anchor < 0) { root.select-anchor = i; }

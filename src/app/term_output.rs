@@ -324,6 +324,23 @@ pub(super) fn request_tab_render(
     // Never call invoke_from_event_loop from inside a UI callback — that
     // deadlocks Slint (opening a second tab then froze the whole app).
     if slint::invoke_from_event_loop(move || {
+        // Only the live-output pump uses this entry point. Coalesce with its
+        // existing UI dispatch, never with synthetic status messages or repaints.
+        if let Some(w) = weak2.upgrade() {
+            if w.get_tab_alerts() && w.get_active_tab_id().as_str() != tid {
+                let notice = w.get_tabs().iter()
+                    .find(|t| t.id.as_str() == tid && t.connected && t.notice >= 0)
+                    .map(|t| t.notice);
+                if let Some(notice) = notice {
+                    let mut last = gate2.last_notice.lock().unwrap();
+                    if notice == 0 || last.is_none_or(|t| t.elapsed().as_millis() >= 850) {
+                        *last = Some(std::time::Instant::now());
+                        drop(last);
+                        super::session_event::tab_notice(&w, &tid, 1);
+                    }
+                }
+            }
+        }
         run_coalesced_tab_render(&weak2, &tid, &bufs2, gate2);
     })
     .is_err()

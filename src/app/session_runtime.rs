@@ -151,7 +151,6 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
             let mut ingested_since_checkpoint = 0usize;
             // Tracks the worker's latest `Ctrl+C` (`0x03`) fence observed in
             // FIFO order alongside `SessionEvent::Output`.
-            let mut last_pulse: Option<std::time::Instant> = None;
             let mut current_interrupt_epoch = 0u64;
             loop {
                 // Block for the first event, then sweep up everything else that's
@@ -294,8 +293,6 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                 let latest_batch_interrupt_epoch =
                     latest_interrupt_epoch_in_batch(&ui_batch, current_interrupt_epoch);
                 let has_immediate_ui_events = ui_batch.iter().any(event_requires_immediate_ui);
-                let pulse = remaining_output_bytes > 0 && last_pulse.is_none_or(|t| t.elapsed().as_millis() >= 850);
-                if pulse { last_pulse = Some(std::time::Instant::now()); }
                 let mut dirty_since_request = false;
                 let mut ui_only: Vec<SessionEvent> = Vec::with_capacity(ui_batch.len());
                 for evt in ui_batch {
@@ -350,7 +347,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                         request_tab_render(rt.window.clone(), &tab_id_pump, &rt.bufs, &rt.gates);
                 }
 
-                if ui_only.is_empty() && !pulse {
+                if ui_only.is_empty() {
                     continue;
                 }
 
@@ -382,7 +379,6 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                                 &rt_evt.net_hist,
                             );
                         }
-                        if pulse { super::session_event::tab_notice(&win, &tid, 1); }
                     }
                 });
             }

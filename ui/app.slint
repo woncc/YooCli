@@ -26,7 +26,7 @@ import { RecentSession } from "recents.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
 import { ConfirmDialog, DangerButton } from "confirm_dialog.slint";
 import { ModalLayer, ModalKind } from "modal.slint";
-import { LabeledInput, PrimaryButton, GhostButton, DockExpandButton, IconButton, ToolStrip } from "widgets.slint";
+import { LabeledInput, PrimaryButton, GhostButton, DockExpandButton, IconButton, ToolStrip, StripBudget } from "widgets.slint";
 import { TerminalView, TermSpan, TermMatch, FindStatus, QuickCmd, QuickDockPanel, CredChoice } from "terminal_view.slint";
 import { SftpEntry, SftpTreeNode, TunnelInfo } from "sftp_panel.slint";
 import { TerminalView, TermSpan, TermMatch, QuickCmd, QuickDockPanel } from "terminal_view.slint";
@@ -995,6 +995,8 @@ export component AppWindow inherits Window {
     // cursor blink so an idle background window stops repainting (#127).
     in-out property <bool> window-focused <=> Theme.window-focused;
     // macOS flag — Rust sets it so shortcuts switch to Cmd (⌘) there (#158).
+    in-out property <bool> file-primary <=> Theme.file-primary;
+    in-out property <bool> file-shift <=> Theme.file-shift;
     in-out property <bool> is-mac <=> Theme.is-mac;
     in property <bool> is-windows: false;
     in property <string> active-renderer;
@@ -1742,6 +1744,8 @@ export component AppWindow inherits Window {
     in-out property <string> dialog-test-status;
 
     // Delete-confirmation modal state (#28).
+    in-out property <bool> confirm-delete-local: false;
+    callback finish-local-delete(bool);
     in-out property <bool> confirm-delete-open: false;
     in-out property <bool> confirm-delete-batch: false;   // delete checked entries (#100)
     in-out property <string> confirm-delete-tab;
@@ -2961,13 +2965,11 @@ export component AppWindow inherits Window {
                     property <length> gap: 4px;
                     property <length> limit: self.width - self.gap;
                     property <bool> current: root.focus-id == root.active-tab-id;
-                    property <length> after-command: limit - command.width - gap;
-                    property <length> after-layout: after-command - quad.x - quad.width;
-                    property <length> after-sync: after-layout - scope.width - sync-button.width - 2 * gap;
-                    property <length> after-counts: after-sync - counts.width - gap;
-                    property <length> after-grid: after-counts - (root.show-grid ? size-reading.width + cursor-reading.width + 2 * gap : 0px);
-                    property <length> after-state: after-grid - connection.width - gap;
-                    property <bool> controls-fit: after-sync >= 0px;
+                    property <int> tier: StripBudget.level(limit - command.width - gap,
+                        quad.x + quad.width, scope.width + sync-button.width + 2 * gap,
+                        counts.width + gap, root.show-grid ? size-reading.width + cursor-reading.width + 2 * gap : 0px,
+                        connection.width + gap, address.width + gap, protocol.width + gap);
+                    property <bool> controls-fit: tier >= 3;
                     property <length> right-start: counts.visible ? counts.x : command.x;
                     command := FocusButton {
                         x: max(0px, (strip.controls-fit ? scope.x - strip.gap : strip.limit) - self.width);
@@ -2981,13 +2983,13 @@ export component AppWindow inherits Window {
                     connection := Text {
                         x: quad.x + quad.width + strip.gap;
                         text: strip.current ? root.focus-connection : "";
-                        width: self.preferred-width; visible: strip.after-state >= 0px;
+                        width: self.preferred-width; visible: strip.tier >= 6;
                         color: Theme.text-primary; font-size: 12px; vertical-alignment: center;
                     }
                     counts := Text {
                         x: (cursor-reading.visible ? size-reading.x : command.x) - strip.gap - self.width;
                         text: root.panes.length + (root.lang-en ? " panes " : "窗格 ") + root.terminals.length + (root.lang-en ? " sessions" : "会话");
-                        width: self.preferred-width; visible: strip.after-counts >= 0px;
+                        width: self.preferred-width; visible: strip.tier >= 4;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     size-reading := GridReading {
@@ -3000,7 +3002,7 @@ export component AppWindow inherits Window {
                     }
                     cursor-reading := GridReading {
                         x: command.x - strip.gap - self.width;
-                        visible: root.show-grid && strip.after-grid >= 0px;
+                        visible: root.show-grid && strip.tier >= 5;
                         repaint(x,y,w,h) => { root.repaint-reading(x,y,w,h); }
                         icon: "\u{E3B4}";
                         value: root.focus-grid.row + "," + root.focus-grid.col;
@@ -3008,22 +3010,22 @@ export component AppWindow inherits Window {
                     }
                     single := FocusButton {
                         x: strip.gap;
-                        visible: strip.after-layout >= 0px; label: "1"; available: root.terminals.length > 0;
+                        visible: strip.tier >= 2; label: "1"; available: root.terminals.length > 0;
                         clicked => { root.arrange-panes(1); }
                     }
                     side := FocusButton {
                         x: single.x + single.width + strip.gap;
-                        visible: strip.after-layout >= 0px; label: root.lang-en ? "Side" : "左右";
+                        visible: strip.tier >= 2; label: root.lang-en ? "Side" : "左右";
                         available: root.terminals.length >= 2; clicked => { root.arrange-panes(2); }
                     }
                     stack := FocusButton {
                         x: side.x + side.width + strip.gap;
-                        visible: strip.after-layout >= 0px; label: root.lang-en ? "Stack" : "上下";
+                        visible: strip.tier >= 2; label: root.lang-en ? "Stack" : "上下";
                         available: root.terminals.length >= 2; clicked => { root.arrange-panes(3); }
                     }
                     quad := FocusButton {
                         x: stack.x + stack.width + strip.gap;
-                        visible: strip.after-layout >= 0px; label: "2×2";
+                        visible: strip.tier >= 2; label: "2×2";
                         available: root.terminals.length >= 4; clicked => { root.arrange-panes(4); }
                     }
                     scope := FocusButton {
@@ -3042,13 +3044,13 @@ export component AppWindow inherits Window {
                     address := Text {
                         x: connection.x + connection.width + strip.gap;
                         text: !strip.current ? "" : root.mask-list && root.focus-target != "" ? "SSH ****@****" : root.focus-target;
-                        width: self.preferred-width; visible: connection.visible && !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
+                        width: self.preferred-width; visible: !root.sync-hint && strip.tier >= 7;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
-                    Text {
+                    protocol := Text {
                         x: address.x + address.width + strip.gap;
                         text: strip.current ? root.focus-info : "";
-                        width: self.preferred-width; visible: connection.visible && !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
+                        width: self.preferred-width; visible: !root.sync-hint && strip.tier >= 8;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     if root.sync-hint : Text {
@@ -3537,6 +3539,7 @@ export component AppWindow inherits Window {
                         // Confirm before deleting the checked entries (#100), reusing
                         // the delete-confirm dialog in batch mode.
                         sftp-delete-selected() => {
+                            root.confirm-delete-local = false;
                             root.confirm-delete-tab = term.id;
                             root.confirm-delete-batch = true;
                             root.confirm-delete-path = root.lang-en ? "the selected items" : "选中的项目";
@@ -3545,6 +3548,7 @@ export component AppWindow inherits Window {
                         // Gate delete behind an in-app confirmation (#28): stash the
                         // target and open the modal; the real delete fires on confirm.
                         sftp-delete(path) => {
+                            root.confirm-delete-local = false;
                             root.confirm-delete-tab = term.id;
                             root.confirm-delete-path = path;
                             root.confirm-delete-open = true;
@@ -6259,14 +6263,19 @@ export component AppWindow inherits Window {
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.delete-confirm;
         title: @tr("Confirm delete");
-        message: root.confirm-delete-batch
+        message: root.confirm-delete-local
+            ? (root.lang-en ? "Permanently delete these local items? This cannot be undone." : "永久删除以下本地项目？此操作不可撤销。")
+            : root.confirm-delete-batch
             ? (root.lang-en ? "Delete the checked items? This cannot be undone."
                             : "删除选中的多个项目?此操作不可撤销。")
             : @tr("Delete this item? This cannot be undone.");
         detail: root.confirm-delete-path;
         confirm-label: @tr("Delete");
         confirm => {
-            if (root.confirm-delete-batch) {
+            if root.confirm-delete-local {
+                root.finish-local-delete(true);
+                root.confirm-delete-local = false;
+            } else if (root.confirm-delete-batch) {
                 root.sftp-delete-selected(root.confirm-delete-tab);
                 root.confirm-delete-batch = false;
             } else {
@@ -6274,7 +6283,12 @@ export component AppWindow inherits Window {
             }
             root.confirm-delete-open = false;
         }
-        cancel => { root.confirm-delete-batch = false; root.confirm-delete-open = false; }
+        cancel => {
+            if root.confirm-delete-local { root.finish-local-delete(false); }
+            root.confirm-delete-local = false;
+            root.confirm-delete-batch = false;
+            root.confirm-delete-open = false;
+        }
     }
 
     // Multi-line paste can execute several shell commands at once. Keep the

@@ -257,6 +257,17 @@ pub(super) fn install_window_event_hook(
                             None => return EventResult::Propagate,
                         }
                     }
+                    // Pointer and accessibility events can carry updated modifier
+                    // flags without preceding physical modifier key presses.
+                    WEvent::ModifiersChanged(flags) => {
+                        if let Some(w) = weak.upgrade() {
+                            let state = flags.state();
+                            w.set_file_primary(if cfg!(target_os = "macos") {
+                                state.super_key()
+                            } else { state.control_key() });
+                            w.set_file_shift(state.shift_key());
+                        }
+                    }
                     WEvent::Focused(f) => {
                         if *f {
                             if let Some(r) = registry.upgrade() { r.mark_focused(source_id); }
@@ -268,6 +279,10 @@ pub(super) fn install_window_event_hook(
                         focused = *f;
                         apply_activity(focused, minimized, occluded);
                         if !*f {
+                            if let Some(w) = weak.upgrade() {
+                                w.set_file_primary(false);
+                                w.set_file_shift(false);
+                            }
                             // A press held across deactivation loses its release on
                             // Windows: alt+tab breaks the mouse capture without a
                             // WM_LBUTTONUP, winit's WM_CAPTURECHANGED handler only

@@ -1616,7 +1616,7 @@ pub(super) fn wire_session_callbacks(
                     // "Running" from the strip's point of view; the card turns
                     // the dot amber once the client exits.
                     notice: 0,
-                disconnected: false,
+                    disconnected: false,
                     connected: true,
                     local: false,
                 });

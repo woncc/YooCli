@@ -1873,3 +1873,29 @@ fn unsupported_sessions_never_reserve_a_folded_or_expanded_sftp_dock() {
         }
     }).join().unwrap();
 }
+
+#[test]
+fn local_delete_confirms_in_app_and_cancellation_drops_the_snapshot() {
+    std::thread::spawn(|| {
+        let (ui, _window) = build_ui(true, 600., 300., 1200, 800, "bottom");
+        let editor = crate::ui::EditorWindow::new().unwrap();
+        crate::app::sftp_callbacks::wire_sftp_callbacks(
+            &ui, &editor, Default::default(), Default::default(),
+        );
+        let dir = temp_dir("confirmation");
+        let file = dir.join("keep.txt");
+        std::fs::write(&file, b"keep").unwrap();
+        let terminals = ui.get_terminals();
+        let model = terminals.as_any().downcast_ref::<VecModel<TerminalState>>().unwrap();
+        let mut tab = model.row_data(0).unwrap();
+        tab.sftp_local_path = display_path(&dir).into();
+        model.set_row_data(0, tab);
+        ui.invoke_sftp_local_action("t1".into(), "delete".into(), display_path(&file).into());
+        assert!(ui.get_confirm_delete_open() && ui.get_confirm_delete_local());
+        assert_eq!(ui.get_confirm_delete_path().as_str(), display_path(&file));
+        ui.invoke_finish_local_delete(false);
+        ui.invoke_finish_local_delete(true);
+        assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+        std::fs::remove_dir_all(dir).unwrap();
+    }).join().unwrap();
+}

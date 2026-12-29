@@ -465,6 +465,8 @@ export global Theme {
 
     // True on macOS (set by Rust). App shortcuts use Cmd (⌘) here instead of
     // Ctrl, so the physical Ctrl key stays free for the shell (^C/^X…) (#158).
+    in-out property <bool> file-primary;
+    in-out property <bool> file-shift;
     in-out property <bool> is-mac: false;
 
     // Whether the app window is focused & visible. Rust drives this from winit

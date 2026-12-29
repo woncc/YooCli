@@ -137,6 +137,7 @@ pub(super) struct RenderGateState {
 
 /// Coalesces and acknowledges UI snapshot flushes for one terminal tab.
 pub(crate) struct TabRenderGate {
+    pub(crate) last_notice: Mutex<Option<std::time::Instant>>,
     pub(super) state: Mutex<RenderGateState>,
     pub(super) settled_cv: Condvar,
 }

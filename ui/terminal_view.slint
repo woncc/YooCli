@@ -723,7 +723,7 @@ export component TerminalView inherits Rectangle {
     // zero, uses the same budget in the PTY, scrollback and alternate screen.
     property <length> pad-left: (Theme.metrics.left < 0 ? 10 : Theme.metrics.left) * 1px;
     property <length> pad-right: max((Theme.metrics.right < 0 ? 10 : Theme.metrics.right) * 1px,
-        root.scrollbar-scale == 0 ? 0px : root.scrollbar-scale * 8px + 2px);
+        root.scrollbar-scale == 0 ? 0px : max(14px, root.scrollbar-scale * 8px) + 5px);
     property <length> pad-top: (Theme.metrics.top < 0 ? 8 : Theme.metrics.top) * 1px;
     property <length> pad-bottom: (Theme.metrics.bottom < 0 ? 8 : Theme.metrics.bottom) * 1px;
     property <bool> auto-height: Theme.metrics.top < 0 && Theme.metrics.bottom < 0;
@@ -3091,12 +3091,6 @@ export component TerminalView inherits Rectangle {
             upload-clicked(dir, folder) => { root.sftp-upload-clicked(dir, folder); }
             paste-upload(dir)   => { root.sftp-paste-upload(dir); }
             match-shortcut(t, c, m, a, s) => { return root.match-shortcut(t, c, m, a, s, false); }
-            // A key typed while the file list had focus belongs to the shell:
-            // send it and move focus back to the terminal.
-            forward-key(key, ctrl, alt, shift) => {
-                root.send-key(key, ctrl, alt, shift);
-                root.focus-pending = true;
-            }
             refresh(path)       => { root.sftp-refresh(path); }
             tree-expand(path)   => { root.sftp-tree-expand(path); }
             delete(path)        => { root.sftp-delete(path); }

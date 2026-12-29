@@ -3222,7 +3222,7 @@ async fn run_session(
                                     if !leftover.is_empty() {
                                         let text = terminal_decoder.decode(&leftover);
                                         if let Some(cwd) = cwd_tracker.feed(&text) {
-                            fallback.abort_all();
+                                            fallback.abort_all();
                                             let _ =
                                                 events.send(SessionEvent::CwdChanged(cwd));
                                         }

@@ -887,7 +887,11 @@ fn detached_monitors_page_through_long_lists_and_return_to_first_row() {
             // Only the process table has a fixed header above its track.
             let near_start = if i == 1 { 125. } else { 12. };
             drag(near_start, near_start);
-            assert!(top == frame(), "track click did not return monitor {i} to the top");
+            let previous = frame();
+            assert!(previous != bottom, "track click must page up in monitor {i}");
+            assert!(previous != top, "a track click must not jump to the start of monitor {i}");
+            for _ in 0..5 { key(&w, Key::PageUp); }
+            assert!(top == frame(), "page up did not return monitor {i} to the top");
         }
     }).join().unwrap();
 }

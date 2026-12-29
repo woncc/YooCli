@@ -315,6 +315,10 @@ fn download_into_local_pane(
 fn wire_sftp_split_callbacks(window: &AppWindow, sftp_handles: &SftpHandles) {
     {
         let weak = window.as_weak();
+        // Freeze the exact targets before displaying the same modal used for
+        // remote deletion. A refresh while it is open cannot redirect removal.
+        let pending = Rc::new(RefCell::new(None));
+        let snapshot = pending.clone();
         window.on_sftp_local_action(move |tab, action, row| {
             let Some(w) = weak.upgrade() else { return };
             let terminals = w.get_terminals();
@@ -343,25 +347,33 @@ fn wire_sftp_split_callbacks(window: &AppWindow, sftp_handles: &SftpHandles) {
                 }
                 return;
             }
-            if action != "delete" { return; }
-            let prompt = format!("{} ({})\n{}", crate::i18n::t("永久删除本地文件或目录？", "Permanently delete local files or folders?"),
-                files.len(), paths.iter().take(8).cloned().collect::<Vec<_>>().join("\n"));
-            if rfd::MessageDialog::new().set_title("YooCli").set_description(prompt)
-                .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show()
-                != rfd::MessageDialogResult::Yes { return; }
+            if action != "delete" || w.get_confirm_delete_open() { return; }
+            let detail = if paths.len() == 1 {
+                paths[0].clone()
+            } else {
+                format!("{} ({}) · {}", crate::i18n::t("本地项目", "Local items"), files.len(), dir.display())
+            };
+            *snapshot.borrow_mut() = Some((tab.to_string(), dir, files));
+            w.set_confirm_delete_batch(false);
+            w.set_confirm_delete_local(true);
+            w.set_confirm_delete_path(detail.into());
+            w.set_confirm_delete_open(true);
+        });
+        let window_ref = window.as_weak();
+        window.on_finish_local_delete(move |confirmed| {
+            let Some((id, dir, files)) = pending.borrow_mut().take() else { return };
+            if !confirmed { return; }
+            let Some(w) = window_ref.upgrade() else { return };
+            if std::path::Path::new(&current_path(&w, &id)) != dir { return; }
             let weak = w.as_weak();
-            let id = tab.to_string();
             std::thread::spawn(move || {
                 let result = files.iter().try_for_each(|file| {
                     let meta = file.symlink_metadata()?;
                     if meta.is_dir() { std::fs::remove_dir_all(file) } else { std::fs::remove_file(file) }
                 });
                 let _ = weak.upgrade_in_event_loop(move |win| {
-                    if let Err(e) = result {
-                        rfd::MessageDialog::new().set_title("YooCli").set_description(e.to_string()).show();
-                    }
                     if std::path::Path::new(&current_path(&win, &id)) == dir {
-                        load_dir(&win, &id, dir);
+                        load_dir_with_status(&win, &id, dir, result.err().map(|e| e.to_string()));
                     }
                 });
             });

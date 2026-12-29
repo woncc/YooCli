@@ -5,6 +5,7 @@ use super::state::{RenderGatePhase, RenderGateState, RenderWaitResult, TabRender
 impl TabRenderGate {
     pub(crate) fn new(min_interval: std::time::Duration) -> Self {
         Self {
+            last_notice: std::sync::Mutex::new(None),
             state: std::sync::Mutex::new(RenderGateState {
                 requested: 0,
                 settled: 0,
