@@ -5,6 +5,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      windows_only:
+        description: Build and publish only Windows x64 (MSI and ZIP)
+        type: boolean
+        default: false
       publish:
         description: Publish the Cargo version from main after all builds pass
         required: false
@@ -19,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
       - name: Verify package version
@@ -41,6 +46,20 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$CARGO_VERSION"
           fi
           echo "tag=v$CARGO_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Select release targets
+        id: targets
+        shell: bash
+        env:
+          WINDOWS_ONLY: ${{ inputs.windows_only || false }}
+        run: |
+          set -euo pipefail
+          targets=$(jq -nc --arg mode "$WINDOWS_ONLY" '
+            [
+              {os:"windows-latest", target:"x86_64-pc-windows-msvc", name:"windows-x86_64", bin:"yoocli.exe"},
+              {os:"macos-15", target:"aarch64-apple-darwin", name:"macos-aarch64", bin:"yoocli"}
+            ] | map(select($mode != "true" or .name == "windows-x86_64"))')
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   regression:
     name: Keyboard and font checks
@@ -78,15 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            name: windows-x86_64
-            bin: yoocli.exe
-          - os: macos-15               # Apple Silicon (macos-14 retired 2026-11-02)
-            target: aarch64-apple-darwin
-            name: macos-aarch64
-            bin: yoocli
+        include: ${{ fromJSON(needs.check-version.outputs.targets) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -282,6 +293,7 @@ jobs:
       contents: write
     env:
       TAG: ${{ needs.check-version.outputs.tag }}
+      TARGETS: ${{ needs.check-version.outputs.targets }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -295,11 +307,15 @@ jobs:
         run: |
           set -euo pipefail
           files=()
-          for platform in windows-x86_64 macos-aarch64; do
+          platforms=$(jq -er '.[].name' <<< "$TARGETS")
+          for platform in $platforms; do
             base="packages/yoocli-$TAG-$platform"
             unzip -tq "$base.zip"
             files+=("$base.zip")
             case "$platform" in windows-*) ext=msi ;; macos-*) ext=dmg ;; esac
+            if [[ "$platform" == windows-* && "$platforms" == "$platform" ]]; then
+              test -s "$base.msi"
+            fi
             if [[ -s "$base.$ext" ]]; then files+=("$base.$ext"); fi
           done
           if [[ "$GITHUB_REF_TYPE" != tag ]]; then

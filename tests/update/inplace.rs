@@ -373,7 +373,7 @@ fn disk_images_are_refused_off_macos() {
 fn release_workflow_keeps_the_macos_update_zip() {
     let workflow = include_str!("../../.github/workflows/release.yml");
     // Matrix names produce yoocli-<tag>-macos-<arch>.
-    assert!(workflow.contains("name: macos-aarch64"));
+    assert!(workflow.contains(r#"name:"macos-aarch64""#));
     assert!(!workflow.contains("macos-x86_64"));
     assert!(workflow.contains(r#"STAGE="yoocli-${VERSION}-${{ matrix.name }}""#));
     // The macOS branch packs the bundle into that zip and hands it to the
@@ -382,10 +382,13 @@ fn release_workflow_keeps_the_macos_update_zip() {
     let mac = &mac[..mac.find("elif").unwrap()];
     assert!(mac.contains(r#"ditto -c -k --keepParent "$APP" "${STAGE}.zip""#));
     assert!(mac.contains(r#"echo "ASSET=${STAGE}.zip" >> "$GITHUB_ENV""#));
-    // Only desktop ZIPs are mandatory. Wait for all targets and the
+    // Require both packages in Windows-only mode. Wait for all targets and the
     // Windows regressions before exposing a release or its manifest.
     assert!(workflow.contains("needs: [check-version, regression, build]"));
-    assert!(workflow.contains("for platform in windows-x86_64 macos-aarch64;"));
+    // Use the same selected targets for build and publication.
+    assert!(workflow.contains("include: ${{ fromJSON(needs.check-version.outputs.targets) }}"));
+    assert!(workflow.contains("TARGETS: ${{ needs.check-version.outputs.targets }}"));
+    assert!(workflow.contains(r#"test -s "$base.msi""#));
     assert!(workflow.contains(r#"unzip -tq "$base.zip""#));
     assert!(workflow.contains(r#"files+=("$base.zip")"#));
     assert!(workflow.contains(r#"--notes-file notes.md "${files[@]}""#));
