@@ -326,6 +326,7 @@ fn tab(id: &str, title: &str, kind: &str, connected: bool) -> super::super::TabI
         title: title.into(),
         title_len: title.chars().count() as i32,
         kind: kind.into(),
+        notice: 0,
         disconnected: false,
         connected,
         local: false,

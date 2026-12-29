@@ -94,6 +94,7 @@ fn tab(id: &str) -> TabInfo {
         title: "host".into(),
         title_len: 4,
         kind: "terminal".into(),
+        notice: 0,
         disconnected: false,
         connected: true,
         local: false,

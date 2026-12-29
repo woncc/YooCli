@@ -47,7 +47,7 @@ impl CwdTracker {
     pub(super) fn feed(&mut self, text: &str) -> Option<String> {
         let mut reported = None;
         for byte in text.bytes() {
-            let path = match self.osc.feed(byte) {
+            let path = match self.osc.feed(byte, self.host.is_some()) {
                 Some(Notification::Login(pid)) if self.host.is_none() && self.login_pid.is_none() => {
                     self.login_pid = Some(pid);
                     continue;
@@ -161,7 +161,7 @@ struct OscReader {
 }
 
 impl OscReader {
-    fn feed(&mut self, byte: u8) -> Option<Notification> {
+    fn feed(&mut self, byte: u8, bound: bool) -> Option<Notification> {
         // CAN/SUB cancel an in-progress terminal control string.
         if matches!(byte, 0x18 | 0x1a) {
             self.state = State::Ground;
@@ -197,7 +197,7 @@ impl OscReader {
                 if matches!(self.state, State::DcsEscape) {
                     if byte == b'\\' {
                         self.state = State::Ground;
-                        if self.overflow { return None; }
+                        if self.overflow || !bound { return None; }
                         // Require exactly one framed OSC. tmux doubles each inner ESC.
                         let body = self.content.strip_prefix(b"tmux;\x1b\x1b]")
                             .or_else(|| self.content.strip_prefix(b"\x1b]"))?;
