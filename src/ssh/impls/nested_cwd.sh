@@ -1,6 +1,7 @@
 # A separate, read-only exec channel. Reject ambiguous sessions and foreign ssh.
 PATH=/usr/bin:/bin
-export PATH
+LC_ALL=C
+export PATH LC_ALL
 test -d "/proc/$p" || exit 0
 tty=$(readlink "/proc/$p/fd/0") || exit 0
 case "$tty" in /dev/pts/[0-9]*) ;; *) exit 0;; esac

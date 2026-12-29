@@ -1,0 +1,22 @@
+name: SSH directory tracking
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src/ssh/impls/nested_cwd.sh
+      - tests/nested_cwd.py
+      - .github/workflows/cwd.yml
+permissions:
+  contents: read
+jobs:
+  pty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test attached and reattached terminal multiplexers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y screen tmux zsh
+          python3 -u tests/nested_cwd.py
