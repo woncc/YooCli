@@ -1,5 +1,30 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.30] - 2026-12-29
+
+**Windows x64 · 后台会话提醒与 SFTP 操作改进**
+
+- 普通和专注模式共用八级底栏。窗口变窄时，优先保留快捷命令、分屏和同步输入。#91
+- SFTP 单栏收起多余的路径栏留白。双栏支持 F5 刷新、方向键导航、Ctrl 多选和 Shift 连选。按 Delete 后需确认，删除本地文件不可撤销。#92 #95
+- 目录跟随识别 screen 和 tmux 透传通知，忽略主机不匹配的路径。没有通知时，支持在 Linux 上通过独立 SSH 通道查询前台 Shell 目录。服务器需允许执行命令和读取对应进程信息。#93
+- 后台标签有输出时标题变蓝，持续输出时闪烁。意外断开显示红字，切回清除提醒。可在设置中关闭蓝字提醒。#94
+- 终端和独立监控窗口的滚动条保留拖动起点，点击轨道按页滚动，长按连续翻页。#96
+
+本次只提供 Windows x64 的 MSI 和 ZIP。Apple 芯片 Mac 请继续使用 [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28)。
+
+<details>
+<summary>English · YooCli v0.8.30</summary>
+
+- The status bar keeps commands, pane layouts and broadcast controls accessible as the window narrows.
+- SFTP removes the unused single-pane header space. Use F5, arrows, Ctrl-click and Shift-click in file lists. Local deletion requires confirmation and is permanent.
+- Directory tracking recognizes screen and tmux pass-through messages. On Linux, a fallback checks the foreground shell when SSH exec and process permissions allow it.
+- Background titles flash blue during output and turn red on unexpected disconnects. Activate a tab to clear its alert or disable blue alerts in Settings.
+- Terminal and monitor scrollbars preserve the grab point. Click the track to page or hold to repeat.
+
+Windows x64 MSI and ZIP only. Apple silicon users can continue using [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
+
+</details>
+
 ## [0.8.29] - 2026-12-29
 
 **Windows x64 专版**

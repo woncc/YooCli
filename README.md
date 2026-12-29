@@ -17,7 +17,7 @@
 
 四台 API 服务器，哪一台响应最慢？在 **YooCli** 的一个窗口里保留快速连接首页，另一个窗口左右分屏，对照同一时刻的请求日志。图中同一搜索接口在 API 02 上耗时 37 ms，在 API 03 上耗时 960 ms。
 
-[Windows x64 v0.8.29](https://github.com/woncc/YooCli/releases/tag/v0.8.29) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
+[Windows x64 v0.8.30](https://github.com/woncc/YooCli/releases/tag/v0.8.30) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
 
 ![YooCli 双窗口，后方是快速连接首页，前方左右分屏对照 API 03 和 API 02 的请求耗时](./docs/screenshots/windows-zh.png)
 
@@ -25,6 +25,8 @@
 
 | 想做什么 | 在 YooCli 里怎么做 |
 | --- | --- |
+| 追踪后台会话 | 持续输出时标签标题闪蓝，意外断线时变红。切回标签即可清除提醒。设置里可关闭蓝字闪烁。 |
+| 管理 SFTP 文件 | 在文件列表中按 F5 刷新，Ctrl 单击切换选择，Shift 单击连续选择。终端切换目录时支持识别 screen 和 tmux 透传的目录通知。 |
 | 对照终端调整设置 | 把独立的设置窗口拖到屏幕一侧，调整字体、主题和侧栏。再次点击设置图标可找回这个窗口，按 Esc 关闭。 |
 | 追踪资源变化 | 侧栏图表每秒一列，拉宽可查看最近十分钟。点击 **内存** 或 **CPU** 按占用量降序查看前四个进程。点击 **命令** 或任一进程行打开完整列表。切换网卡时，各网卡继续记录流量。悬停可查看完整挂载路径，拖动可调整顺序。 |
 | 批量修改远程文件 | 在 SFTP 编辑器按 **Ctrl+F** 查找，**Enter** 循环选中，**Tab** 切换方向。按 **Ctrl+H** 替换，用 **Tab** 依次进入替换框和「全部替换」，按 **Enter** 执行。留空可删除匹配内容，**Ctrl+Z** 可撤销。Mac 也支持使用 **⌘**。 |
@@ -43,7 +45,7 @@
 
 ## 下载与安装
 
-请在 [Windows 发布页](https://github.com/woncc/YooCli/releases/tag/v0.8.29) 或 [macOS 发布页](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中选择对应文件。
+请在 [Windows 发布页](https://github.com/woncc/YooCli/releases/tag/v0.8.30) 或 [macOS 发布页](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中选择对应文件。
 
 | 平台 | 安装包 | ZIP 版 |
 | --- | --- | --- |

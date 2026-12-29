@@ -17,7 +17,7 @@
 
 Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
-[Windows x64 v0.8.29](https://github.com/woncc/YooCli/releases/tag/v0.8.29) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Changelog](./CHANGELOG.md)
+[Windows x64 v0.8.30](https://github.com/woncc/YooCli/releases/tag/v0.8.30) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Changelog](./CHANGELOG.md)
 
 ![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
@@ -25,6 +25,8 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 
 | Task | How it works |
 | --- | --- |
+| Watch background tabs | Titles flash blue during output and turn red on an unexpected disconnect. Activate the tab to clear the alert. Blue highlights can be disabled in Settings. |
+| Manage SFTP files | Press F5 to refresh, Ctrl-click to toggle items or Shift-click to select a range. Directory tracking now recognizes screen and tmux pass-through notifications. |
 | Preview settings beside your terminal | Move the Settings window to the side while changing fonts, themes or panels. Click Settings again to bring it forward, or press Esc to close it. |
 | Track resource usage | Each chart column represents a second. Widen the sidebar to see up to ten minutes. Click **Memory** or **CPU** to rank the top four processes. Click **Command** or any process row to open the full list. Each interface keeps recording while you view another. Hover over a mount to see its full path or drag to reorder it. |
 | Edit a remote file | In the SFTP editor, press **Ctrl+F** to find, **Enter** to cycle through matches and **Tab** to reverse direction. Press **Ctrl+H**, then **Tab** through the replacement field to **Replace all**. Press **Enter** to apply. Leave the replacement blank to delete matches. **Ctrl+Z** undoes the change. On Mac you can also use **⌘**. |
@@ -43,7 +45,7 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 
 ## Download and install
 
-Choose an asset from the [Windows release](https://github.com/woncc/YooCli/releases/tag/v0.8.29) or [macOS release](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
+Choose an asset from the [Windows release](https://github.com/woncc/YooCli/releases/tag/v0.8.30) or [macOS release](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
 
 | Platform | Installer | ZIP archive |
 | --- | --- | --- |
