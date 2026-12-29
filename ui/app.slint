@@ -2952,14 +2952,20 @@ export component AppWindow inherits Window {
                     y: parent.height - self.height;
                     height: root.focus-height; width: parent.width;
                     background: Theme.bg-panel; clip: true;
-                    // Measure complete groups even while hidden. Each right edge includes
-                    // all higher priorities, so resizing cannot leave a partial group.
+                    // Budget whole groups in priority order, independently of placement.
                     property <length> gap: 4px;
                     property <length> limit: self.width - self.gap;
                     property <bool> current: root.focus-id == root.active-tab-id;
-                    property <bool> controls-fit: sync-button.x + sync-button.width <= limit;
+                    property <length> after-command: limit - command.width - gap;
+                    property <length> after-layout: after-command - quad.x - quad.width;
+                    property <length> after-sync: after-layout - scope.width - sync-button.width - 2 * gap;
+                    property <length> after-counts: after-sync - counts.width - gap;
+                    property <length> after-grid: after-counts - (root.show-grid ? size-reading.width + cursor-reading.width + 2 * gap : 0px);
+                    property <length> after-state: after-grid - connection.width - gap;
+                    property <bool> controls-fit: after-sync >= 0px;
+                    property <length> right-start: counts.visible ? counts.x : command.x;
                     command := FocusButton {
-                        x: strip.gap;
+                        x: max(0px, (strip.controls-fit ? scope.x - strip.gap : strip.limit) - self.width);
                         label: ">_";
                         marked: root.zen-mode ? root.focus-command : !root.cmd-bar-hidden;
                         clicked => {
@@ -2968,19 +2974,19 @@ export component AppWindow inherits Window {
                         }
                     }
                     connection := Text {
-                        x: command.x + command.width + strip.gap;
+                        x: quad.x + quad.width + strip.gap;
                         text: strip.current ? root.focus-connection : "";
-                        width: self.preferred-width; visible: self.x + self.width <= strip.limit;
+                        width: self.preferred-width; visible: strip.after-state >= 0px;
                         color: Theme.text-primary; font-size: 12px; vertical-alignment: center;
                     }
                     counts := Text {
-                        x: connection.x + connection.width + strip.gap;
+                        x: (cursor-reading.visible ? size-reading.x : command.x) - strip.gap - self.width;
                         text: root.panes.length + (root.lang-en ? " panes " : "窗格 ") + root.terminals.length + (root.lang-en ? " sessions" : "会话");
-                        width: self.preferred-width; visible: self.x + self.width <= strip.limit;
+                        width: self.preferred-width; visible: strip.after-counts >= 0px;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     size-reading := GridReading {
-                        x: counts.x + counts.width + strip.gap;
+                        x: cursor-reading.x - strip.gap - self.width;
                         visible: cursor-reading.visible;
                         repaint(x,y,w,h) => { root.repaint-reading(x,y,w,h); }
                         icon: "\u{E3EC}";
@@ -2988,61 +2994,61 @@ export component AppWindow inherits Window {
                         hint: root.lang-en ? "Terminal size (columns × rows)" : "终端尺寸（列 × 行）";
                     }
                     cursor-reading := GridReading {
-                        x: size-reading.x + size-reading.width + strip.gap;
-                        visible: root.show-grid && self.x + self.width <= strip.limit;
+                        x: command.x - strip.gap - self.width;
+                        visible: root.show-grid && strip.after-grid >= 0px;
                         repaint(x,y,w,h) => { root.repaint-reading(x,y,w,h); }
                         icon: "\u{E3B4}";
                         value: root.focus-grid.row + "," + root.focus-grid.col;
                         hint: root.lang-en ? "Cursor position (row, column)" : "光标位置（行，列）";
                     }
                     single := FocusButton {
-                        x: (root.show-grid ? cursor-reading.x + cursor-reading.width : counts.x + counts.width) + strip.gap;
-                        visible: strip.controls-fit; label: "1"; available: root.terminals.length > 0;
+                        x: strip.gap;
+                        visible: strip.after-layout >= 0px; label: "1"; available: root.terminals.length > 0;
                         clicked => { root.arrange-panes(1); }
                     }
                     side := FocusButton {
                         x: single.x + single.width + strip.gap;
-                        visible: strip.controls-fit; label: root.lang-en ? "Side" : "左右";
+                        visible: strip.after-layout >= 0px; label: root.lang-en ? "Side" : "左右";
                         available: root.terminals.length >= 2; clicked => { root.arrange-panes(2); }
                     }
                     stack := FocusButton {
                         x: side.x + side.width + strip.gap;
-                        visible: strip.controls-fit; label: root.lang-en ? "Stack" : "上下";
+                        visible: strip.after-layout >= 0px; label: root.lang-en ? "Stack" : "上下";
                         available: root.terminals.length >= 2; clicked => { root.arrange-panes(3); }
                     }
                     quad := FocusButton {
                         x: stack.x + stack.width + strip.gap;
-                        visible: strip.controls-fit; label: "2×2";
+                        visible: strip.after-layout >= 0px; label: "2×2";
                         available: root.terminals.length >= 4; clicked => { root.arrange-panes(4); }
                     }
                     scope := FocusButton {
-                        x: quad.x + quad.width + strip.gap;
+                        x: sync-button.x - strip.gap - self.width;
                         visible: strip.controls-fit; label: root.sync-scope; marked: root.sync-all-tabs;
                         available: !root.sync-input;
                         clicked => { root.sync-all-tabs = !root.sync-all-tabs; }
                     }
                     sync-button := FocusButton {
-                        x: scope.x + scope.width + strip.gap;
+                        x: strip.limit - self.width;
                         visible: strip.controls-fit;
                         label: root.sync-input ? root.sync-count + (root.lang-en ? " Stop" : " 停止") : (root.lang-en ? "Sync" : "同步输入");
                         marked: root.sync-input;
                         clicked => { root.set-sync-input(!root.sync-input); }
                     }
                     address := Text {
-                        x: sync-button.x + sync-button.width + strip.gap;
+                        x: connection.x + connection.width + strip.gap;
                         text: !strip.current ? "" : root.mask-list && root.focus-target != "" ? "SSH ****@****" : root.focus-target;
-                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width <= strip.limit;
+                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     Text {
                         x: address.x + address.width + strip.gap;
                         text: strip.current ? root.focus-info : "";
-                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width <= strip.limit;
+                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     if root.sync-hint : Text {
-                        x: strip.controls-fit ? address.x : single.x;
-                        width: max(0px, strip.limit - self.x);
+                        x: connection.visible ? address.x : single.visible ? connection.x : strip.gap;
+                        width: max(0px, strip.right-start - strip.gap - self.x);
                         text: root.lang-en ? "Select two online terminals, including the active tab" : "需至少两个在线终端，且包含当前焦点";
                         color: Theme.warning; font-size: 12px; vertical-alignment: center; overflow: elide;
                     }
