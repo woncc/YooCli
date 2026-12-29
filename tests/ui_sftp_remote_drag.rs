@@ -14,6 +14,7 @@ use slint::{ComponentHandle, LogicalPosition, ModelRc};
 
 slint::slint! {
     import { SftpPanel, SftpEntry, SftpPlaceRow } from "../ui/sftp_panel.slint";
+    import { PageTrack } from "../ui/widgets.slint";
     export { SftpEntry }
 
     export component DragFixture inherits Window {
@@ -39,6 +40,13 @@ slint::slint! {
         }
 
         in-out property <string> actions;
+        in-out property <float> position: 0.5;
+        in-out property <int> seeks;
+        PageTrack {
+            x: 500px; y: 100px; width: 20px; height: 220px;
+            top: root.position * 200px; size: 20px; page: 0.1;
+            seek(p) => { root.position = p; root.seeks += 1; }
+        }
         for local[i] in [false, true] : SftpPlaceRow {
             x: 400px; y: i * 26px; width: 300px;
             path: "/srv/data"; removable: true; movable: local;
@@ -53,6 +61,9 @@ slint::slint! {
             // No tree beside the list: the rows start at the panel's left edge.
             show-tree: false;
             entries: root.items;
+            refresh(path) => { root.actions += "refresh "; }
+            select-range(a,b) => { root.actions += a + "-" + b + " "; }
+            delete(path) => { root.actions += path; }
             toggle-select(row) => {
                 root.clicked-row = row;
             }
@@ -229,6 +240,40 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         );
         assert_eq!(ui.get_moved_path(), "/srv/src");
         assert_eq!(ui.get_moved_dir(), "/srv/logs");
+
+        use slint::platform::Key;
+        let press = |key: Key| window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        let release = |key: Key| window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        ui.set_actions("".into());
+        click(150., y);
+        press(Key::F5);
+        release(Key::F5);
+        press(Key::DownArrow);
+        release(Key::DownArrow);
+        press(Key::Delete);
+        release(Key::Delete);
+        assert_eq!(ui.get_actions(), "refresh /srv/logs");
+        press(Key::Shift);
+        click(150., y+48.);
+        release(Key::Shift);
+        assert!(ui.get_actions().ends_with("1-2 "));
+        press(Key::Control);
+        click(150., y+24.);
+        release(Key::Control);
+        assert_eq!(ui.get_clicked_row(), 1);
+
+        click(510., 202.);
+        assert_eq!(ui.get_seeks(), 0);
+        click(510., 300.);
+        assert!((ui.get_position() - 0.6).abs() < 0.001);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(510., 225.), button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(510., 245.) });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(510., 245.), button: PointerEventButton::Left,
+        });
+        assert!((ui.get_position() - 0.7).abs() < 0.001);
     })
     .join()
     .unwrap();

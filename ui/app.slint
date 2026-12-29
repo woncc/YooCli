@@ -3042,13 +3042,13 @@ export component AppWindow inherits Window {
                     address := Text {
                         x: connection.x + connection.width + strip.gap;
                         text: !strip.current ? "" : root.mask-list && root.focus-target != "" ? "SSH ****@****" : root.focus-target;
-                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
+                        width: self.preferred-width; visible: connection.visible && !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     Text {
                         x: address.x + address.width + strip.gap;
                         text: strip.current ? root.focus-info : "";
-                        width: self.preferred-width; visible: !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
+                        width: self.preferred-width; visible: connection.visible && !root.sync-hint && self.x + self.width + strip.gap <= strip.right-start;
                         color: Theme.text-secondary; font-size: 12px; vertical-alignment: center;
                     }
                     if root.sync-hint : Text {

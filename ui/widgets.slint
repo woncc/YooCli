@@ -484,6 +484,52 @@ export component DockExpandButton inherits Rectangle {
     }
 }
 
+// Shared desktop track. A press is either a drag or a page gesture, never both.
+export component PageTrack inherits TouchArea {
+    in property <length> top;
+    in property <length> size;
+    in property <float> page;
+    callback started();
+    callback seek(float);
+    property <length> travel: max(0px, self.height - self.size);
+    property <length> anchor;
+    property <bool> dragging;
+    property <bool> repeating;
+    property <int> direction;
+    function advance() {
+        if self.travel <= 0px || (self.direction < 0 ? self.mouse-y >= self.top : self.mouse-y <= self.top + self.size) {
+            self.direction = 0;
+            return;
+        }
+        let goal = self.direction < 0 ? self.mouse-y : self.mouse-y - self.size;
+        let next = self.top + self.direction * self.page * self.travel;
+        self.seek(clamp((self.direction < 0 ? max(next, goal) : min(next, goal)) / self.travel, 0, 1));
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.started();
+            self.anchor = self.mouse-y - self.top;
+            self.dragging = self.anchor >= 0px && self.anchor <= self.size;
+            self.repeating = false;
+            self.direction = self.dragging ? 0 : self.anchor < 0px ? -1 : 1;
+            if !self.dragging { self.advance(); }
+        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            self.dragging = false;
+            self.direction = 0;
+        }
+    }
+    moved => {
+        if self.pressed && self.dragging && self.travel > 0px {
+            self.seek(clamp((self.mouse-y - self.anchor) / self.travel, 0, 1));
+        }
+    }
+    Timer {
+        running: root.pressed && root.direction != 0;
+        interval: root.repeating ? 85ms : 380ms;
+        triggered => { root.repeating = true; root.advance(); }
+    }
+}
+
 // Both detached monitors share one offset for wheel, page keys and thumb.
 export component MonitorScroll inherits Rectangle {
     in property <length> content-height;
@@ -509,19 +555,11 @@ export component MonitorScroll inherits Rectangle {
             border-radius: 4px;
             background: grab.pressed ? Theme.accent : Theme.text-secondary.with-alpha(grab.has-hover ? 0.9 : 0.55);
         }
-        grab := TouchArea {
-            property <length> offset;
-            function seek() {
-                root.content-y = -root.extent * clamp((self.mouse-y - self.offset) / max(1px, parent.travel), 0, 1);
-            }
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    self.offset = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height
-                        ? self.mouse-y - thumb.y : thumb.height / 2;
-                    self.seek();
-                }
-            }
-            moved => { if self.pressed { self.seek(); } }
+        grab := PageTrack {
+            top: thumb.y;
+            size: thumb.height;
+            page: max(1px, root.height - 20px) / max(1px, root.extent);
+            seek(ratio) => { root.content-y = -root.extent * ratio; }
             scroll-event(e) => { root.content-y = clamp(root.content-y + e.delta-y, -root.extent, 0px); accept }
         }
     }

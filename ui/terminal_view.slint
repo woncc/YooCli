@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, TerminalMeasure } from "theme.slint";
 import { SftpPanel, SftpEntry, SftpTreeNode, SftpLocalPlace, TunnelInfo, SftpPathSuggestion } from "sftp_panel.slint";
 import { TabInfo } from "tabs.slint";
-import { DockExpandButton, ToolStrip } from "widgets.slint";
+import { DockExpandButton, ToolStrip, PageTrack } from "widgets.slint";
 
 // Embed the terminal fonts here too so the terminal measurement probe measures
 // with the CORRECT font (the built-in Meatshell Mono), not a system fallback.
@@ -1859,31 +1859,20 @@ export component TerminalView inherits Rectangle {
             // --- Find bar (overlay, top) ------------------------------------
             // The alternate screen exposes history only when local capture is enabled.
             if root.scroll-max > 0 && root.scrollbar-scale > 0 : Rectangle {
-                x: scroll-clip.x + scroll-clip.width - self.width - 2px;
+                x: scroll-clip.x + scroll-clip.width - self.width - 5px;
                 y: scroll-clip.y + 4px;
-                width: root.scrollbar-scale * 8px;
+                width: max(14px, root.scrollbar-scale * 8px);
                 height: max(1px, scroll-clip.height - 8px);
-                track-ta := TouchArea {
-                    moved => {
-                        if (self.pressed) {
-                            root.terminal-scroll-to(clamp(round(root.scroll-max * (1 - self.mouse-y / self.height)), 0, root.scroll-max));
-                        }
-                    }
-                    pointer-event(e) => {
-                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                            // The scrollbar is not focusable, but its pointer
-                            // interaction can leave the off-screen IME anchor
-                            // without keyboard focus. Restore it on the next
-                            // UI turn so scrollback keys and remote input work
-                            // immediately after a click or drag.
-                            root.focus-pending = true;
-                            root.terminal-scroll-to(clamp(round(root.scroll-max * (1 - self.mouse-y / self.height)), 0, root.scroll-max));
-                        }
-                    }
+                track-ta := PageTrack {
+                    top: scroll-thumb.y;
+                    size: scroll-thumb.height;
+                    page: max(1, root.term-rows - 1) / max(1, root.scroll-max);
+                    started => { root.focus-pending = true; }
+                    seek(ratio) => { root.terminal-scroll-to(clamp(round(root.scroll-max * (1 - ratio)), 0, root.scroll-max)); }
                 }
-                Rectangle {
+                scroll-thumb := Rectangle {
                     property <float> total: root.scroll-max + root.term-rows;
-                    x: root.scrollbar-scale * 1px;
+                    x: (parent.width - self.width) / 2;
                     width: root.scrollbar-scale * 6px;
                     height: min(parent.height, max(28px, parent.height * root.term-rows / total));
                     y: (parent.height - self.height) * (root.scroll-max - root.scroll-offset) / max(1, root.scroll-max);

@@ -67,7 +67,7 @@ fn ctrl_v_pastes_locally_except_on_the_alternate_screen() {
 fn scrollbar_pointer_down_defers_terminal_focus_recovery() {
     let source = include_str!("../ui/terminal_view.slint");
     let scrollbar_start = source
-        .find("track-ta := TouchArea")
+        .find("track-ta := PageTrack")
         .expect("terminal scrollbar declaration");
     let scrollbar_end = source[scrollbar_start..]
         .find("if root.find-active")
@@ -75,7 +75,7 @@ fn scrollbar_pointer_down_defers_terminal_focus_recovery() {
         + scrollbar_start;
     let scrollbar = &source[scrollbar_start..scrollbar_end];
 
-    assert!(scrollbar.contains("e.kind == PointerEventKind.down"));
+    assert!(include_str!("../ui/widgets.slint").contains("e.kind == PointerEventKind.down"));
     assert!(scrollbar.contains("root.focus-pending = true;"));
     assert!(scrollbar.contains("root.terminal-scroll-to("));
 }
