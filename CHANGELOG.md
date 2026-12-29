@@ -1,5 +1,22 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.29] - 2026-12-29
+
+**Windows x64 专版**
+
+本次仅发布 Windows x64 的 MSI 安装包和 ZIP 便携包。应用功能与 v0.8.28 相同，已安装该版本的用户可跳过此次更新。发布流程会在发布前检查这两份文件是否齐全。
+
+Apple 芯片 Mac 请继续使用 [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28)。
+
+<details>
+<summary>English · YooCli v0.8.29</summary>
+
+This Windows x64 release includes an MSI installer and a portable ZIP. The release workflow checks that both files are present before publishing. App features are unchanged from v0.8.28, so existing users can skip this update.
+
+For Apple silicon Macs, use [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
+
+</details>
+
 ## [0.8.28] - 2026-12-27
 
 **SFTP 导航、底栏与在线更新**
