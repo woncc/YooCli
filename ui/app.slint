@@ -1352,7 +1352,9 @@ export component AppWindow inherits Window {
         triggered => { root.sync-hint = false; if !root.sync-input { root.sync-all-tabs = false; } }
     }
     in property <bool> ctrl-d-cleanup;
+    in property <bool> tab-alerts;
     callback set-ctrl-d-cleanup(bool);
+    callback set-tab-alerts(bool);
     in property <bool> sync-reconnect;
     callback set-sync-reconnect(bool);
     in property <bool> hide-sync-warning;
@@ -1926,7 +1928,9 @@ export component AppWindow inherits Window {
     // is now active.  Fired on every active-tab change, UI- or code-driven.
     callback refresh-sidebar();
     pure callback is-home(string) -> bool;
+    callback read-tab(string);
     changed active-tab-id => {
+        root.read-tab(root.active-tab-id);
         root.mount-dragging = false;
         if root.focus-height > 0px { root.refresh-workspace(); }
         HoverHint.label = "";
@@ -6899,7 +6903,9 @@ export component AppWindow inherits Window {
                     hide-shell-latency: root.hide-shell-latency;
                     set-hide-shell-latency(v) => { root.set-hide-shell-latency(v); }
                     ctrl-d-cleanup: root.ctrl-d-cleanup;
+                    tab-alerts: root.tab-alerts;
                     set-ctrl-d-cleanup(v) => { root.set-ctrl-d-cleanup(v); }
+                    set-tab-alerts(v) => { root.set-tab-alerts(v); }
                     sync-reconnect: root.sync-reconnect;
                     set-sync-reconnect(v) => { root.set-sync-reconnect(v); }
                     hide-sync-warning: root.hide-sync-warning;

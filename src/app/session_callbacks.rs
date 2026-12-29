@@ -1615,7 +1615,8 @@ pub(super) fn wire_session_callbacks(
                     kind: "rdp".into(),
                     // "Running" from the strip's point of view; the card turns
                     // the dot amber once the client exits.
-                    disconnected: false,
+                    notice: 0,
+                disconnected: false,
                     connected: true,
                     local: false,
                 });
@@ -1681,6 +1682,7 @@ pub(super) fn wire_session_callbacks(
                 title_len: tab_title_len(&tab_title),
                 title: tab_title.into(),
                 kind: "terminal".into(),
+                notice: 0,
                 disconnected: false,
                 connected: false,
                 // Local shells offer "Add to session list" (#501).

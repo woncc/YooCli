@@ -482,6 +482,8 @@ pub struct ConfigFile {
     #[serde(default)]
     pub ctrl_d_cleanup: bool,
     #[serde(default)]
+    pub disable_tab_alerts: bool,
+    #[serde(default)]
     pub scrollbar_scale: Option<u8>,
     /// 0 = 36px, 1 = 30px, 2 = 26px.
     #[serde(default)]

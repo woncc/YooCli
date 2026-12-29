@@ -821,6 +821,7 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         window.set_confirm_active_exit(s.confirm_active_exit());
         window.set_reuse_session_tab(!s.cache.always_new_session_tab);
         window.set_confirm_busy_tab(s.cache.confirm_busy_tab);
+        window.set_tab_alerts(!s.cache.disable_tab_alerts);
         window.set_ctrl_d_cleanup(s.cache.ctrl_d_cleanup);
         window.set_sync_reconnect(s.cache.sync_reconnect);
         window.set_hide_sync_warning(s.cache.hide_sync_warning);
@@ -975,6 +976,19 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
             }
             registry.for_each(|weak| {
                 if let Some(w) = weak.upgrade() { w.set_blink_enabled(blink); }
+            });
+        });
+    }
+    {
+        let store = store.clone();
+        let registry = ctx.registry.clone();
+        window.on_set_tab_alerts(move |value| {
+            let mut s = store.borrow_mut();
+            s.cache.disable_tab_alerts = !value;
+            if let Err(e) = s.save() { tracing::warn!("tab_alerts: {e}"); }
+            drop(s);
+            registry.for_each(|weak| {
+                if let Some(w) = weak.upgrade() { w.set_tab_alerts(value); if !value { super::session_event::clear_blue(&w); } }
             });
         });
     }

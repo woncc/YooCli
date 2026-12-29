@@ -13,11 +13,41 @@ pub(super) fn clear_remote_files(t: &mut TerminalState) {
 }
 
 pub(super) fn set_tab_state(win: &AppWindow, tab_id: &str, state: u8) {
-    let tabs_rc = win.get_tabs();
+
     let mutator = |t: &mut TabInfo| {
+        t.notice = 0;
         t.connected = state == 1;
         t.disconnected = state == 2;
     };
+    mutate_tab(win, tab_id, mutator);
+}
+
+fn next_notice(current: i32, event: i32, active: bool, enabled: bool, connected: bool) -> i32 {
+    match event {
+        _ if active || event == 0 => 0,
+        -1 => -1,
+        _ if current < 0 => -1,
+        _ if enabled && connected => current % 100000 + 1,
+        _ => 0,
+    }
+}
+
+pub(super) fn tab_notice(win: &AppWindow, id: &str, event: i32) {
+    let active = win.get_active_tab_id().as_str() == id;
+    if event == 1 && (active || !win.get_tab_alerts()) { return; }
+    mutate_tab(win, id, |t| {
+        t.notice = next_notice(t.notice, event, active, win.get_tab_alerts(), t.connected);
+    });
+}
+
+pub(super) fn clear_blue(win: &AppWindow) {
+    for tab in win.get_tabs().iter().filter(|t| t.notice > 0) {
+        tab_notice(win, tab.id.as_str(), 0);
+    }
+}
+
+fn mutate_tab(win: &AppWindow, tab_id: &str, mutator: impl Fn(&mut TabInfo)) {
+    let tabs_rc = win.get_tabs();
     let tabs = tabs_rc
         .as_any()
         .downcast_ref::<VecModel<TabInfo>>()
@@ -171,7 +201,10 @@ pub(super) fn apply_session_event_to_window(
                 local,
                 local_net_hist,
             );
+            let unexpected = statuses.lock().unwrap().get(tab_id)
+                .is_some_and(|st| st.state == 1 && !st.disconnecting && (st.is_local || st.is_ssh));
             set_tab_state(win, tab_id, 2);
+            if unexpected { tab_notice(win, tab_id, -1); }
             update_terminal(&|t| {
                 if ssh {
                     t.disconnected_at = disconnected_at.clone().into();
@@ -781,4 +814,14 @@ mod transfer_row_index_tests {
         index.clear();
         assert!(index.is_empty());
     }
+}
+
+#[test]
+fn background_notice_precedence_and_acknowledgement() {
+    assert_eq!(next_notice(0, 1, false, true, true), 1);
+    assert_eq!(next_notice(1, 1, false, true, true), 2);
+    assert_eq!(next_notice(1, -1, false, false, false), -1);
+    assert_eq!(next_notice(-1, 1, false, true, false), -1);
+    assert_eq!(next_notice(-1, 0, true, true, false), 0);
+    assert_eq!(next_notice(0, 1, false, false, true), 0);
 }

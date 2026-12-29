@@ -919,7 +919,9 @@ export component InterfacePanel inherits Rectangle {
     in property <bool> alt-history: false;
     callback set-alt-history(bool);
     in property <bool> ctrl-d-cleanup;
+    in property <bool> tab-alerts;
     callback set-ctrl-d-cleanup(bool);
+    callback set-tab-alerts(bool);
     in property <bool> sync-reconnect;
     callback set-sync-reconnect(bool);
     in property <bool> hide-sync-warning;
@@ -3971,6 +3973,14 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: !root.hide-sync-warning;
                         toggled(v) => { root.set-hide-sync-warning(!v); }
+                    }
+                }
+                SettingRow {
+                    label: root.lang-en ? "Highlight background output" : "后台标签新输出提醒";
+                    desc: root.lang-en ? "Flash titles blue during output. Unexpected disconnects always appear in red." : "后台持续输出时标题闪蓝，意外断开始终以红字提醒。";
+                    Switch {
+                        on: root.tab-alerts;
+                        toggled(v) => { root.set-tab-alerts(v); }
                     }
                 }
                 SettingRow {

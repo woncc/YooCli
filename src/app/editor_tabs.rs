@@ -285,7 +285,8 @@ pub(super) fn wire_editor_tabs(
                             title_len: tab_title_len(name.as_str()),
                             title: name,
                             kind: "editor".into(),
-                            disconnected: false,
+                            notice: 0,
+                disconnected: false,
                             connected: true,
                             local: false,
                         });

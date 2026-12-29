@@ -54,6 +54,12 @@ fn stop(w: &AppWindow) {
 
 pub(super) fn wire(window: &AppWindow, handles: &Rc<RefCell<HashMap<String, SessionHandle>>>,
     statuses: &TabStatuses, buffers: &TermBuffers) {
+    let weak = window.as_weak();
+    window.on_read_tab(move |id| {
+        if let Some(w) = weak.upgrade() {
+            super::session_event::tab_notice(&w, id.as_str(), 0);
+        }
+    });
     let resizing = window.as_weak();
     let settle = slint::Timer::default();
     window.on_resize_gesture(move || {
