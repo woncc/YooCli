@@ -587,6 +587,7 @@ export component TerminalView inherits Rectangle {
     callback sftp-local-up();
     callback sftp-local-home();
     callback sftp-local-refresh();
+    callback sftp-local-action(string, string);
     callback sftp-local-open(string);
     callback sftp-local-toggle-select(int);
     callback sftp-local-check-all(bool);
@@ -3184,6 +3185,7 @@ export component TerminalView inherits Rectangle {
             local-up()             => { root.sftp-local-up(); }
             local-home()           => { root.sftp-local-home(); }
             local-refresh()        => { root.sftp-local-refresh(); }
+            local-action(a,p) => { root.sftp-local-action(a,p); }
             local-open(path)       => { root.sftp-local-open(path); }
             local-toggle-select(i) => { root.sftp-local-toggle-select(i); }
             local-check-all(on)    => { root.sftp-local-check-all(on); }

@@ -2023,6 +2023,7 @@ export component AppWindow inherits Window {
     callback sftp-local-up(string /* tab-id */);
     callback sftp-local-home(string /* tab-id */);
     callback sftp-local-refresh(string /* tab-id */);
+    callback sftp-local-action(string, string, string);
     callback sftp-local-open(string /* tab-id */, string /* local-path */);  // OS default app
     callback sftp-local-toggle-select(string /* tab-id */, int /* row */);
     callback sftp-local-check-all(string /* tab-id */, bool /* check */);
@@ -3578,6 +3579,7 @@ export component AppWindow inherits Window {
                         sftp-local-up() => { root.sftp-local-up(term.id); }
                         sftp-local-home() => { root.sftp-local-home(term.id); }
                         sftp-local-refresh() => { root.sftp-local-refresh(term.id); }
+                        sftp-local-action(a,p) => { root.sftp-local-action(term.id,a,p); }
                         sftp-local-open(path) => { root.sftp-local-open(term.id, path); }
                         sftp-local-toggle-select(i) => { root.sftp-local-toggle-select(term.id, i); }
                         sftp-local-check-all(on) => { root.sftp-local-check-all(term.id, on); }

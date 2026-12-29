@@ -313,6 +313,60 @@ fn download_into_local_pane(
 /// Wire the split (dual-pane) SFTP view: local folder browsing plus the two
 /// transfer directions. The remote side keeps using the existing SFTP worker.
 fn wire_sftp_split_callbacks(window: &AppWindow, sftp_handles: &SftpHandles) {
+    {
+        let weak = window.as_weak();
+        window.on_sftp_local_action(move |tab, action, row| {
+            let Some(w) = weak.upgrade() else { return };
+            let terminals = w.get_terminals();
+            let Some(model) = terminals.as_any().downcast_ref::<VecModel<TerminalState>>() else { return };
+            let dir = std::path::PathBuf::from(current_path(&w, &tab));
+            if !dir.is_absolute() { return; }
+            if action == "paste" {
+                for src in clipboard_upload_paths() {
+                    if let (Ok(from), Ok(to)) = (src.canonicalize(), dir.canonicalize()) {
+                        if !to.starts_with(from) {
+                            copy_into(&w, &tab, dir.clone(), src);
+                        }
+                    }
+                }
+                return;
+            }
+            let mut paths = sftp_local::selected_paths(model, &tab);
+            if paths.is_empty() && !row.is_empty() { paths.push(row.to_string()); }
+            let files: Vec<_> = paths.iter().map(std::path::PathBuf::from).collect();
+            if files.is_empty() || files.iter().any(|p| p.parent() != Some(dir.as_path()) || p.file_name().is_none()) {
+                return;
+            }
+            if action == "copy" {
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    let _ = clipboard.set().file_list(&files);
+                }
+                return;
+            }
+            if action != "delete" { return; }
+            let prompt = format!("{} ({})\n{}", crate::i18n::t("永久删除本地文件或目录？", "Permanently delete local files or folders?"),
+                files.len(), paths.iter().take(8).cloned().collect::<Vec<_>>().join("\n"));
+            if rfd::MessageDialog::new().set_title("YooCli").set_description(prompt)
+                .set_level(rfd::MessageLevel::Warning).set_buttons(rfd::MessageButtons::YesNo).show()
+                != rfd::MessageDialogResult::Yes { return; }
+            let weak = w.as_weak();
+            let id = tab.to_string();
+            std::thread::spawn(move || {
+                let result = files.iter().try_for_each(|file| {
+                    let meta = file.symlink_metadata()?;
+                    if meta.is_dir() { std::fs::remove_dir_all(file) } else { std::fs::remove_file(file) }
+                });
+                let _ = weak.upgrade_in_event_loop(move |win| {
+                    if let Err(e) = result {
+                        rfd::MessageDialog::new().set_title("YooCli").set_description(e.to_string()).show();
+                    }
+                    if std::path::Path::new(&current_path(&win, &id)) == dir {
+                        load_dir(&win, &id, dir);
+                    }
+                });
+            });
+        });
+    }
     // Toggle the split view; the first open reads the local folder.
     {
         let weak = window.as_weak();
