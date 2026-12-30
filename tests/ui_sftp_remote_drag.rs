@@ -72,7 +72,8 @@ slint::slint! {
             refresh(path) => { root.actions += "refresh "; }
             select-range(a,b) => { root.actions += a + "-" + b + " "; }
             delete(path) => { root.actions += path; }
-            toggle-select(row) => {
+            toggle-select(row, prior) => {
+                root.actions += "toggle " + row + ":" + prior + " ";
                 root.clicked-row = row;
             }
             move-into(path, dir) => {
@@ -274,6 +275,12 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         click(150., y+24.);
         release(Key::Control);
         assert_eq!(ui.get_clicked_row(), 1);
+        click(150., y);
+        ui.set_actions("".into());
+        press(Key::Control);
+        click(150., y+24.);
+        release(Key::Control);
+        assert_eq!(ui.get_actions(), "toggle 1:0 ");
 
         click(145., y);
         ui.set_actions("".into());

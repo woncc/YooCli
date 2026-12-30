@@ -553,37 +553,6 @@ pub(super) fn selected_paths(model: &VecModel<TerminalState>, tab_id: &str) -> V
     Vec::new()
 }
 
-/// Toggle one local row's checkbox and recount the selection.
-pub(super) fn toggle_selected(model: &VecModel<TerminalState>, tab_id: &str, index: i32) {
-    let Ok(index) = usize::try_from(index) else {
-        return;
-    };
-    for i in 0..model.row_count() {
-        let Some(row) = model.row_data(i) else { continue };
-        if row.id.as_str() != tab_id {
-            continue;
-        }
-        let Some(entries) = row.sftp_local_entries.as_any().downcast_ref::<VecModel<SftpEntry>>()
-        else {
-            return;
-        };
-        if let Some(mut entry) = entries.row_data(index) {
-            entry.selected = !entry.selected;
-            entries.set_row_data(index, entry);
-        }
-        let mut count = 0;
-        for index in 0..entries.row_count() {
-            if entries.row_data(index).map(|e| e.selected).unwrap_or(false) {
-                count += 1;
-            }
-        }
-        let mut row = row.clone();
-        row.sftp_local_selected_count = count;
-        model.set_row_data(i, row);
-        return;
-    }
-}
-
 /// Shift+click range on the local pane: the checked set becomes `from..=to`.
 pub(super) fn select_range(model: &VecModel<TerminalState>, tab_id: &str, from: i32, to: i32) -> i32 {
     for i in 0..model.row_count() {

@@ -474,13 +474,13 @@ fn wire_sftp_split_callbacks(window: &AppWindow, sftp_handles: &SftpHandles) {
     }
     {
         let weak = window.as_weak();
-        window.on_sftp_local_toggle_select(move |tab_id: SharedString, index: i32| {
+        window.on_sftp_local_toggle_select(move |tab_id: SharedString, index: i32, prior: i32| {
             let Some(w) = weak.upgrade() else { return };
             let terminals = w.get_terminals();
             let Some(model) = terminals.as_any().downcast_ref::<VecModel<TerminalState>>() else {
                 return;
             };
-            toggle_selected(model, tab_id.as_str(), index);
+            toggle_file_selection(model, tab_id.as_str(), index, prior, true);
         });
     }
     {
@@ -1169,39 +1169,13 @@ pub(super) fn wire_sftp_callbacks(
     // SFTP multi-select: toggle a row's checkbox + recount (#100).
     {
         let weak = window.as_weak();
-        window.on_sftp_toggle_select(move |tab_id: SharedString, idx: i32| {
+        window.on_sftp_toggle_select(move |tab_id: SharedString, idx: i32, prior: i32| {
             let Some(w) = weak.upgrade() else { return };
             let terminals = w.get_terminals();
             let Some(tm) = terminals.as_any().downcast_ref::<VecModel<TerminalState>>() else {
                 return;
             };
-            for ti in 0..tm.row_count() {
-                let Some(row) = tm.row_data(ti) else { continue };
-                if row.id.as_str() != tab_id.as_str() {
-                    continue;
-                }
-                if let Some(em) = row
-                    .sftp_entries
-                    .as_any()
-                    .downcast_ref::<VecModel<SftpEntry>>()
-                {
-                    let i = idx as usize;
-                    if let Some(mut e) = em.row_data(i) {
-                        e.selected = !e.selected;
-                        em.set_row_data(i, e);
-                    }
-                    let mut n = 0;
-                    for ei in 0..em.row_count() {
-                        if em.row_data(ei).map(|x| x.selected).unwrap_or(false) {
-                            n += 1;
-                        }
-                    }
-                    let mut r = row.clone();
-                    r.sftp_selected_count = n;
-                    tm.set_row_data(ti, r);
-                }
-                break;
-            }
+            toggle_file_selection(tm, tab_id.as_str(), idx, prior, false);
         });
     }
     // SFTP multi-select: the header's select-all box / Ctrl+A (#566).

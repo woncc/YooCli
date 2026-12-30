@@ -310,3 +310,56 @@ pub(super) fn clear_sftp_selection(terminals: &VecModel<TerminalState>, tab_id: 
         break;
     }
 }
+
+/// Promote a single highlight and toggle the clicked row in one publication.
+/// No delegate can observe a half-updated list or a stale count.
+pub(super) fn toggle_file_selection(
+    model: &VecModel<TerminalState>, id: &str, index: i32, prior: i32, local: bool,
+) {
+    let Some((i, mut row)) = model.iter().enumerate().find(|(_, r)| r.id == id) else { return };
+    let entries = if local { &row.sftp_local_entries } else { &row.sftp_entries };
+    if index < 0 || index as usize >= entries.row_count() { return }
+    let mut items: Vec<_> = entries.iter().collect();
+    if !items.iter().any(|e| e.selected) {
+        if let Some(e) = items.get_mut(prior as usize) {
+            e.selected = true;
+        }
+    }
+    let clicked = &mut items[index as usize];
+    clicked.selected = !clicked.selected;
+    let n = items.iter().filter(|e| e.selected).count() as i32;
+    let snapshot = ModelRc::new(VecModel::from(items));
+    if local {
+        row.sftp_local_entries = snapshot;
+        row.sftp_local_selected_count = n;
+    } else {
+        row.sftp_entries = snapshot;
+        row.sftp_selected_count = n;
+    }
+    model.set_row_data(i, row);
+}
+
+#[test]
+fn promote_toggle_and_select_range_share_one_snapshot() {
+    for local in [false, true] {
+        let entries = || ModelRc::new(VecModel::from(vec![SftpEntry::default(); 5]));
+        let model = VecModel::from(vec![TerminalState {
+            id: "t".into(), sftp_entries: entries(), sftp_local_entries: entries(),
+            ..Default::default()
+        }]);
+        for (idx, prior, expected) in [(2,1,6), (3,-1,14), (4,-1,30), (2,-1,26), (3,-1,18)] {
+            toggle_file_selection(&model, "t", idx, prior, local);
+            let row = model.row_data(0).unwrap();
+            let (list,n) = if local { (row.sftp_local_entries,row.sftp_local_selected_count) }
+                else { (row.sftp_entries,row.sftp_selected_count) };
+            let mask = list.iter().enumerate().fold(0u32, |m,(i,e)| m | ((e.selected as u32)<<i));
+            assert_eq!(mask,expected);
+            assert_eq!(mask.count_ones(),n as u32);
+            if expected == 18 {
+                let entries = list.as_any().downcast_ref::<VecModel<SftpEntry>>().unwrap();
+                assert_eq!(apply_range_selection(entries,3,1),3);
+                assert_eq!(entries.iter().map(|e|e.selected).collect::<Vec<_>>(),[false,true,true,true,false]);
+            }
+        }
+    }
+}
