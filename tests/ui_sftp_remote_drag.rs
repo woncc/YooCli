@@ -10,7 +10,7 @@
 //! `SftpCommand::MoveInto`.
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, ModelRc};
+use slint::{LogicalPosition, ModelRc};
 
 slint::slint! {
     import { SftpPanel, SftpEntry, SftpPlaceRow } from "../ui/sftp_panel.slint";
@@ -20,7 +20,9 @@ slint::slint! {
 
     export component DragFixture inherits Window {
         preferred-width: 720px; preferred-height: 520px;
-        in property <[SftpEntry]> items;
+        in-out property <[SftpEntry]> items;
+        in-out property <int> count;
+        callback toggle(int, int);
         public function mac-command(pressed: bool) {
             Theme.is-mac = true;
             Theme.file-primary = pressed;
@@ -69,12 +71,14 @@ slint::slint! {
             // No tree beside the list: the rows start at the panel's left edge.
             show-tree: false;
             entries: root.items;
+            selected-count: root.count;
             refresh(path) => { root.actions += "refresh "; }
             select-range(a,b) => { root.actions += a + "-" + b + " "; }
             delete(path) => { root.actions += path; }
             toggle-select(row, prior) => {
                 root.actions += "toggle " + row + ":" + prior + " ";
                 root.clicked-row = row;
+                root.toggle(row, prior);
             }
             move-into(path, dir) => {
                 root.moved-path = path;
@@ -187,6 +191,7 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         // The same gesture through real pointer events. Row positions depend on
         // the panel's chrome, so find row 0 by clicking its checkbox first.
         window.show().unwrap();
+        window.set_size(slint::PhysicalSize::new(720, 520));
         slint::platform::update_timers_and_animations();
         window.request_redraw();
         window.draw_if_needed(|_| {});
@@ -310,6 +315,51 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         slint::platform::update_timers_and_animations();
         assert!(ui.get_position() < 0.6);
         window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+
+        // Exercise the production binding with a new snapshot per transaction.
+        // Compare the rendered checkbox and row after moving the pointer away.
+        use slint::{ComponentHandle as _, Model as _};
+        let weak = ui.as_weak();
+        ui.on_toggle(move |index, prior| {
+            let ui = weak.upgrade().unwrap();
+            let mut items: Vec<_> = ui.get_items().iter().collect();
+            if prior >= 0 { items[prior as usize].selected = true; }
+            let e = &mut items[index as usize];
+            e.selected = !e.selected;
+            ui.set_count(items.iter().filter(|e| e.selected).count() as i32);
+            ui.set_items(rows(items));
+        });
+        let sample = || {
+            window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(600., 450.) });
+            slint::platform::update_timers_and_animations();
+            let size = window.size();
+            let width = size.width as usize;
+            let mut pixels = vec![slint::Rgb8Pixel::default(); width*size.height as usize];
+            window.request_redraw();
+            window.draw_if_needed(|r| {r.render(&mut pixels, width);});
+            let row = (row0 + 8.) as usize;
+            [row, row+24, row+48].map(|j| (pixels[j*width+11],pixels[j*width+26]))
+        };
+        click(150., y);
+        let before = sample();
+        press(Key::Control);
+        click(150., y+24.);
+        let selected = sample();
+        assert_eq!(ui.get_count(),2);
+        assert_ne!(before[0].0,selected[0].0);
+        assert_ne!(before[1].0,selected[1].0);
+        assert_ne!(before[1].1,selected[1].1);
+        click(150., y+48.);
+        assert_eq!(ui.get_count(),3);
+        click(150., y+24.);
+        release(Key::Control);
+        assert_eq!(ui.get_count(),2);
+        assert_eq!(sample()[1],before[1]);
+        ui.set_actions("".into());
+        press(Key::Shift);
+        click(150., y);
+        release(Key::Shift);
+        assert_eq!(ui.get_actions(),"1-0 ");
     })
     .join()
     .unwrap();
