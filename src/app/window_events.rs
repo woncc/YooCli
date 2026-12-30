@@ -75,7 +75,11 @@ pub(super) fn install_window_event_hook(
                     let prev = ev_activity.get();
                     ev_activity.set(act);
                     if let Some(win) = weak.upgrade() {
+                        let regained = !win.get_window_focused() && act == WinActivity::Active;
                         win.set_window_focused(act == WinActivity::Active);
+                        if regained {
+                            super::session_event::tab_notice(&win, win.get_active_tab_id().as_str(), 0);
+                        }
                         win.set_dynamic_ui_active(act != WinActivity::Hidden);
                         if prev != act {
                             tracing::debug!(target: "hicli_monitor", focused, minimized, occluded, "visibility");

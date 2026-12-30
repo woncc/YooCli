@@ -32,8 +32,26 @@ fn next_notice(current: i32, event: i32, active: bool, enabled: bool, connected:
     }
 }
 
+fn foreground(focused: bool, active: &str, id: &str) -> bool {
+    focused && active == id
+}
+
+pub(super) fn foreground_tab(win: &AppWindow, id: &str) -> bool {
+    foreground(win.get_window_focused(), win.get_active_tab_id().as_str(), id)
+}
+
+#[test]
+fn unfocused_selected_tab_keeps_notices_until_focus_returns() {
+    let away = foreground(false, "a", "a");
+    let blue = next_notice(0, 1, away, true, true);
+    assert_eq!(blue, 1);
+    assert_eq!(next_notice(blue, -1, away, false, false), -1);
+    assert_eq!(next_notice(blue, 1, foreground(true, "a", "a"), true, true), 0);
+    assert_eq!(next_notice(blue, 1, foreground(true, "a", "b"), true, true), 2);
+}
+
 pub(super) fn tab_notice(win: &AppWindow, id: &str, event: i32) {
-    let active = win.get_active_tab_id().as_str() == id;
+    let active = foreground_tab(win, id);
     if event == 1 && (active || !win.get_tab_alerts()) { return; }
     mutate_tab(win, id, |t| {
         t.notice = next_notice(t.notice, event, active, win.get_tab_alerts(), t.connected);

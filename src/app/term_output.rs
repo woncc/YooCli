@@ -327,7 +327,7 @@ pub(super) fn request_tab_render(
         // Only the live-output pump uses this entry point. Coalesce with its
         // existing UI dispatch, never with synthetic status messages or repaints.
         if let Some(w) = weak2.upgrade() {
-            if w.get_tab_alerts() && w.get_active_tab_id().as_str() != tid {
+            if w.get_tab_alerts() && !super::session_event::foreground_tab(&w, &tid) {
                 let notice = w.get_tabs().iter()
                     .find(|t| t.id.as_str() == tid && t.connected && t.notice >= 0)
                     .map(|t| t.notice);
