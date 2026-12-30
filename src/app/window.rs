@@ -643,10 +643,7 @@ pub(super) fn wire_frame(window: &AppWindow) {
         let weak = window.as_weak();
         window.on_win_drag(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, None);
             }
         });
     }
@@ -665,10 +662,7 @@ pub(super) fn wire_frame(window: &AppWindow) {
                     6 => ResizeDirection::SouthEast,
                     _ => ResizeDirection::SouthWest,
                 };
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(d);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, Some(d));
             }
         });
     }

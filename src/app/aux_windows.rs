@@ -37,10 +37,7 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
         let weak = proc_win.as_weak();
         proc_win.on_win_drag(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, None);
             }
         });
     }
@@ -50,10 +47,7 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
         let weak = proc_win.as_weak();
         proc_win.on_win_resize_se(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(ResizeDirection::SouthEast);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, Some(ResizeDirection::SouthEast));
             }
         });
     }
@@ -90,10 +84,7 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
         let weak = sys_win.as_weak();
         sys_win.on_win_drag(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, None);
             }
         });
     }
@@ -102,10 +93,7 @@ pub(super) fn wire_monitor_windows(ctx: &WinCtx) {
         let weak = sys_win.as_weak();
         sys_win.on_win_resize_se(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(ResizeDirection::SouthEast);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, Some(ResizeDirection::SouthEast));
             }
         });
     }
@@ -164,10 +152,7 @@ pub(super) fn wire_editor_window_chrome(ctx: &WinCtx) {
         let weak = editor_win.as_weak();
         editor_win.on_win_drag(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, None);
             }
         });
     }
@@ -176,10 +161,7 @@ pub(super) fn wire_editor_window_chrome(ctx: &WinCtx) {
         let weak = editor_win.as_weak();
         editor_win.on_win_resize_se(move || {
             if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(ResizeDirection::SouthEast);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
+                frame_drag::begin(&w, Some(ResizeDirection::SouthEast));
             }
         });
     }
