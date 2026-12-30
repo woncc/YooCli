@@ -60,10 +60,14 @@ pub(super) fn begin<T: slint::ComponentHandle + 'static>(w: &T, edge: Option<Res
                 let (Some(w), Some(pos)) = (weak.upgrade(), file_drop::cursor_pos()) else {
                     return stop();
                 };
-                if !w.window().is_visible() || unsafe { GetAsyncKeyState(key) } >= 0 {
+                if !w.window().is_visible() {
                     return stop();
                 }
-                if pos == last {
+                let released = unsafe { GetAsyncKeyState(key) } >= 0;
+                if released {
+                    stop();
+                }
+                if pos == last && !released || released && last == (x, y) && last == pos {
                     return;
                 }
                 last = pos;
@@ -121,6 +125,32 @@ pub(super) fn begin<T: slint::ComponentHandle + 'static>(w: &T, edge: Option<Res
                         ww.set_outer_position(PhysicalPosition::new(left, top));
                     } else {
                         ww.set_outer_position(PhysicalPosition::new(origin.x + dx, origin.y + dy));
+                        if released {
+                            if let Some([left, top, width, height]) =
+                                resource_ui::monitor_work_area(ww)
+                            {
+                                let margin = 6. * ww.scale_factor();
+                                if (pos.1 as f64 - top).abs() <= margin {
+                                    ww.set_maximized(true);
+                                } else if (pos.0 as f64 - left).abs() <= margin
+                                    || (pos.0 as f64 - left - width).abs() <= margin
+                                {
+                                    let half = width / 2.;
+                                    let x = if (pos.0 as f64) < left + half {
+                                        left
+                                    } else {
+                                        left + half
+                                    };
+                                    let _ = ww.request_inner_size(PhysicalSize::new(
+                                        half as u32,
+                                        height as u32,
+                                    ));
+                                    ww.set_outer_position(PhysicalPosition::new(
+                                        x as i32, top as i32,
+                                    ));
+                                }
+                            }
+                        }
                     }
                 });
             },

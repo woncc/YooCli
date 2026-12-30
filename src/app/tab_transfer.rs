@@ -78,6 +78,26 @@ fn global_point(core: &Rc<AppCore>, window_id: u64, x: f32, y: f32) -> Option<(f
     ))
 }
 
+// Resolve overlapping targets in native z-order without activating them.
+#[cfg(windows)]
+fn under_pointer(win: &AppWindow, x: f32, y: f32) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::POINT;
+    #[link(name = "user32")]
+    extern "system" {
+        fn WindowFromPoint(point: POINT) -> isize;
+        fn GetAncestor(hwnd: isize, flag: u32) -> isize;
+    }
+    let point = POINT {
+        x: x as i32,
+        y: y as i32,
+    };
+    let top = unsafe { GetAncestor(WindowFromPoint(point), 2) };
+    win.window().with_winit_window(|ww|{
+        matches!(ww.window_handle().map(|h|h.as_raw()),Ok(RawWindowHandle::Win32(h)) if h.hwnd.get()==top)
+    }).unwrap_or(false)
+}
+
 /// The other window under the point, if any.
 fn window_over(core: &Rc<AppCore>, exclude: u64, gx: f32, gy: f32) -> Option<u64> {
     let states = core.window_states.borrow();
@@ -94,6 +114,10 @@ fn window_over(core: &Rc<AppCore>, exclude: u64, gx: f32, gy: f32) -> Option<u64
         }
         let g = win_geo(&win);
         if contains(&g, gx, gy) {
+            #[cfg(windows)]
+            if !under_pointer(&win, gx, gy) {
+                continue;
+            }
             if win.get_window_focused() {
                 return Some(*id);
             }
@@ -179,7 +203,13 @@ pub(super) fn handle_global_tab_drag_move(
         states
             .get(&window_id)
             .and_then(|st| st.weak.upgrade())
-            .map(|w| contains(&win_geo(&w), gx, gy))
+            .map(|w| {
+                #[cfg(windows)]
+                if !under_pointer(&w, gx, gy) {
+                    return false;
+                }
+                contains(&win_geo(&w), gx, gy)
+            })
             .unwrap_or(true)
     };
     if over_src {
@@ -224,7 +254,13 @@ pub(super) fn handle_global_tab_drag_drop(
         states
             .get(&window_id)
             .and_then(|st| st.weak.upgrade())
-            .map(|w| contains(&win_geo(&w), gx, gy))
+            .map(|w| {
+                #[cfg(windows)]
+                if !under_pointer(&w, gx, gy) {
+                    return false;
+                }
+                contains(&win_geo(&w), gx, gy)
+            })
             .unwrap_or(true)
     };
     tracing::warn!(
@@ -399,18 +435,9 @@ pub(super) fn move_tab_between_windows(
         let (Some(a), Some(b)) = (src.weak.upgrade(), dst.weak.upgrade()) else {
             return false;
         };
-        let (from, to) = (a.get_editor_docs(), b.get_editor_docs());
-        let (Some(from), Some(to)) = (
-            from.as_any().downcast_ref::<VecModel<EditorDoc>>(),
-            to.as_any().downcast_ref::<VecModel<EditorDoc>>(),
-        ) else {
+        if !transfer_document(&a, &b, tab_id) {
             return false;
-        };
-        let Some((i, doc)) = from.iter().enumerate().find(|(_, d)| d.id == tab_id) else {
-            return false;
-        };
-        to.push(doc);
-        from.remove(i);
+        }
     }
     src.tabs_model.remove(tab_i);
     let term_row = {
@@ -562,4 +589,46 @@ fn physical_edges_do_not_overlap_on_mixed_scale_monitors() {
     assert!(contains(&left, -1., 50.));
     assert!(!contains(&left, 0., 50.));
     assert!(contains(&right, 0., 50.));
+}
+
+fn transfer_document(a: &AppWindow, b: &AppWindow, tab_id: &str) -> bool {
+    use slint::Model as _;
+    let (from, to) = (a.get_editor_docs(), b.get_editor_docs());
+    let (Some(from), Some(to)) = (
+        from.as_any().downcast_ref::<VecModel<EditorDoc>>(),
+        to.as_any().downcast_ref::<VecModel<EditorDoc>>(),
+    ) else {
+        return false;
+    };
+    let Some((i, doc)) = from.iter().enumerate().find(|(_, d)| d.id == tab_id) else {
+        return false;
+    };
+    to.push(doc);
+    from.remove(i);
+
+    true
+}
+
+#[test]
+fn move_dirty_document_preserves_owner_and_text() {
+    use slint::Model as _;
+    std::thread::spawn(|| {
+        let (a, _, _) = super::modal_layers_tests::host();
+        let b = AppWindow::new().unwrap();
+        a.set_editor_docs(ModelRc::new(VecModel::from(vec![EditorDoc {
+            id: "ed".into(),
+            owner: "ssh".into(),
+            content: "unsaved".into(),
+            dirty: true,
+            ..Default::default()
+        }])));
+        b.set_editor_docs(ModelRc::new(VecModel::<EditorDoc>::default()));
+        assert!(transfer_document(&a, &b, "ed"));
+        assert_eq!(a.get_editor_docs().row_count(), 0);
+        let doc = b.get_editor_docs().row_data(0).unwrap();
+        assert!(doc.dirty && doc.owner == "ssh" && doc.content == "unsaved");
+        assert!(!transfer_document(&a, &b, "ed"));
+    })
+    .join()
+    .unwrap();
 }

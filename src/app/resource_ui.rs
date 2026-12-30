@@ -525,7 +525,7 @@ pub(super) fn appkit_window(window: &slint::Window) -> Option<objc2::rc::Retaine
 }
 
 #[cfg(windows)]
-fn monitor_work_area(native: &i_slint_backend_winit::winit::window::Window) -> Option<[f64; 4]> {
+pub(super) fn monitor_work_area(native: &i_slint_backend_winit::winit::window::Window) -> Option<[f64; 4]> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
