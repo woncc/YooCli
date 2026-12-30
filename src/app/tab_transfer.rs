@@ -3,7 +3,7 @@
 //! Interaction: while a tab is dragged, the source window keeps the tab —
 //! the gesture must survive until the pointer is released. Cross-window
 //! feedback is live: whichever window sits under the cursor lights up as
-//! the merge target and is raised to the front. The actual move happens on
+//! the merge target without taking focus. The actual move happens on
 //! DROP:
 //!
 //! * over another window  → the tab merges into it;
@@ -34,7 +34,7 @@ fn move_locked_entry<V>(
     }
 }
 
-/// One window's rectangle in global logical coordinates.
+/// One window's rectangle in global physical coordinates.
 struct WinGeo {
     x: f32,
     y: f32,
@@ -43,14 +43,18 @@ struct WinGeo {
 }
 
 fn win_geo(win: &AppWindow) -> WinGeo {
-    let scale = win.window().scale_factor().max(0.01);
-    let pos = win.window().position();
+    let pos = win
+        .window()
+        .with_winit_window(|w| w.inner_position().ok())
+        .flatten()
+        .map(|p| slint::PhysicalPosition::new(p.x, p.y))
+        .unwrap_or_else(|| win.window().position());
     let size = win.window().size();
     WinGeo {
-        x: pos.x as f32 / scale,
-        y: pos.y as f32 / scale,
-        w: size.width as f32 / scale,
-        h: size.height as f32 / scale,
+        x: pos.x as f32,
+        y: pos.y as f32,
+        w: size.width as f32,
+        h: size.height as f32,
     }
 }
 
@@ -58,20 +62,26 @@ fn contains(g: &WinGeo, x: f32, y: f32) -> bool {
     x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h
 }
 
-/// Pane-area-relative point → global logical coordinates.
+/// Pane-area-relative point → global physical coordinates.
 fn global_point(core: &Rc<AppCore>, window_id: u64, x: f32, y: f32) -> Option<(f32, f32)> {
     let st = core.window_states.borrow().get(&window_id).cloned()?;
     let win = st.weak.upgrade()?;
+    #[cfg(windows)]
+    if let Some((x, y)) = file_drop::cursor_pos() {
+        return Some((x as f32, y as f32));
+    }
+    let scale = win.window().scale_factor();
     let g = win_geo(&win);
     Some((
-        g.x + win.get_content_origin_x() + x,
-        g.y + win.get_content_origin_y() + y,
+        g.x + (win.get_content_origin_x() + x) * scale,
+        g.y + (win.get_content_origin_y() + y) * scale,
     ))
 }
 
 /// The other window under the point, if any.
 fn window_over(core: &Rc<AppCore>, exclude: u64, gx: f32, gy: f32) -> Option<u64> {
     let states = core.window_states.borrow();
+    let mut hit = None;
     for (id, st) in states.iter() {
         if *id == exclude {
             continue;
@@ -79,12 +89,18 @@ fn window_over(core: &Rc<AppCore>, exclude: u64, gx: f32, gy: f32) -> Option<u64
         let Some(win) = st.weak.upgrade() else {
             continue;
         };
+        if !win.window().is_visible() || win.window().is_minimized() {
+            continue;
+        }
         let g = win_geo(&win);
         if contains(&g, gx, gy) {
-            return Some(*id);
+            if win.get_window_focused() {
+                return Some(*id);
+            }
+            hit = Some(hit.unwrap_or(0u64).max(*id));
         }
     }
-    None
+    hit
 }
 
 fn find_tab_row(st: &WindowState, tab_id: &str) -> Option<TabInfo> {
@@ -107,7 +123,9 @@ fn movable(core: &Rc<AppCore>, window_id: u64, tab_id: &str) -> bool {
     let Some(row) = find_tab_row(st, tab_id) else {
         return false;
     };
-    row.kind == "picker" || (row.kind == "terminal" && st.handles.borrow().contains_key(tab_id))
+    row.kind == "picker"
+        || row.kind == "editor"
+        || (row.kind == "terminal" && st.handles.borrow().contains_key(tab_id))
 }
 
 /// Highlight a window's content area as a merge target.
@@ -125,8 +143,8 @@ fn highlight_window(core: &Rc<AppCore>, window_id: u64) {
     win.set_drag_active(true);
     win.set_drag_hl_x(-ox);
     win.set_drag_hl_y(-oy);
-    win.set_drag_hl_w(g.w);
-    win.set_drag_hl_h(g.h);
+    win.set_drag_hl_w(g.w / win.window().scale_factor());
+    win.set_drag_hl_h(g.h / win.window().scale_factor());
 }
 
 fn clear_highlight(core: &Rc<AppCore>, window_id: u64) {
@@ -142,12 +160,6 @@ fn clear_all_highlights(core: &Rc<AppCore>) {
     for id in ids {
         clear_highlight(core, id);
     }
-}
-
-thread_local! {
-    /// Window highlighted on the previous move event (raise-on-hover only
-    /// fires when the hover target changes).
-    static LAST_TARGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// Per-move cross-window handling. Returns true when the cursor is outside
@@ -171,40 +183,17 @@ pub(super) fn handle_global_tab_drag_move(
             .unwrap_or(true)
     };
     if over_src {
-        LAST_TARGET.with(|t| t.set(None));
         clear_all_highlights(core);
         return false; // plain in-window drag: pane highlight logic applies
     }
 
-    // Cross-window: nothing is moved until the drop. Light up (and raise)
-    // whichever window would receive the tab; a non-movable tab gets no
-    // merge preview.
-    let target = if movable(core, window_id, tab_id) {
-        window_over(core, window_id, gx, gy)
-    } else {
-        None
-    };
-    if let Some(t) = target {
-        highlight_window(core, t);
-        let changed = LAST_TARGET.with(|c| {
-            let prev = c.get();
-            c.set(Some(t));
-            prev != Some(t)
-        });
-        if changed {
-            // Bring the hovered window to the front so the user sees where
-            // the tab would land (Chrome-style drag).
-            if let Some(st) = core.window_states.borrow().get(&t).cloned() {
-                if let Some(w) = st.weak.upgrade() {
-                    w.window().with_winit_window(|ww| ww.focus_window());
-                }
-            }
+    // Never activate the target on hover. Activation can cancel source capture.
+    clear_all_highlights(core);
+    if movable(core, window_id, tab_id) {
+        if let Some(t) = window_over(core, window_id, gx, gy) {
+            highlight_window(core, t);
         }
-    } else {
-        LAST_TARGET.with(|t| t.set(None));
-        clear_all_highlights(core);
     }
-    clear_highlight(core, window_id);
     true
 }
 
@@ -212,7 +201,6 @@ pub(super) fn handle_global_tab_drag_move(
 /// tab landed back where it started): forget the hover target and take every
 /// window's merge highlight down (#408).
 pub(super) fn handle_global_tab_drag_cancel(core: &Rc<AppCore>) {
-    LAST_TARGET.with(|t| t.set(None));
     clear_all_highlights(core);
 }
 
@@ -225,7 +213,6 @@ pub(super) fn handle_global_tab_drag_drop(
     x: f32,
     y: f32,
 ) -> bool {
-    LAST_TARGET.with(|t| t.set(None));
     clear_all_highlights(core);
 
     let Some((gx, gy)) = global_point(core, window_id, x, y) else {
@@ -288,7 +275,11 @@ pub(super) fn handle_global_tab_drag_drop(
                 {
                     let states = core.window_states.borrow();
                     if let Some(st) = states.get(&new_id) {
-                        super::panes::update_welcome_tab(&mut st.layout.borrow_mut(), &st.tabs_model, true);
+                        super::panes::update_welcome_tab(
+                            &mut st.layout.borrow_mut(),
+                            &st.tabs_model,
+                            true,
+                        );
                     }
                 }
                 let moved = move_tab_between_windows(core, window_id, new_id, tab_id);
@@ -314,24 +305,40 @@ fn clamped_detach_position(src_win: &AppWindow, gx: f32, gy: f32) -> slint::Phys
     let src_geo = win_geo(src_win);
     // Estimate the new window's size with the source window's size.
     let (est_w, est_h) = (src_geo.w, src_geo.h);
-    let mut left = gx - 24.0;
-    let mut top = gy - 8.0;
+    let mut left = gx - 24.0 * scale;
+    let mut top = gy - 8.0 * scale;
     let clamped = src_win.window().with_winit_window(|ww| {
-        let Some(monitor) = ww.current_monitor().or_else(|| ww.primary_monitor()) else {
+        let Some(monitor) = ww
+            .available_monitors()
+            .find(|m| {
+                let p = m.position();
+                let s = m.size();
+                contains(
+                    &WinGeo {
+                        x: p.x as f32,
+                        y: p.y as f32,
+                        w: s.width as f32,
+                        h: s.height as f32,
+                    },
+                    gx,
+                    gy,
+                )
+            })
+            .or_else(|| ww.current_monitor())
+        else {
             return None;
         };
-        let mscale = monitor.scale_factor().max(0.01);
-        let mx = monitor.position().x as f32 / mscale as f32;
-        let my = monitor.position().y as f32 / mscale as f32;
-        let mw = monitor.size().width as f32 / mscale as f32;
-        let mh = monitor.size().height as f32 / mscale as f32;
+        let mx = monitor.position().x as f32;
+        let my = monitor.position().y as f32;
+        let mw = monitor.size().width as f32;
+        let mh = monitor.size().height as f32;
         Some((mx, my, mw, mh))
     });
     if let Some(Some((mx, my, mw, mh))) = clamped {
         left = left.clamp(mx + 8.0, (mx + mw - est_w - 8.0).max(mx + 8.0));
         top = top.clamp(my + 8.0, (my + mh - est_h - 8.0).max(my + 8.0));
     }
-    slint::PhysicalPosition::new((left * scale) as i32, (top * scale) as i32)
+    slint::PhysicalPosition::new(left as i32, top as i32)
 }
 
 /// Terminal-tab count of a window (welcome tab excluded): a window torn empty
@@ -370,7 +377,10 @@ pub(super) fn move_tab_between_windows(
         let Some(row) = find_tab_row(&src, tab_id) else {
             return false;
         };
-        if row.kind != "picker" && (row.kind != "terminal" || !src.handles.borrow().contains_key(tab_id)) {
+        if row.kind != "picker"
+            && row.kind != "editor"
+            && (row.kind != "terminal" || !src.handles.borrow().contains_key(tab_id))
+        {
             return false;
         }
         (src, dst)
@@ -385,6 +395,23 @@ pub(super) fn move_tab_between_windows(
         return false;
     };
     let tab_row = src.tabs_model.row_data(tab_i).unwrap();
+    if tab_row.kind == "editor" {
+        let (Some(a), Some(b)) = (src.weak.upgrade(), dst.weak.upgrade()) else {
+            return false;
+        };
+        let (from, to) = (a.get_editor_docs(), b.get_editor_docs());
+        let (Some(from), Some(to)) = (
+            from.as_any().downcast_ref::<VecModel<EditorDoc>>(),
+            to.as_any().downcast_ref::<VecModel<EditorDoc>>(),
+        ) else {
+            return false;
+        };
+        let Some((i, doc)) = from.iter().enumerate().find(|(_, d)| d.id == tab_id) else {
+            return false;
+        };
+        to.push(doc);
+        from.remove(i);
+    }
     src.tabs_model.remove(tab_i);
     let term_row = {
         let mut row = None;
@@ -516,4 +543,23 @@ pub(super) fn forget_window_state(core: &Rc<AppCore>, window_id: u64) {
                 .unwrap_or(false)
         });
     }
+}
+
+#[test]
+fn physical_edges_do_not_overlap_on_mixed_scale_monitors() {
+    let left = WinGeo {
+        x: -1500.,
+        y: 0.,
+        w: 1500.,
+        h: 900.,
+    };
+    let right = WinGeo {
+        x: 0.,
+        y: 0.,
+        w: 1200.,
+        h: 900.,
+    };
+    assert!(contains(&left, -1., 50.));
+    assert!(!contains(&left, 0., 50.));
+    assert!(contains(&right, 0., 50.));
 }

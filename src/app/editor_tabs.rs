@@ -6,7 +6,7 @@
 //! its tab id. The row is authoritative: the pane reports every edit back, so
 //! a tab moved to another pane (or re-shown) reloads the latest text. The
 //! layout is not persisted across restarts, so editor tabs never come back on
-//! their own; they are also not movable between windows (see tab_transfer).
+//! their own; their owner may live in another window after a drag.
 
 use super::*;
 use std::cell::Cell;
@@ -207,21 +207,41 @@ pub(super) fn forget_tab(win: &AppWindow, tab_id: &str) {
         docs.remove(i);
         return;
     }
-    for i in 0..docs.row_count() {
-        if let Some(mut row) = docs.row_data(i) {
-            if row.owner.as_str() == tab_id && !row.orphaned {
-                row.orphaned = true;
-                docs.set_row_data(i, row);
+    for other in std::iter::once(win.clone_strong()).chain(editor_windows()) {
+        let docs = other.get_editor_docs();
+        let Some(docs) = docs.as_any().downcast_ref::<VecModel<EditorDoc>>() else {
+            continue;
+        };
+        for i in 0..docs.row_count() {
+            if let Some(mut row) = docs.row_data(i) {
+                if row.owner.as_str() == tab_id && !row.orphaned {
+                    row.orphaned = true;
+                    docs.set_row_data(i, row);
+                }
             }
         }
     }
 }
 
+// Save replies arrive in the SSH owner's window, which may no longer
+// contain the document. Keep only weak UI references on the UI thread.
+thread_local! {
+    static EDITORS: RefCell<Vec<slint::Weak<AppWindow>>> = const { RefCell::new(Vec::new()) };
+}
+pub(super) fn editor_windows() -> Vec<AppWindow> {
+    EDITORS.with(|list| list.borrow().iter().filter_map(|w| w.upgrade()).collect())
+}
+
 pub(super) fn wire_editor_tabs(
     window: &AppWindow,
     models: EditorTabModels,
-    sftp_handles: SftpHandles,
+    core: std::rc::Weak<AppCore>,
 ) {
+    EDITORS.with(|list| {
+        let mut list = list.borrow_mut();
+        list.retain(|w| w.upgrade().is_some());
+        list.push(window.as_weak());
+    });
     let models = Rc::new(models);
 
     // Open (or re-open) a file from the SFTP panel as an editor tab.
@@ -310,7 +330,9 @@ pub(super) fn wire_editor_tabs(
             update_doc(&models.docs, id.as_str(), |d| {
                 let before = d.dirty;
                 record_edit(d, content);
-                if before != d.dirty { changed = Some(!d.dirty); }
+                if before != d.dirty {
+                    changed = Some(!d.dirty);
+                }
             });
             if let (Some(saved), Some(w)) = (changed, weak.upgrade()) {
                 set_tab_saved(&w, &models.tabs, id.as_str(), saved);
@@ -355,9 +377,13 @@ pub(super) fn wire_editor_tabs(
             if doc.readonly || doc.orphaned {
                 return;
             }
-            let queued = sftp_handles.lock().is_ok_and(|handles| {
-                handles.get(doc.owner.as_str()).is_some_and(|sftp| {
-                    sftp.write_text(doc.path.to_string(), doc.content.to_string())
+            let queued = core.upgrade().is_some_and(|core| {
+                core.window_states.borrow().values().any(|st| {
+                    st.sftp_handles.lock().is_ok_and(|handles| {
+                        handles.get(doc.owner.as_str()).is_some_and(|sftp| {
+                            sftp.write_text(doc.path.to_string(), doc.content.to_string())
+                        })
+                    })
                 })
             });
             if !queued {
@@ -368,7 +394,10 @@ pub(super) fn wire_editor_tabs(
     {
         let models = models.clone();
         window.on_editor_doc_save_failed(move |owner, path| {
-            let target = models.docs.iter().find(|d| d.owner == owner && d.path == path);
+            let target = models
+                .docs
+                .iter()
+                .find(|d| d.owner == owner && d.path == path);
             if let Some(row) = target {
                 update_doc(&models.docs, row.id.as_str(), |d| d.save_failed = true);
             }
@@ -379,7 +408,10 @@ pub(super) fn wire_editor_tabs(
         let models = models.clone();
         window.on_editor_doc_saved(move |owner, path, content| {
             let Some(w) = weak.upgrade() else { return };
-            let target = models.docs.iter().find(|d| d.owner == owner && d.path == path);
+            let target = models
+                .docs
+                .iter()
+                .find(|d| d.owner == owner && d.path == path);
             if let Some(row) = target {
                 update_doc(&models.docs, row.id.as_str(), |d| {
                     d.save_failed = false;
@@ -405,7 +437,10 @@ pub(super) fn wire_editor_tabs(
                     if d.readonly || !d.content.contains(query.as_str()) {
                         return;
                     }
-                    let next = d.content.replace(query.as_str(), replacement.as_str()).into();
+                    let next = d
+                        .content
+                        .replace(query.as_str(), replacement.as_str())
+                        .into();
                     record_edit(d, next);
                     d.revision += 1;
                     recolour(d, dark);

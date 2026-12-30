@@ -777,7 +777,7 @@ pub(super) fn open_from(
             panes: panes_model.clone(),
             splitters: splitters_model.clone(),
         },
-        sftp_handles.clone(),
+        Rc::downgrade(&core),
     );
     wire_key_input(
         &window,

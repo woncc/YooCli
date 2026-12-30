@@ -478,14 +478,18 @@ pub(super) fn apply_session_event_to_window(
             if detached_matches(&path) {
                 editor.invoke_file_saved(content.clone());
             }
-            win.invoke_editor_doc_saved(tab_id.into(), path.into(), content);
+            for host in editor_tabs::editor_windows() {
+                host.invoke_editor_doc_saved(tab_id.into(), path.clone().into(), content.clone());
+            }
         }
         SessionEvent::SftpSaveFailed { path, message } => {
             update_terminal(&|t| t.sftp_status = message.clone().into());
             if detached_matches(&path) {
                 editor.set_save_failed(true);
             }
-            win.invoke_editor_doc_save_failed(tab_id.into(), path.into());
+            for host in editor_tabs::editor_windows() {
+                host.invoke_editor_doc_save_failed(tab_id.into(), path.clone().into());
+            }
         }
         SessionEvent::SftpFileText {
             path,
