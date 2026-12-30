@@ -4860,6 +4860,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.group;
+        focus-initial => { ge-input.focus(); }
+        confirm-on-enter: true;
+        confirm-requested => { if submit-group.enabled { submit-group.clicked(); } }
         cancel-requested => { root.group-dialog-open = false; }
         width: parent.width;
         height: parent.height;
@@ -4937,7 +4940,7 @@ export component AppWindow inherits Window {
                         text: root.lang-en ? "Cancel" : "取消";
                         clicked => { root.group-dialog-open = false; }
                     }
-                    Button {
+                    submit-group := Button {
                         text: root.lang-en ? "OK" : "确定";
                         primary: true;
                         enabled: root.group-dialog-name != "";
@@ -4964,6 +4967,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.tab-rename;
+        focus-initial => { tr-input.focus(); }
+        confirm-on-enter: true;
+        confirm-requested => { if submit-tab-rename.enabled { submit-tab-rename.clicked(); } }
         cancel-requested => { root.tab-rename-open = false; }
         width: parent.width;
         height: parent.height;
@@ -5002,7 +5008,7 @@ export component AppWindow inherits Window {
                     font-family: Theme.ui-font-family; // CJK-capable (#54)
                     placeholder-text: @tr("Session name");
                     // Focus the text the moment the dialog opens.
-                    init => { tr-input.focus(); }
+
                     accepted => {
                         root.rename-tab(root.tab-rename-id, root.tab-rename-value);
                     }
@@ -5020,7 +5026,7 @@ export component AppWindow inherits Window {
                         text: root.lang-en ? "Cancel" : "取消";
                         clicked => { root.tab-rename-open = false; }
                     }
-                    Button {
+                    submit-tab-rename := Button {
                         text: root.lang-en ? "OK" : "确定";
                         primary: true;
                         clicked => {
@@ -5037,6 +5043,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.quick-commands;
+        focus-initial => { qcm-name-in.focus(); }
+        confirm-on-enter: true;
+        confirm-requested => { if submit-quick-commands.enabled { submit-quick-commands.clicked(); } }
         cancel-requested => { root.quick-cmd-manage-open = false; }
         width: parent.width;
         height: parent.height;
@@ -5133,7 +5142,7 @@ export component AppWindow inherits Window {
                             root.qcm-name = ""; root.qcm-command = ""; root.qcm-group = ""; root.qcm-send-enter = true;
                         }
                     }
-                    Button {
+                    submit-quick-commands := Button {
                         text: root.qcm-edit-index >= 0 ? (root.lang-en ? "Save" : "保存")
                                                        : (root.lang-en ? "Add" : "添加");
                         primary: true;
@@ -5444,6 +5453,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.command-group;
+        focus-initial => { qcg-input.focus(); }
+        confirm-on-enter: true;
+        confirm-requested => { if submit-command-group.enabled { submit-command-group.clicked(); } }
         cancel-requested => { root.qcg-open = false; }
         width: parent.width;
         height: parent.height;
@@ -5494,7 +5506,7 @@ export component AppWindow inherits Window {
                         text: root.lang-en ? "Cancel" : "取消";
                         clicked => { root.qcg-open = false; }
                     }
-                    Button {
+                    submit-command-group := Button {
                         text: root.lang-en ? "OK" : "确定";
                         primary: true;
                         enabled: root.qcg-name != "";
@@ -5513,6 +5525,8 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.command-params;
+        confirm-on-enter: true;
+        confirm-requested => { root.submit-command-params(root.param-values); }
         cancel-requested => { root.cancel-command-params(); }
         width: parent.width;
         height: parent.height;
@@ -5561,7 +5575,16 @@ export component AppWindow inherits Window {
                                 color: Theme.text-secondary;
                                 font-size: Theme.fs-sm;
                             }
-                            LineEdit {
+                            param-field := LineEdit {
+                                property <bool> pending: i == 0;
+                                Timer {
+                                    interval: 1ms;
+                                    running: param-field.pending;
+                                    triggered => {
+                                        param-field.pending = false;
+                                        if root.active-modal == ModalKind.command-params { param-field.focus(); }
+                                    }
+                                }
                                 text: i < root.param-values.length ? root.param-values[i] : "";
                                 font-family: Theme.ui-font-family;
                                 placeholder-text: @tr("Value");
@@ -5599,6 +5622,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.sftp-prompt;
+        focus-initial => { sp-input.focus(); }
+        confirm-on-enter: true;
+        confirm-requested => { if submit-sftp-prompt.enabled { submit-sftp-prompt.clicked(); } }
         cancel-requested => { root.sftp-prompt-open = false; }
         width: parent.width;
         height: parent.height;
@@ -5661,7 +5687,7 @@ export component AppWindow inherits Window {
                         text: root.lang-en ? "Cancel" : "取消";
                         clicked => { root.sftp-prompt-open = false; }
                     }
-                    Button {
+                    submit-sftp-prompt := Button {
                         text: root.lang-en ? "OK" : "确定";
                         primary: true;
                         enabled: root.sftp-prompt-value != "";
@@ -5744,6 +5770,8 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.permissions;
+        confirm-on-enter: true;
+        confirm-requested => { root.sftp-chmod-apply(); root.chmod-open = false; }
         cancel-requested => { root.chmod-open = false; }
         width: parent.width;
         height: parent.height;
@@ -6221,6 +6249,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         is-open <=> root.list-delete-open;
+        confirm-on-enter: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.delete-confirm;
         title: root.list-delete-group ? @tr("Delete group") : @tr("Confirm delete");
@@ -6242,6 +6271,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         is-open <=> root.history-confirm;
+        confirm-on-enter: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.delete-confirm;
         title: root.clear-all ? (root.lang-en ? "Clear history" : "清空历史记录") : (root.lang-en ? "Remove history entries" : "移除历史记录");
@@ -6260,6 +6290,7 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         is-open <=> root.confirm-delete-open;
+        confirm-on-enter: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.delete-confirm;
         title: @tr("Confirm delete");
@@ -6384,6 +6415,8 @@ export component AppWindow inherits Window {
         height: parent.height;
         is-open: true;
         covered: root.active-modal != ModalKind.ssh-manager;
+        confirm-on-enter: true;
+        confirm-requested => { if root.manager-count > 0 { root.manager-apply(root.manager-confirm); } }
         is-mac: root.is-mac;
         cancel-requested => { root.cancel-manager(); }
         Rectangle {
@@ -6489,6 +6522,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.batch-import;
+        confirm-on-enter: true;
+        confirm-requested => { root.batch-import-confirm(root.batch-import-text); root.batch-import-open = false; }
+        focus-initial => { bi-input.focus(); }
         cancel-requested => { root.batch-import-open = false; }
         width: parent.width;
         height: parent.height;
@@ -6702,6 +6738,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.credentials;
+        confirm-on-enter: true;
+        confirm-requested => { root.cred-accept(); }
+        focus-initial => { if root.cred-need-user { user-field.focus-input(); } else if root.cred-need-password { password-field.focus-input(); } }
         cancel-requested => { root.cred-reject(); }
         width: parent.width;
         height: parent.height;
@@ -6734,14 +6773,16 @@ export component AppWindow inherits Window {
                     font-family: Theme.font-mono;
                     font-size: Theme.fs-sm;
                 }
-                if root.cred-need-user : LabeledInput {
+                user-field := LabeledInput {
+                    visible: root.cred-need-user;
                     label: @tr("Username");
                     placeholder: "root";
                     value <=> root.cred-user;
                     accepted => { root.cred-accept(); }
                     canceled => { root.cred-reject(); }   // Esc cancels (#140-3)
                 }
-                if root.cred-need-password : LabeledInput {
+                password-field := LabeledInput {
+                    visible: root.cred-need-password;
                     label: @tr("Password");
                     placeholder: "••••••••";
                     password: true;
@@ -6780,6 +6821,9 @@ export component AppWindow inherits Window {
         is-open: true;
         is-mac: root.is-mac;
         covered: root.active-modal != ModalKind.mfa;
+        confirm-on-enter: true;
+        confirm-requested => { root.mfa-submit(); }
+        focus-initial => { code-input.focus-input(); }
         cancel-requested => { root.mfa-cancel(); }
         width: parent.width;
         height: parent.height;

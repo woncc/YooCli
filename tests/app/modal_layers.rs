@@ -342,10 +342,7 @@ fn confirmation_and_backdrop_policies_are_explicit() {
         ui.set_confirm_delete_open(true);
         settle(&window);
         key(&window, Key::Return);
-        assert!(
-            ui.get_confirm_delete_open(),
-            "destructive Enter must remain opt-in"
-        );
+        assert!(!ui.get_confirm_delete_open(), "Enter confirms SFTP deletion");
         key(&window, Key::Escape);
         settle(&window);
         ui.set_paste_confirm_open(true);
@@ -937,5 +934,29 @@ fn settings_content_does_not_cover_frame_edges_or_corner_grip() {
         assert_eq!(drag.borrow().as_slice(), [
             (6, 989., 839.), (-1, 905., 752.), (-2, 881., 726.),
         ]);
+    }).join().unwrap();
+}
+
+#[test]
+fn sftp_prompt_takes_focus_and_validates_before_submit() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        for kind in ["mkdir", "touch", "rename"] {
+            ui.set_sftp_prompt_kind(kind.into());
+            ui.set_sftp_prompt_value("".into());
+            ui.set_sftp_prompt_open(true);
+            settle(&window);
+            key(&window, Key::Return);
+            assert!(ui.get_sftp_prompt_open());
+            key(&window, "x");
+            assert_eq!(ui.get_sftp_prompt_value().as_str(), "x");
+            key(&window, Key::Return);
+            assert!(!ui.get_sftp_prompt_open());
+            settle(&window);
+        }
+        ui.set_chmod_open(true);
+        settle(&window);
+        key(&window, Key::Return);
+        assert!(!ui.get_chmod_open());
     }).join().unwrap();
 }

@@ -901,6 +901,9 @@ export component SessionDialog inherits ModalLayer {
     callback delete-trigger(int /* index */);
     callback pick-key-file();   // open a native file picker for the private key
 
+    focus-initial => { session-name.focus-input(); }
+    confirm-on-enter: true;
+    confirm-requested => { root.submit-current(); }
     cancel-requested => { root.cancel(); }
     background: #00000080;
 
@@ -1070,7 +1073,7 @@ export component SessionDialog inherits ModalLayer {
                 }
             }
 
-            LabeledInput {
+            session-name := LabeledInput {
                 input-background: Theme.bg-elevated;
                 idle-border: Theme.border-strong;
                 label: @tr("Name");

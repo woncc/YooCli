@@ -64,6 +64,22 @@ export component PrimaryButton inherits Rectangle {
         }
     }
 
+    keys := FocusScope {
+        enabled: touch.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if self.enabled && (e.text == Key.Return || e.text == " ") {
+                root.clicked();
+                accept
+            } else { reject }
+        }
+    }
+    if keys.has-focus : Rectangle {
+        border-width: 2px;
+        border-radius: root.border-radius;
+        border-color: Theme.text-primary;
+    }
     touch := TouchArea {
         enabled: !disabled;
         mouse-cursor: disabled ? default : pointer;
@@ -97,6 +113,22 @@ export component GhostButton inherits Rectangle {
         }
     }
 
+    keys := FocusScope {
+        enabled: touch.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if self.enabled && (e.text == Key.Return || e.text == " ") {
+                root.clicked();
+                accept
+            } else { reject }
+        }
+    }
+    if keys.has-focus : Rectangle {
+        border-width: 2px;
+        border-radius: root.border-radius;
+        border-color: Theme.text-primary;
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
