@@ -24,16 +24,13 @@ case "$2" in
             done
         done
         [ -n "$server" ] || exit 0
-        number=$(screen -S "$server" -Q number | awk '{print $1}')
-        case "$number" in ''|*[!0-9]*) exit 0;; esac
-        pane=
-        for child in $(ps --ppid "$server" -o pid=); do
-            if grep -zFxq "WINDOW=$number" "/proc/$child/environ" 2>/dev/null; then
-                [ -z "$pane" ] || exit 0
-                pane=$(readlink "/proc/$child/fd/0")
-            fi
-        done
-        [ -n "$pane" ] || exit 0
+        # Querying screen can display a status message for msgwait seconds.
+        # Only trust a single window. With multiple windows the process
+        # tree does not identify the active one, so defer to OSC 7.
+        set -- $(ps --ppid "$server" -o pid=)
+        [ "$#" = 1 ] || exit 0
+        pane=$(readlink "/proc/$1/fd/0") || exit 0
+        case "$pane" in /dev/pts/[0-9]*) ;; *) exit 0;; esac
         set -- $(foreground "$pane") ;;
 esac
 [ "$#" = 2 ] || exit 0
