@@ -1,5 +1,31 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.31] - 2026-12-30
+
+**Windows x64 · 多窗口操作与 SFTP**
+
+- 拖动、缩放窗口时，其他窗口的终端可继续刷新。拖到屏幕顶部可最大化，左右边缘可半屏贴靠。#97
+- 拖动标签经过另一窗口时显示投放提示，松手后再合并。跨显示器按物理坐标判断落点，编辑器标签保留未保存内容。#98
+- SFTP 目录跟随不再向 GNU screen 查询窗口编号，避免底部提示遮挡输出。没有目录通知且同一 screen 有多个窗口时保留当前路径，避免切错目录。#99
+- 窗口失焦后，选中标签也能收到新输出和意外断线提醒。切回时只清除当前标签的提醒。#100
+- 新建、重命名等弹窗打开后可直接输入。Tab 和 Shift+Tab 切换控件，Esc 取消。**在 SFTP 删除确认框按 Enter 会执行删除**，请先核对目标。#101
+- 本地和远端文件列表首次 Ctrl 多选时同步更新勾选、高亮与计数，Shift 连选保留起点。#102
+
+本次提供 Windows x64 的 MSI 和 ZIP。Apple 芯片 Mac 请继续使用 [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28)。
+
+<details>
+<summary>English · YooCli v0.8.31</summary>
+
+- Keep terminals updating while moving or resizing windows. Drag to the top to maximize or to a side to tile.
+- Merge tabs across displays without stealing focus on hover. Editor tabs keep unsaved changes.
+- Follow directories without triggering GNU screen status messages. If several screen windows share a session and no directory notification is available, the file panel keeps its current path.
+- Output and unexpected disconnects also flag the selected tab in an unfocused window.
+- File dialogs focus the input on opening. Tab and Shift+Tab navigate controls, Esc cancels. **Enter confirms SFTP deletion.**
+- Ctrl and Shift selection now keep file highlights, checkboxes and counts together.
+
+Windows x64 MSI and ZIP only. The latest Apple silicon build remains [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
+</details>
+
 ## [0.8.30] - 2026-12-29
 
 **Windows x64 · 后台会话提醒与 SFTP 操作改进**

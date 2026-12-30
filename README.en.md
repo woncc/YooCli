@@ -17,7 +17,7 @@
 
 Which of four API servers is slow? Keep Quick connect open in one **YooCli** window and split a second window side by side. At the same timestamp, the search endpoint took 37 ms on API 02 and 960 ms on API 03.
 
-[Windows x64 v0.8.30](https://github.com/woncc/YooCli/releases/tag/v0.8.30) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Changelog](./CHANGELOG.md)
+[Windows x64 v0.8.31](https://github.com/woncc/YooCli/releases/tag/v0.8.31) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Changelog](./CHANGELOG.md)
 
 ![Two YooCli windows with Quick connect behind a split view comparing API 03 and API 02 request times](./docs/screenshots/windows-en.png)
 
@@ -45,7 +45,7 @@ Which of four API servers is slow? Keep Quick connect open in one **YooCli** win
 
 ## Download and install
 
-Choose an asset from the [Windows release](https://github.com/woncc/YooCli/releases/tag/v0.8.30) or [macOS release](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
+Choose an asset from the [Windows release](https://github.com/woncc/YooCli/releases/tag/v0.8.31) or [macOS release](https://github.com/woncc/YooCli/releases/tag/v0.8.28).
 
 | Platform | Installer | ZIP archive |
 | --- | --- | --- |
