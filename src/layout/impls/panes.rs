@@ -266,6 +266,44 @@ impl Layout {
         }
     }
 
+    /// Place the newest document immediately after its source, even if
+    /// the user changed panes while the remote read was in flight.
+    pub fn add_document(&mut self, owner: &str, id: String) {
+        let Some(pane) = self.leaf_of_tab(owner) else {
+            self.add_tab(id);
+            return;
+        };
+        self.focused = pane;
+        let leaf = self.leaf_mut(pane).expect("owner pane");
+        let index = leaf.tabs.iter().position(|t| t == owner).expect("owner tab");
+        leaf.tabs.insert(index + 1, id.clone());
+        leaf.active = id;
+    }
+
+    pub fn close_document(&mut self, id: &str, owner: &str) {
+        let Some(pane) = self.leaf_of_tab(id) else { return };
+        let active = self.leaf(pane).is_some_and(|leaf| leaf.active == id);
+        let foreground = active && self.focused == pane;
+        if active {
+            let leaf = self.leaf_mut(pane).expect("document pane");
+            // Select the nearest neighbour in the dragged-to pane, even
+            // when returning keyboard focus to the owner in another pane.
+            if let Some(index) = leaf.tabs.iter().position(|t| t == id) {
+                if let Some(next) = index.checked_sub(1).and_then(|i| leaf.tabs.get(i))
+                    .or_else(|| leaf.tabs.get(index + 1)) {
+                    leaf.active = next.clone();
+                }
+            }
+        }
+        self.remove_tab(id);
+        if let Some(source) = self.leaf_of_tab(owner) {
+            if foreground || (active && source == pane) {
+                if foreground { self.focused = source; }
+                self.leaf_mut(source).expect("owner pane").active = owner.to_owned();
+            }
+        }
+    }
+
     /// Add a brand-new tab to the focused pane (or the first pane) and select it.
     pub fn add_tab(&mut self, tab_id: String) {
         let target = if self.leaf(self.focused).is_some() {
@@ -505,6 +543,30 @@ mod tests {
 
     fn ids(panes: &[PaneRect]) -> Vec<u64> {
         panes.iter().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn documents_follow_owner_and_return_focus_after_drag() {
+        let mut l = Layout::new(vec!["one".into(), "two".into(), "other".into()], "one".into());
+        let left = l.focused;
+        let right = l.split(left, Dir::Horizontal, "other", false).unwrap();
+        l.focused = right;
+        l.add_document("one", "a".into());
+        l.add_document("one", "b".into());
+        assert_eq!(l.leaf(left).unwrap().tabs, ["one", "b", "a", "two"]);
+        assert_eq!(l.focused, left);
+        l.close_document("a", "one");
+        assert_eq!(l.leaf(left).unwrap().active, "b");
+        l.move_tab("b", right);
+        l.focused = right;
+        l.close_document("b", "one");
+        assert_eq!(l.focused, left);
+        assert_eq!(l.leaf(left).unwrap().active, "one");
+        assert_eq!(l.leaf(right).unwrap().active, "other");
+        l.add_document("one", "orphan".into());
+        l.remove_tab("one");
+        l.close_document("orphan", "one");
+        assert_eq!(l.leaf(left).unwrap().active, "two");
     }
 
     #[test]

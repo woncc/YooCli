@@ -282,7 +282,7 @@ pub(super) fn wire_editor_tabs(
                         let id = next_tab_id();
                         let mut doc = EditorDoc {
                             id: id.clone().into(),
-                            owner,
+                            owner: owner.clone(),
                             path,
                             name: name.clone(),
                             saved: content.clone(),
@@ -310,8 +310,7 @@ pub(super) fn wire_editor_tabs(
                             connected: true,
                             local: false,
                         });
-                        // Joins the focused pane, like a new terminal tab.
-                        models.layout.borrow_mut().add_tab(id.clone());
+                        models.layout.borrow_mut().add_document(&owner, id.clone());
                         id
                     }
                 };

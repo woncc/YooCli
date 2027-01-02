@@ -316,7 +316,14 @@ pub(super) fn wire_tab_callbacks(
                 terminals_model.remove(i);
             }
 
-            layout.borrow_mut().remove_tab(&id);
+            let owner = weak.upgrade().and_then(|w| {
+                w.get_editor_docs().iter().find(|doc| doc.id.as_str() == id).map(|doc| doc.owner)
+            });
+            if let Some(owner) = owner {
+                layout.borrow_mut().close_document(&id, &owner);
+            } else {
+                layout.borrow_mut().remove_tab(&id);
+            }
             if let Some(w) = weak.upgrade() {
                 // Drop a closed editor tab's document, or orphan the editor
                 // tabs whose SFTP channel was this terminal's (#494).
