@@ -9,12 +9,7 @@ use tokio::task::JoinHandle;
 // Public types
 // ---------------------------------------------------------------------------
 
-pub struct RelaySession(pub Arc<russh_sftp::client::SftpSession>);
-impl std::fmt::Debug for RelaySession {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("RelaySession")
-    }
-}
+use super::sftp::RelaySession;
 
 /// Commands sent to the SFTP worker task from the UI thread.
 #[derive(Debug)]

@@ -5636,9 +5636,9 @@ export component AppWindow inherits Window {
         covered: root.active-modal != ModalKind.delete-confirm;
         title: root.relay-cut ? (root.lang-en ? "Move between servers" : "跨服务器移动确认")
             : (root.lang-en ? "Copy between servers" : "跨服务器复制确认");
-        message: (root.lang-en ? "Files will be downloaded to temporary local storage and uploaded to the other server. This can take time and disk space."
-            : "文件将先下载到本机临时目录，再上传到另一台服务器。此操作会占用本机磁盘空间，可能耗时较长。")
-            + (root.relay-cut ? (root.lang-en ? " Source files will be deleted only after all uploads succeed." : "全部上传成功后才会删除源文件。") : "")
+        message: (root.lang-en ? "Files will stream through this device to the other server without a temporary copy."
+            : "文件将通过本机流式传输到另一台服务器，不在本机保存临时副本。")
+            + (root.relay-cut ? (root.lang-en ? " Originals are removed only after all files pass verification." : "全部文件传输并校验通过后才会删除源文件。") : "")
             + (root.lang-en ? " Continue?" : "是否继续？");
         confirm-label: root.lang-en ? "Continue" : "继续";
         confirm-on-enter: true;

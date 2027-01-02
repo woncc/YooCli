@@ -182,50 +182,136 @@ async fn same_server(
 struct Entry {
     source: String,
     target: String,
-    local: Option<PathBuf>,
+    directory: bool,
     size: u64,
     modified: Option<u32>,
 }
 
-// Use opaque local names, never interpret a remote filename as a Windows path.
 type Progress<'a> = Option<(
     &'a UnboundedSender<SftpCommand>,
     &'a UnboundedSender<SftpCommand>,
 )>;
 
-async fn relay_copy(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
-    size: u64,
-    phase: &str,
-    progress: Progress<'_>,
-    last: &mut Option<Instant>,
-) -> Result<u64> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut buf = vec![0; 128 * 1024];
-    let mut copied = 0;
-    loop {
-        let n = reader.read(&mut buf).await?;
-        if n == 0 {
-            return Ok(copied);
-        }
-        writer.write_all(&buf[..n]).await?;
-        copied += n as u64;
-        if let Some((source, target)) = progress {
-            if last.is_none_or(|when| when.elapsed().as_millis() >= 150) {
-                *last = Some(Instant::now());
-                let label = format!("{phase} {} / {}", format_size(copied), format_size(size));
-                for queue in [source, target] {
-                    let _ = queue.send(SftpCommand::RelayProgress(label.clone()));
-                }
+struct RelayProgress<'a> {
+    queues: Progress<'a>,
+    total: u64,
+    // All files in the batch report acknowledged bytes to the same counters.
+    state: Mutex<(u64, Option<Instant>)>,
+}
+
+impl RelayProgress<'_> {
+    fn acknowledge(&self, bytes: u64) {
+        let Some((source, target)) = self.queues else {
+            return;
+        };
+        let mut state = self.state.lock().unwrap();
+        state.0 += bytes;
+        if state.0 == self.total
+            || state
+                .1
+                .is_none_or(|last| last.elapsed() >= Duration::from_millis(150))
+        {
+            state.1 = Some(Instant::now());
+            let label = format!(
+                "{} {} / {}",
+                t("跨服传输", "Transferring"),
+                format_size(state.0),
+                format_size(self.total)
+            );
+            for queue in [source, target] {
+                let _ = queue.send(SftpCommand::RelayProgress(label.clone()));
             }
         }
     }
 }
 
+async fn relay_channel(link: &SftpLink) -> Result<RawSftpSession> {
+    let stream = link.elevation.open_stream(&link.handle).await?;
+    let raw = RawSftpSession::new(stream);
+    raw.init().await.context("SFTP relay handshake")?;
+    Ok(raw)
+}
+
+// The ordered read buffer feeds the bounded, unordered write set directly.
+// A full write set stops polling the read stream, without a third staging queue.
+async fn stream_blocks(
+    src: &RawSftpSession,
+    input: &str,
+    reads: usize,
+    dst: &RawSftpSession,
+    output: &str,
+    writes: usize,
+    size: u64,
+    progress: &RelayProgress<'_>,
+) -> Result<()> {
+    use futures::TryStreamExt;
+    let chunk = upload_chunk_size(writes);
+    futures::stream::iter((0..size).step_by(chunk))
+        .map(|offset| async move {
+            let len = (size - offset).min(chunk as u64) as usize;
+            let data = read_download_block(src, input, offset, len).await?;
+            Ok::<_, anyhow::Error>((offset, data))
+        })
+        .buffered(reads)
+        .try_for_each_concurrent(writes, |(offset, data)| async move {
+            let count = data.len() as u64;
+            dst.write(output, offset, data)
+                .await
+                .context("write relay destination")?;
+            progress.acknowledge(count);
+            Ok(())
+        })
+        .await
+}
+
+async fn relay_file(
+    src: &SftpLink,
+    dst: &SftpLink,
+    entry: &Entry,
+    progress: &RelayProgress<'_>,
+) -> Result<()> {
+    // Both directions must take the same pair of permits in the same order.
+    let (mut first, mut second) = (&src.transfer_slots, &dst.transfer_slots);
+    if Arc::as_ptr(first) > Arc::as_ptr(second) {
+        std::mem::swap(&mut first, &mut second);
+    }
+    let _first = first.acquire().await?;
+    let _second = second.acquire().await?;
+    let (reader, writer) = tokio::try_join!(relay_channel(src), relay_channel(dst))?;
+    let input = reader
+        .open(&entry.source, OpenFlags::READ, FileAttributes::default())
+        .await?
+        .handle;
+    let output = writer
+        .open(
+            &entry.target,
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+            FileAttributes::default(),
+        )
+        .await?
+        .handle;
+    let result = stream_blocks(
+        &reader,
+        &input,
+        src.pipeline,
+        &writer,
+        &output,
+        dst.pipeline,
+        entry.size,
+        progress,
+    )
+    .await;
+    let (read_close, write_close) = tokio::join!(reader.close(input), writer.close(output));
+    result?;
+    read_close?;
+    write_close?;
+    Ok(())
+}
+
 async fn relay(
     src: &SftpSession,
     dst: &SftpSession,
+    links: (&SftpLink, &SftpLink),
     paths: &[String],
     dir: &str,
     cut: bool,
@@ -233,21 +319,28 @@ async fn relay(
     mut target_stop: Stop,
     progress: Progress<'_>,
 ) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
-    let tmp = tempfile::Builder::new()
-        .prefix("yoocli-transfer-")
-        .tempdir()?;
+    use futures::TryStreamExt;
     let mut entries = Vec::<Entry>::new();
-    let mut last = None;
     let transfer = async {
+        let mut todo = std::collections::VecDeque::new();
         for path in paths {
             let path = checked(path)?;
             let target = destination(dst, dir, path.rsplit('/').next().unwrap_or(path)).await?;
-            let mut todo = vec![(path.to_owned(), target)];
-            while let Some((source, target)) = todo.pop() {
-                let meta = src.symlink_metadata(&source).await?;
-                let size = meta.size.unwrap_or(0);
-                let local = if meta.is_dir() {
+            todo.push_back((path.to_owned(), target));
+        }
+        // Keep parents before children for creation and reverse-order removal.
+        while !todo.is_empty() {
+            let batch: Vec<_> = todo
+                .drain(..todo.len().min(MAX_PARALLEL_TRANSFERS))
+                .collect();
+            let mut stats = futures::stream::iter(batch)
+                .map(|(source, target)| async move {
+                    let meta = src.symlink_metadata(&source).await?;
+                    Ok::<_, anyhow::Error>((source, target, meta))
+                })
+                .buffered(MAX_PARALLEL_TRANSFERS);
+            while let Some((source, target, meta)) = stats.try_next().await? {
+                if meta.is_dir() {
                     for child in src.read_dir(&source).await? {
                         let name = child.file_name();
                         if name == "." || name == ".." {
@@ -260,85 +353,77 @@ async fn relay(
                                 && !name.contains('\u{fffd}'),
                             "Invalid remote name"
                         );
-                        todo.push((format!("{source}/{name}"), format!("{target}/{name}")));
+                        todo.push_back((format!("{source}/{name}"), format!("{target}/{name}")));
                     }
-                    None
                 } else {
                     anyhow::ensure!(
                         meta.is_regular() && meta.size.is_some(),
                         "Unsupported file type: {source}"
                     );
-                    let file = tmp.path().join(entries.len().to_string());
-                    let mut input = src.open(&source).await?;
-                    let mut out = tokio::fs::File::create(&file).await?;
-                    let copied = relay_copy(
-                        &mut input,
-                        &mut out,
-                        size,
-                        t("跨服下载", "Relay download"),
-                        progress,
-                        &mut last,
-                    )
-                    .await?;
-                    out.flush().await?;
-                    anyhow::ensure!(copied == size, "Incomplete download: {source}");
-                    Some(file)
-                };
+                }
                 entries.push(Entry {
                     source,
                     target,
-                    local,
-                    size,
+                    directory: meta.is_dir(),
+                    size: meta.size.unwrap_or(0),
                     modified: meta.mtime,
                 });
             }
         }
-        last = None;
-        for item in &entries {
-            if let Some(file) = &item.local {
-                let mut input = tokio::fs::File::open(file).await?;
-                let mut out = dst
-                    .open_with_flags(
-                        &item.target,
-                        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                    )
-                    .await?;
-                let copied = relay_copy(
-                    &mut input,
-                    &mut out,
-                    item.size,
-                    t("跨服上传", "Relay upload"),
-                    progress,
-                    &mut last,
-                )
-                .await?;
-                out.shutdown().await?;
+        for item in entries.iter().filter(|e| e.directory) {
+            dst.create_dir(&item.target).await?;
+        }
+        let total = entries
+            .iter()
+            .filter(|e| !e.directory)
+            .try_fold(0u64, |sum, e| sum.checked_add(e.size))
+            .context("Relay batch size overflow")?;
+        let meter = RelayProgress {
+            queues: progress,
+            total,
+            state: Mutex::new((0, None)),
+        };
+        futures::stream::iter(
+            entries
+                .iter()
+                .filter(|e| !e.directory)
+                .map(Ok::<_, anyhow::Error>),
+        )
+        .try_for_each_concurrent(MAX_PARALLEL_TRANSFERS, |item| {
+            relay_file(links.0, links.1, item, &meter)
+        })
+        .await?;
+
+        // Check the entire destination and, for moves, the original snapshot
+        // before allowing the first source removal.
+        futures::stream::iter(entries.iter().map(Ok::<_, anyhow::Error>))
+            .try_for_each_concurrent(MAX_PARALLEL_TRANSFERS, |item| async move {
+                let remote = dst.symlink_metadata(&item.target).await?;
                 anyhow::ensure!(
-                    copied == item.size
-                        && dst.metadata(&item.target).await?.size == Some(item.size),
+                    if item.directory {
+                        remote.is_dir()
+                    } else {
+                        remote.is_regular() && remote.size == Some(item.size)
+                    },
                     "Incomplete upload: {}",
                     item.target
                 );
-            } else {
-                dst.create_dir(&item.target).await?;
-            }
-        }
-        if cut {
-            for item in &entries {
-                let meta = src.symlink_metadata(&item.source).await?;
-                anyhow::ensure!(
-                    meta.mtime == item.modified
-                        && if item.local.is_some() {
-                            meta.is_regular() && meta.size == Some(item.size)
-                        } else {
-                            meta.is_dir()
-                        },
-                    "Source changed: {}",
-                    item.source
-                );
-            }
-        }
-        Ok::<(), anyhow::Error>(())
+                if cut {
+                    let meta = src.symlink_metadata(&item.source).await?;
+                    anyhow::ensure!(
+                        meta.mtime == item.modified
+                            && if item.directory {
+                                meta.is_dir()
+                            } else {
+                                meta.is_regular() && meta.size == Some(item.size)
+                            },
+                        "Source changed: {}",
+                        item.source
+                    );
+                }
+                Ok(())
+            })
+            .await
     };
     tokio::select! {
         biased;
@@ -346,23 +431,128 @@ async fn relay(
         _=target_stop.changed()=>anyhow::bail!("Cancelled"),
         result=transfer=>result?,
     }
-    tmp.close()?;
-    // Only commit after the complete batch has been verified. Never recursively
-    // remove a source directory: new files added during transfer must survive.
     if cut {
-        anyhow::ensure!(
-            !stop.has_changed().unwrap_or(true) && !target_stop.has_changed().unwrap_or(true),
-            "Cancelled"
-        );
         for item in entries.iter().rev() {
-            if item.local.is_some() {
-                src.remove_file(&item.source).await?;
-            } else {
+            anyhow::ensure!(
+                !stop.has_changed().unwrap_or(true) && !target_stop.has_changed().unwrap_or(true),
+                "Cancelled"
+            );
+            if item.directory {
                 src.remove_dir(&item.source).await?;
+            } else {
+                src.remove_file(&item.source).await?;
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    use russh_sftp::protocol::{Data, Status};
+
+    #[derive(Clone)]
+    struct Fixture {
+        src: Arc<Vec<u8>>,
+        dst: Arc<Mutex<Vec<u8>>>,
+        first_write: Arc<AtomicBool>,
+        reject_write: bool,
+    }
+
+    impl russh_sftp::server::Handler for Fixture {
+        type Error = StatusCode;
+
+        fn unimplemented(&self) -> StatusCode {
+            StatusCode::OpUnsupported
+        }
+
+        async fn read(
+            &mut self,
+            id: u32,
+            _: String,
+            offset: u64,
+            len: u32,
+        ) -> Result<Data, StatusCode> {
+            // Do not serve the final block until the first write arrives.
+            // A batch download before upload cannot complete this exchange.
+            if offset >= 512 * 1024 {
+                while !self.first_write.load(Ordering::Acquire) {
+                    tokio::task::yield_now().await;
+                }
+            }
+            let start = offset as usize;
+            let end = start + len.min(6001) as usize;
+            Ok(Data {
+                id,
+                data: self.src[start..end].to_vec(),
+            })
+        }
+        async fn write(
+            &mut self,
+            id: u32,
+            _: String,
+            offset: u64,
+            data: Vec<u8>,
+        ) -> Result<Status, StatusCode> {
+            if self.reject_write {
+                return Err(StatusCode::Failure);
+            }
+            let offset = offset as usize;
+            self.dst.lock().unwrap()[offset..offset + data.len()].copy_from_slice(&data);
+            self.first_write.store(true, Ordering::Release);
+            Ok(Status {
+                id,
+                status_code: StatusCode::Ok,
+                error_message: String::new(),
+                language_tag: String::new(),
+            })
+        }
+    }
+
+    async fn raw(fixture: Fixture) -> Result<RawSftpSession> {
+        let (client, server) = tokio::io::duplex(256 * 1024);
+        russh_sftp::server::run(server, fixture).await;
+        let raw = RawSftpSession::new(client);
+        raw.init().await?;
+        Ok(raw)
+    }
+
+    #[tokio::test]
+    async fn relay_overlaps_short_reads_and_writes_and_propagates_errors() -> Result<()> {
+        for (len, writes, fail) in [
+            (0, 32, false),
+            (700_011, 32, false),
+            (700_011, 128, false),
+            (70_000, 32, true),
+        ] {
+            let fixture = Fixture {
+                src: Arc::new((0..len).map(|i| (i % 251) as u8).collect()),
+                dst: Arc::new(Mutex::new(vec![0; len])),
+                first_write: Arc::new(AtomicBool::new(false)),
+                reject_write: fail,
+            };
+            let reader = raw(fixture.clone()).await?;
+            let writer = raw(fixture.clone()).await?;
+            let meter = RelayProgress {
+                queues: None,
+                total: len as u64,
+                state: Mutex::new((0, None)),
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(5),
+                stream_blocks(&reader, "in", 4, &writer, "out", writes, len as u64, &meter),
+            )
+            .await?;
+            if fail {
+                assert!(result.is_err());
+            } else {
+                result?;
+                assert!(fixture.src.as_slice() == fixture.dst.lock().unwrap().as_slice());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -412,7 +602,8 @@ pub(super) async fn paste(
     } else {
         relay(
             src,
-            &dst.0,
+            &dst.session,
+            (link, &dst.link),
             paths,
             dir,
             cut,
@@ -460,9 +651,33 @@ async fn isolated_file_operations() -> Result<()> {
     same_server(&link, &src, &[copy.clone()], &path, true, stop.clone()).await?;
     assert!(src.metadata(&copy).await.is_err());
     assert_eq!(src.read(format!("{path}/test '文 (1)")).await?, b"original");
+    let mut existing = dst.create(&file).await?;
+    existing.write_all(b"keep").await?;
+    existing.shutdown().await?;
+    let (local, mut left) = mpsc::unbounded_channel();
+    let (remote, mut right) = mpsc::unbounded_channel();
+    relay(
+        &src,
+        &dst,
+        (&link, &restricted),
+        &files,
+        &path,
+        false,
+        stop.clone(),
+        stop2.clone(),
+        Some((&local, &remote)),
+    )
+    .await?;
+    assert_eq!(src.read(&file).await?, b"original");
+    assert_eq!(dst.read(&file).await?, b"keep");
+    assert_eq!(dst.read(format!("{path}/test '文 (1)")).await?, b"original");
+    assert!(matches!((left.try_recv(), right.try_recv()),
+        (Ok(SftpCommand::RelayProgress(a)), Ok(SftpCommand::RelayProgress(b))) if a == b && !a.is_empty()));
+    dst.remove_file(&file).await?;
     assert!(relay(
         &src,
         &dst,
+        (&link, &restricted),
         &files,
         "/missing",
         true,
@@ -476,6 +691,7 @@ async fn isolated_file_operations() -> Result<()> {
     let cancelled = relay(
         &src,
         &dst,
+        (&link, &restricted),
         &files,
         &path,
         true,
@@ -494,6 +710,7 @@ async fn isolated_file_operations() -> Result<()> {
     relay(
         &src,
         &dst,
+        (&link, &restricted),
         &files,
         &path,
         true,
@@ -520,7 +737,14 @@ async fn clipboard_routes_by_server_identity_and_preserves_cut() {
         let (commands, rx) = mpsc::unbounded_channel();
         (
             SftpHandle {
-                endpoint: vec![(host.into(), port, user.into(), String::new(), String::new(), String::new())],
+                endpoint: vec![(
+                    host.into(),
+                    port,
+                    user.into(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                )],
                 stop: tokio::sync::watch::channel(0).0,
                 commands,
                 join: tokio::spawn(async {}),
@@ -614,5 +838,125 @@ async fn isolated_proxy_routes_and_throughput() -> Result<()> {
         std::fs::remove_file(&output)?;
         fs.remove_file(&remote).await?;
     }
+    Ok(())
+}
+
+/// Same pinned roots as isolated_file_operations, with one delayed CONNECT
+/// listener per root. Seed and verify over direct links outside the timing.
+#[tokio::test]
+#[ignore = "requires isolated two-server relay fixtures"]
+async fn isolated_relay_throughput() -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    crate::config::configure_profile(&mut vec![
+        "--data-dir".into(),
+        std::env::var("YOOCLI_TEST_SFTP_PROFILE")?,
+    ])?;
+    let (events, _rx) = mpsc::unbounded_channel();
+    let mut a = Session::new_empty();
+    a.host = "127.0.0.1".into();
+    a.user = "fixture".into();
+    a.password = crate::config::Secret::new("fixture");
+    a.port = std::env::var("YOOCLI_TEST_SFTP_PORT")?.parse()?;
+    let mut b = a.clone();
+    b.port = std::env::var("YOOCLI_TEST_SFTP_SECOND")?.parse()?;
+    let (_one, seed) = open_sftp_link(&a, &[], &events).await?;
+    let (_two, check) = open_sftp_link(&b, &[], &events).await?;
+    a.host = "a.invalid".into();
+    b.host = "b.invalid".into();
+    a.proxy = std::env::var("YOOCLI_TEST_PROXY_A")?;
+    b.proxy = std::env::var("YOOCLI_TEST_PROXY_B")?;
+    let (left, src) = open_sftp_link(&a, &[], &events).await?;
+    let (right, dst) = open_sftp_link(&b, &[], &events).await?;
+    let (_stop, s) = tokio::sync::watch::channel(0);
+    let (_cancel, c) = tokio::sync::watch::channel(0);
+    for (count, len) in [(1, 8 * 1024 * 1024 + 113), (16, 4097)] {
+        let root = format!("/yc-{}", Uuid::new_v4());
+        seed.create_dir(&root).await?;
+        let payload: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        for i in 0..count {
+            let mut file = seed.create(format!("{root}/{i}")).await?;
+            file.write_all(&payload).await?;
+            file.shutdown().await?;
+        }
+        seed.create_dir(format!("{root}/empty")).await?;
+        seed.create(format!("{root}/zero"))
+            .await?
+            .shutdown()
+            .await?;
+        let start = Instant::now();
+        relay(
+            &src,
+            &dst,
+            (&left, &right),
+            &[root.clone()],
+            "/",
+            true,
+            s.clone(),
+            c.clone(),
+            None,
+        )
+        .await?;
+        eprintln!("relay {count} x {len}: {:?}", start.elapsed());
+        assert!(seed.metadata(&root).await.is_err());
+        assert!(check.metadata(format!("{root}/empty")).await?.is_dir());
+        assert_eq!(check.metadata(format!("{root}/zero")).await?.size, Some(0));
+        for i in 0..count {
+            assert!(check.read(format!("{root}/{i}")).await? == payload);
+        }
+        remove_dir_recursive(&check, &root).await?;
+    }
+    // Change a source or interrupt from either side after a real write has
+    // been acknowledged. No file in the move may be deleted in these cases.
+    for mode in [
+        "source changed",
+        "target changed",
+        "cancel source",
+        "cancel target",
+    ] {
+        let root = format!("/yc-{}", Uuid::new_v4());
+        seed.create_dir(&root).await?;
+        let one = format!("{root}/a");
+        let two = format!("{root}/b");
+        for name in [&one, &two] {
+            let mut f = seed.create(name).await?;
+            f.write_all(&[42; 8193]).await?;
+            f.shutdown().await?;
+        }
+        let (notify, mut rx) = mpsc::unbounded_channel();
+        let (peer, _) = mpsc::unbounded_channel();
+        let (cancel_src, sc) = tokio::sync::watch::channel(0);
+        let (cancel_dst, dc) = tokio::sync::watch::channel(0);
+        let batch = [root.clone()];
+        let result = relay(
+            &src,
+            &dst,
+            (&left, &right),
+            &batch,
+            "/",
+            true,
+            sc,
+            dc,
+            Some((&notify, &peer)),
+        );
+        tokio::pin!(result);
+        tokio::select! {
+            early=&mut result=>panic!("no transfer progress: {early:?}"),
+            Some(SftpCommand::RelayProgress(_))=rx.recv()=>{}
+        }
+        match mode {
+            "source changed" => seed.create(&one).await?.shutdown().await?,
+            "target changed" => check.create(&one).await?.shutdown().await?,
+            "cancel source" => {
+                cancel_src.send_replace(1);
+            }
+            _ => {
+                cancel_dst.send_replace(1);
+            }
+        }
+        assert!(result.await.is_err(), "{mode}");
+        assert!(seed.metadata(&one).await?.is_regular());
+        assert_eq!(seed.metadata(&two).await?.size, Some(8193));
+    }
+
     Ok(())
 }

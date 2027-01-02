@@ -1439,7 +1439,7 @@ async fn run_sftp(
                 if busy { let _ = events.send(SessionEvent::SftpBusy(Some(label))); }
             }
             SftpCommand::Relay { session, finished } => {
-                if session.send(super::transfer::RelaySession(sftp.clone())).is_ok() {
+                if session.send(RelaySession { session: sftp.clone(), link: handle.clone() }).is_ok() {
                     operations.spawn(async move { let _ = finished.await; });
                 }
             }
@@ -4325,6 +4325,11 @@ async fn upload_dir(
     Ok(outcome)
 }
 
+fn upload_chunk_size(pipeline: usize) -> usize {
+    // Leave room for SFTP framing within one 32 KiB SSH packet on proxies.
+    if pipeline > 32 { 31 * 1024 } else { 32 * 1024 }
+}
+
 /// Pipelined SFTP upload (#16).
 ///
 /// The high-level `SftpSession`/`File` writes one chunk and waits for the
@@ -4346,8 +4351,7 @@ async fn upload_pipelined(
 ) -> Result<bool> {
     use tokio::io::AsyncReadExt;
 
-    // Leave room for SFTP framing within one 32 KiB SSH packet.
-    let chunk = if handle.pipeline > 32 { 31 * 1024 } else { 32 * 1024 };
+    let chunk = upload_chunk_size(handle.pipeline);
 
     // At most MAX_PARALLEL_TRANSFERS channels at once; the rest wait (#554).
     // Folder batches already emitted their Queued rows during enumeration.
@@ -4476,6 +4480,19 @@ struct SftpClientHandler {
     port: u16,
     events: UnboundedSender<SessionEvent>,
     host_key_wait: crate::ssh::HostKeyWait,
+}
+
+/// The target worker lends a browsing session for metadata and its live
+/// connection for separate, slot-limited data channels.
+pub struct RelaySession {
+    session: Arc<SftpSession>,
+    link: Arc<SftpLink>,
+}
+
+impl std::fmt::Debug for RelaySession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RelaySession")
+    }
 }
 
 /// The SFTP connection plus how its SFTP channels are opened (#438). Derefs to
