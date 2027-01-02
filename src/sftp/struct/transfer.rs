@@ -83,6 +83,7 @@ pub enum SftpCommand {
         target: UnboundedSender<SftpCommand>,
         target_stop: tokio::sync::watch::Receiver<u64>,
     },
+    RelayProgress(String),
     Relay {
         session: tokio::sync::oneshot::Sender<RelaySession>,
         finished: tokio::sync::oneshot::Receiver<()>,

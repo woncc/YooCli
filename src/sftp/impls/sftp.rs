@@ -1416,6 +1416,9 @@ async fn run_sftp(
                 });
             }
 
+            SftpCommand::RelayProgress(label) => {
+                if busy { let _ = events.send(SessionEvent::SftpBusy(Some(label))); }
+            }
             SftpCommand::Relay { session, finished } => {
                 if session.send(super::transfer::RelaySession(sftp.clone())).is_ok() {
                     operations.spawn(async move { let _ = finished.await; });
@@ -1427,7 +1430,7 @@ async fn run_sftp(
                 cancel.borrow_and_update();
                 operations.spawn(async move {
                     let source = paths.first().map(|p| parent_dir(p)).unwrap_or_default();
-                    let result = operations::paste(&link, &fs, &paths, &dir, cut, same, &target, cancel, target_stop).await;
+                    let result = operations::paste(&link, &fs, &paths, &dir, cut, same, &tx, &target, cancel, target_stop).await;
                     let message = match result {
                         Ok(()) if cut => Ok(t("移动完成","Move completed").to_string()),
                         Ok(()) => Ok(t("复制完成","Copy completed").to_string()),

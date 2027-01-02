@@ -5,10 +5,58 @@ use super::*;
 /// pastes, they copied local files afterwards and Paste uploads those instead.
 #[derive(Clone, Debug)]
 pub(super) struct RemoteClip {
+    source: Option<Rc<tokio::sync::mpsc::WeakUnboundedSender<crate::sftp::SftpCommand>>>,
     pub cut: bool,
     pub tab_id: String,
     pub paths: Vec<String>,
     pub local_snapshot: Vec<std::path::PathBuf>,
+}
+
+// All application windows share one Slint event loop. Never keep a closed
+// tab's worker alive or silently paste through a replacement connection.
+thread_local! {
+    static REMOTE_CLIP: Rc<RefCell<Option<RemoteClip>>> = Rc::default();
+}
+
+fn source_channel(handles: &SftpHandles, id: &str) -> Option<Rc<tokio::sync::mpsc::WeakUnboundedSender<crate::sftp::SftpCommand>>> {
+    Some(Rc::new(handles.lock().ok()?.get(id)?.commands.downgrade()))
+}
+
+fn with_peers<T>(
+    local: &SftpHandles, clip: &RemoteClip, target: &str,
+    f: impl FnOnce(&crate::sftp::SftpHandle, &crate::sftp::SftpHandle) -> T,
+) -> Option<T> {
+    let original = clip.source.as_ref()?.upgrade()?;
+    let here = local.lock().ok()?;
+    let dst = here.get(target)?;
+    if original.is_closed() || dst.commands.is_closed() { return None; }
+    if let Some(src) = here.get(&clip.tab_id).filter(|h| h.commands.same_channel(&original)) {
+        return Some(f(src, dst));
+    }
+    NEW_WINDOW_CORE.with(|slot| {
+        let core = slot.borrow();
+        let windows = core.as_ref()?.window_states.try_borrow().ok()?;
+        for state in windows.values() {
+            if Arc::ptr_eq(local, &state.sftp_handles) { continue; }
+            let Ok(map) = state.sftp_handles.lock() else { continue };
+            if let Some(src) = map.get(&clip.tab_id).filter(|h| h.commands.same_channel(&original)) {
+                return Some(f(src, dst));
+            }
+        }
+        None
+    })
+}
+
+fn forget_clip(clip: &RemoteClip) {
+    REMOTE_CLIP.with(|slot| {
+        let mut saved = slot.borrow_mut();
+        if saved.as_ref().is_some_and(|old| old.tab_id == clip.tab_id && old.paths == clip.paths
+            && old.cut == clip.cut && match (&old.source, &clip.source) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }) { saved.take(); }
+    });
 }
 
 /// Where a paste takes its payload from (#611).
@@ -743,8 +791,7 @@ pub(super) fn wire_sftp_callbacks(
     // Remote clipboard (#611): Copy in the file list stashes remote paths here,
     // Paste writes them back into a remote folder instead of uploading local
     // files. Shared by the Copy and Paste callbacks below.
-    let remote_clip: Rc<std::cell::RefCell<Option<RemoteClip>>> =
-        Rc::new(std::cell::RefCell::new(None));
+    let remote_clip = REMOTE_CLIP.with(Clone::clone);
 
     let pending: PendingPaste = Rc::new(RefCell::new(None));
     {
@@ -761,6 +808,7 @@ pub(super) fn wire_sftp_callbacks(
     {
         let weak=window.as_weak();
         let clip=remote_clip.clone();
+        let handles=sftp_handles.clone();
         window.on_sftp_cut(move |id, path| {
             let Some(w)=weak.upgrade() else{return};
             let paths=if path.is_empty() {
@@ -769,7 +817,7 @@ pub(super) fn wire_sftp_callbacks(
                 collect_sftp_selected(model,id.as_str())
             } else {vec![path.to_string()]};
             if paths.is_empty(){return}
-            *clip.borrow_mut()=Some(RemoteClip{cut:true,tab_id:id.to_string(),paths,local_snapshot:clipboard_upload_paths()});
+            *clip.borrow_mut()=Some(RemoteClip{source:source_channel(&handles,&id),cut:true,tab_id:id.to_string(),paths,local_snapshot:clipboard_upload_paths()});
             set_sftp_status(&w,&id,t("已剪切，请在目标目录粘贴","Cut. Paste into the destination folder"));
         });
     }
@@ -1048,7 +1096,6 @@ pub(super) fn wire_sftp_callbacks(
             match paste_source(clip.as_ref(), &locals) {
                 PasteSource::Remote => {
                     if let Some(clip) = clip {
-                        if clip.cut {remote_clip.borrow_mut().take();}
                         paste_remote(&w, &sftp_handles, &tab_id, &remote_dir, clip, &pending);
                     }
                     return;
@@ -1434,7 +1481,7 @@ pub(super) fn wire_sftp_callbacks(
                 let dirs = terminal_sftp_paths(&w);
                 let Some(dir)=dirs.get(target_id.as_str()).filter(|d|!d.is_empty()) else{return};
                 paste_remote(&w,&sftp_handles,&target_id,dir,RemoteClip {
-                    tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
+                    source:source_channel(&sftp_handles,&tab_id), tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
                 },&pending);
             },
         );
@@ -1457,7 +1504,7 @@ pub(super) fn wire_sftp_callbacks(
                 let dirs = terminal_sftp_paths(&w);
                 let Some(dir)=dirs.get(target_id.as_str()).filter(|d|!d.is_empty()) else{return};
                 paste_remote(&w,&sftp_handles,&target_id,dir,RemoteClip {
-                    tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
+                    source:source_channel(&sftp_handles,&tab_id), tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
                 },&pending);
                 clear_sftp_selection(tm, tab_id.as_str());
             },
@@ -1468,6 +1515,7 @@ pub(super) fn wire_sftp_callbacks(
     {
         let remote_clip = remote_clip.clone();
         let weak = window.as_weak();
+        let handles = sftp_handles.clone();
         window.on_sftp_copy_remote(move |tab_id: SharedString, path: SharedString| {
             let Some(w) = weak.upgrade() else { return };
             let path = path.to_string();
@@ -1477,6 +1525,7 @@ pub(super) fn wire_sftp_callbacks(
             // Snapshot the OS clipboard so a later local copy takes precedence
             // over this remote one (see `paste_source`).
             *remote_clip.borrow_mut() = Some(RemoteClip {
+                source: source_channel(&handles, &tab_id),
                 cut: false,
                 tab_id: tab_id.to_string(),
                 paths: vec![path.clone()],
@@ -1497,6 +1546,7 @@ pub(super) fn wire_sftp_callbacks(
     {
         let remote_clip = remote_clip.clone();
         let weak = window.as_weak();
+        let handles = sftp_handles.clone();
         window.on_sftp_copy_remote_selected(move |tab_id: SharedString| {
             let Some(w) = weak.upgrade() else { return };
             let terminals = w.get_terminals();
@@ -1509,6 +1559,7 @@ pub(super) fn wire_sftp_callbacks(
             }
             let count = paths.len();
             *remote_clip.borrow_mut() = Some(RemoteClip {
+                source: source_channel(&handles, &tab_id),
                 cut: false,
                 tab_id: tab_id.to_string(),
                 paths,
@@ -1868,34 +1919,22 @@ fn paste_remote(
     clip: RemoteClip,
     pending: &PendingPaste,
 ) {
-    let (source, target, same) = {
-        let Ok(map) = handles.lock() else { return };
-        let (Some(src), Some(dst)) = (map.get(&clip.tab_id), map.get(tab_id)) else {
-            set_sftp_status(
-                w,
-                tab_id,
-                t("会话已关闭，请重新复制", "Session closed. Copy again"),
-            );
-            return;
-        };
-        (
-            src.commands.clone(),
-            dst.commands.clone(),
-            src.same_server(dst),
-        )
+    let Some((target, same)) = with_peers(handles, &clip, tab_id, |src, dst| {
+        (dst.commands.downgrade(), src.same_server(dst))
+    }) else {
+        forget_clip(&clip);
+        set_sftp_status(w, tab_id, t("来源或目标会话已断开，请重新复制", "Source or destination disconnected. Copy again"));
+        return;
     };
     let dir = dir.to_owned();
     let id = tab_id.to_owned();
     let cut = clip.cut;
     let start = move |w: &AppWindow, handles: &SftpHandles| {
-        let sent = handles.lock().is_ok_and(|map| {
-            let (Some(src), Some(dst)) = (map.get(&clip.tab_id), map.get(&id)) else {
-                return false;
-            };
-            source.same_channel(&src.commands)
-                && target.same_channel(&dst.commands)
-                && src.paste(dst, clip.paths, dir, cut)
-        });
+        let sent = with_peers(handles, &clip, &id, |src, dst| {
+            target.upgrade().is_some_and(|tx| tx.same_channel(&dst.commands))
+                && src.paste(dst, clip.paths.clone(), dir, cut)
+        }).unwrap_or(false);
+        if cut || !sent { forget_clip(&clip); }
         set_sftp_status(
             w,
             &id,
@@ -2022,11 +2061,28 @@ mod paste_upload_tests {
 
     fn clip(paths: &[&str], snapshot: &[&str]) -> RemoteClip {
         RemoteClip {
+            source: None,
             cut: false,
             tab_id: "tab".into(),
             paths: paths.iter().map(|p| p.to_string()).collect(),
             local_snapshot: snapshot.iter().map(PathBuf::from).collect(),
         }
+    }
+
+    #[test]
+    fn stale_window_clip_cannot_replace_a_new_copy() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut old = clip(&["/a"], &[]);
+        old.source = Some(std::rc::Rc::new(tx.downgrade()));
+        let mut new = old.clone();
+        new.source = Some(std::rc::Rc::new(tx.downgrade()));
+        super::REMOTE_CLIP.with(|slot| *slot.borrow_mut() = Some(new.clone()));
+        super::forget_clip(&old);
+        super::REMOTE_CLIP.with(|slot| assert!(slot.borrow().is_some()));
+        drop(rx);
+        assert!(new.source.as_ref().unwrap().upgrade().unwrap().is_closed());
+        super::forget_clip(&new);
+        super::REMOTE_CLIP.with(|slot| assert!(slot.borrow().is_none()));
     }
 
     /// #611: a remote copy is pasted back, unless the OS clipboard moved on.

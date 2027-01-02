@@ -188,6 +188,41 @@ struct Entry {
 }
 
 // Use opaque local names, never interpret a remote filename as a Windows path.
+type Progress<'a> = Option<(
+    &'a UnboundedSender<SftpCommand>,
+    &'a UnboundedSender<SftpCommand>,
+)>;
+
+async fn relay_copy(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    size: u64,
+    phase: &str,
+    progress: Progress<'_>,
+    last: &mut Option<Instant>,
+) -> Result<u64> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = vec![0; 128 * 1024];
+    let mut copied = 0;
+    loop {
+        let n = reader.read(&mut buf).await?;
+        if n == 0 {
+            return Ok(copied);
+        }
+        writer.write_all(&buf[..n]).await?;
+        copied += n as u64;
+        if let Some((source, target)) = progress {
+            if last.is_none_or(|when| when.elapsed().as_millis() >= 150) {
+                *last = Some(Instant::now());
+                let label = format!("{phase} {} / {}", format_size(copied), format_size(size));
+                for queue in [source, target] {
+                    let _ = queue.send(SftpCommand::RelayProgress(label.clone()));
+                }
+            }
+        }
+    }
+}
+
 async fn relay(
     src: &SftpSession,
     dst: &SftpSession,
@@ -196,12 +231,14 @@ async fn relay(
     cut: bool,
     mut stop: Stop,
     mut target_stop: Stop,
+    progress: Progress<'_>,
 ) -> Result<()> {
     use tokio::io::AsyncWriteExt;
     let tmp = tempfile::Builder::new()
         .prefix("yoocli-transfer-")
         .tempdir()?;
     let mut entries = Vec::<Entry>::new();
+    let mut last = None;
     let transfer = async {
         for path in paths {
             let path = checked(path)?;
@@ -234,7 +271,15 @@ async fn relay(
                     let file = tmp.path().join(entries.len().to_string());
                     let mut input = src.open(&source).await?;
                     let mut out = tokio::fs::File::create(&file).await?;
-                    let copied = tokio::io::copy(&mut input, &mut out).await?;
+                    let copied = relay_copy(
+                        &mut input,
+                        &mut out,
+                        size,
+                        t("跨服下载", "Relay download"),
+                        progress,
+                        &mut last,
+                    )
+                    .await?;
                     out.flush().await?;
                     anyhow::ensure!(copied == size, "Incomplete download: {source}");
                     Some(file)
@@ -248,6 +293,7 @@ async fn relay(
                 });
             }
         }
+        last = None;
         for item in &entries {
             if let Some(file) = &item.local {
                 let mut input = tokio::fs::File::open(file).await?;
@@ -257,7 +303,15 @@ async fn relay(
                         OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
                     )
                     .await?;
-                let copied = tokio::io::copy(&mut input, &mut out).await?;
+                let copied = relay_copy(
+                    &mut input,
+                    &mut out,
+                    item.size,
+                    t("跨服上传", "Relay upload"),
+                    progress,
+                    &mut last,
+                )
+                .await?;
                 out.shutdown().await?;
                 anyhow::ensure!(
                     copied == item.size
@@ -319,6 +373,7 @@ pub(super) async fn paste(
     dir: &str,
     cut: bool,
     same: bool,
+    source: &UnboundedSender<SftpCommand>,
     target: &UnboundedSender<SftpCommand>,
     mut stop: Stop,
     mut target_stop: Stop,
@@ -355,7 +410,17 @@ pub(super) async fn paste(
         signal.send_replace(1);
         op.await
     } else {
-        relay(src, &dst.0, paths, dir, cut, stop, target_stop).await
+        relay(
+            src,
+            &dst.0,
+            paths,
+            dir,
+            cut,
+            stop,
+            target_stop,
+            Some((source, target)),
+        )
+        .await
     }
 }
 
@@ -402,12 +467,22 @@ async fn isolated_file_operations() -> Result<()> {
         "/missing",
         true,
         stop.clone(),
-        stop2.clone()
+        stop2.clone(),
+        None
     )
     .await
     .is_err());
     assert_eq!(src.read(&file).await?, b"original");
-    let cancelled = relay(&src, &dst, &files, &path, true, stop.clone(), stop2.clone());
+    let cancelled = relay(
+        &src,
+        &dst,
+        &files,
+        &path,
+        true,
+        stop.clone(),
+        stop2.clone(),
+        None,
+    );
     tokio::pin!(cancelled);
     tokio::select! {
         biased;
@@ -424,6 +499,7 @@ async fn isolated_file_operations() -> Result<()> {
         true,
         stop.clone(),
         other.subscribe(),
+        None,
     )
     .await?;
     assert!(src.metadata(&file).await.is_err());
