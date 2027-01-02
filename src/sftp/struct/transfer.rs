@@ -92,7 +92,8 @@ pub enum SftpCommand {
         dir: String,
     },
     /// Delete a remote file (falls back to removing an empty directory).
-    Delete(String),
+    Delete(Vec<String>),
+    Changed { dir: String, message: String },
     /// Download a file to a temp dir and open it with the OS default app
     /// ("Open/Edit externally", #81). When `edit` is set, watch the temp copy
     /// and re-upload on every change. `with` = which program opens it (#553).
@@ -249,6 +250,7 @@ pub(crate) fn numbered_name(name: &str, n: u32) -> String {
 
 /// Handle retained by the UI to drive a running SFTP worker.
 pub struct SftpHandle {
+    pub(crate) stop: tokio::sync::watch::Sender<u64>,
     pub commands: UnboundedSender<SftpCommand>,
     #[allow(dead_code)]
     pub join: JoinHandle<()>,

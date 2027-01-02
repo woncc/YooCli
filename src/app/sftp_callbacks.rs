@@ -1377,9 +1377,7 @@ pub(super) fn wire_sftp_callbacks(
             }
             if let Ok(handles) = sftp_handles.lock() {
                 if let Some(h) = handles.get(tab_id.as_str()) {
-                    for p in &paths {
-                        h.delete(p.clone());
-                    }
+                    h.delete_many(paths);
                 }
             }
             clear_sftp_selection(tm, tab_id.as_str());

@@ -138,6 +138,14 @@ impl Elevation {
     }
 
     /// True when SFTP channels do not use the plain subsystem.
+    pub(super) fn file_command(&self, cmd: &str) -> Option<(String, Option<String>)> {
+        match &self.sudo {
+            Some(sudo) => Some((sudo.wrap(cmd), sudo.stdin())),
+            None if self.is_custom() => None,
+            None => Some((cmd.to_owned(), None)),
+        }
+    }
+
     pub(super) fn is_custom(&self) -> bool {
         self.server != SftpServer::Subsystem
     }

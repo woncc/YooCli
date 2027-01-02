@@ -36,6 +36,9 @@ use super::transfer::{
     numbered_name, DownloadConflict, DragReport, OpenWith, SftpCommand, SftpHandle, UploadConflict,
 };
 
+#[path = "operations.rs"]
+mod operations;
+
 impl SftpHandle {
     pub fn list_dir(&self, path: String) {
         let _ = self.commands.send(SftpCommand::ListDir(path));
@@ -126,7 +129,10 @@ impl SftpHandle {
         let _ = self.commands.send(SftpCommand::ToggleTreeNode(path));
     }
     pub fn delete(&self, path: String) {
-        let _ = self.commands.send(SftpCommand::Delete(path));
+        self.delete_many(vec![path]);
+    }
+    pub fn delete_many(&self, paths: Vec<String>) {
+        let _ = self.commands.send(SftpCommand::Delete(paths));
     }
     pub fn open_temp(&self, remote: String, edit: bool) {
         let _ = self.commands.send(SftpCommand::OpenTemp { remote, edit, with: OpenWith::Default });
@@ -234,12 +240,14 @@ pub fn spawn_sftp(
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let self_tx = cmd_tx.clone();
     let events_err = events.clone();
+    let (stop, stop_rx) = tokio::sync::watch::channel(0);
     let join = runtime.spawn(crate::ssh::inherit_automation_cancellation(async move {
-        if let Err(err) = run_sftp(session, jump, cmd_rx, self_tx, events).await {
+        if let Err(err) = run_sftp(session, jump, cmd_rx, self_tx, events, stop_rx).await {
             let _ = events_err.send(SessionEvent::SftpStatus(friendly_sftp_error(&err)));
         }
     }));
     SftpHandle {
+        stop,
         commands: cmd_tx,
         join,
     }
@@ -524,6 +532,7 @@ async fn run_sftp(
     mut commands: UnboundedReceiver<SftpCommand>,
     self_tx: UnboundedSender<SftpCommand>,
     events: UnboundedSender<SessionEvent>,
+    stop: tokio::sync::watch::Receiver<u64>,
 ) -> Result<()> {
     let _ = events.send(SessionEvent::SftpStatus(
         t("SFTP 连接中...", "SFTP connecting...").into(),
@@ -1534,66 +1543,31 @@ async fn run_sftp(
                 }));
             }
 
-            SftpCommand::Delete(path) => {
-                let filename = base_name(&path);
-                let _ = events.send(SessionEvent::SftpStatus(format!(
-                    "{} {}...",
-                    t("删除", "Deleting"),
-                    filename
-                )));
-                // Directories are removed recursively (a plain remove_dir only
-                // works on an empty dir, so an uploaded folder couldn't be
-                // deleted); files via remove_file.
-                let is_dir = sftp
-                    .symlink_metadata(&path)
-                    .await
-                    .ok()
-                    .map(|m| (m.permissions.unwrap_or(0) & 0o170_000) == 0o040_000)
-                    .unwrap_or(false);
-                let res: Result<()> = if is_dir {
-                    remove_dir_recursive(&sftp, &path).await
-                } else {
-                    sftp.remove_file(&path)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| anyhow::anyhow!("{e}"))
-                };
-                match res {
-                    Ok(_) => {
-                        let parent = parent_dir(&path);
-                        if let Ok(entries) = list_dir_impl(&sftp, &parent).await {
-                            publish_dir_entries(
-                                &handle,
-                                &owner_cache,
-                                &names_ready_rx,
-                                &events,
-                                parent.clone(),
-                                entries,
-                            )
-                            .await;
-                        }
-                        // Keep the left directory tree in sync (#189): drop the
-                        // deleted folder and any cached descendants, then re-list
-                        // the parent's sub-dirs so the deleted node disappears
-                        // without needing a reconnect.
-                        let prefix = format!("{}/", path.trim_end_matches('/'));
-                        tree_dirs.retain(|p, _| p != &path && !p.starts_with(&prefix));
-                        tree_expanded.retain(|p| p != &path && !p.starts_with(&prefix));
-                        sync_tree_dir(&sftp, &parent, &mut tree_dirs).await;
-                        emit_tree(&tree_dirs, &tree_expanded, &events);
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
-                            "{}: {}",
-                            t("已删除", "Deleted"),
-                            filename
-                        )));
+            SftpCommand::Delete(paths) => {
+                let Some(first) = paths.first() else { continue };
+                let dir = parent_dir(first);
+                let (link, fs, tx) = (handle.clone(), sftp.clone(), self_tx.clone());
+                let mut cancel = stop.clone();
+                cancel.borrow_and_update();
+                let _ = events.send(SessionEvent::SftpStatus(t("正在删除…","Deleting…").into()));
+                transfers.spawn(async move {
+                    let message = match operations::delete(&link, &fs, &paths, cancel).await {
+                        Ok(()) => format!("{} {}",t("已删除","Deleted"),paths.len()),
+                        Err(e) => format!("{}: {e}",t("删除未完成","Delete incomplete")),
+                    };
+                    let _ = tx.send(SftpCommand::Changed { dir, message });
+                });
+            }
+            SftpCommand::Changed { dir, message } => {
+                if current_dir == dir {
+                    match list_dir_impl(&sftp, &dir).await {
+                        Ok(entries) => publish_dir_entries(&handle,&owner_cache,&names_ready_rx,&events,dir.clone(),entries).await,
+                        Err(e) => { let _ = events.send(SessionEvent::SftpError(list_error_msg(&dir,&e))); continue; }
                     }
-                    Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
-                            "{}: {e}",
-                            t("删除失败", "Delete failed")
-                        )));
-                    }
+                    sync_tree_dir(&sftp, &dir, &mut tree_dirs).await;
+                    emit_tree(&tree_dirs, &tree_expanded, &events);
                 }
+                let _ = events.send(SessionEvent::SftpStatus(message));
             }
 
             SftpCommand::Rename { from, to } => {
@@ -4283,15 +4257,21 @@ async fn remove_dir_recursive(sftp: &SftpSession, root: &str) -> Result<()> {
     while i < all_dirs.len() {
         let d = all_dirs[i].clone();
         i += 1;
-        for entry in list_dir_impl(sftp, &d).await? {
-            if entry.is_dir {
-                all_dirs.push(entry.full_path);
-            } else {
-                sftp.remove_file(&entry.full_path)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("remove file {}: {e}", entry.full_path))?;
-            }
+        let mut files = Vec::new();
+        for entry in sftp.read_dir(&d).await? {
+            let name = entry.file_name();
+            if name == "." || name == ".." { continue; }
+            anyhow::ensure!(!name.is_empty() && !name.contains('/'), "Invalid directory entry");
+            let child = format!("{d}/{name}");
+            if entry.metadata().is_dir() { all_dirs.push(child); }
+            else { files.push(child); }
         }
+        use futures::TryStreamExt;
+        futures::stream::iter(files.into_iter().map(Ok::<_,anyhow::Error>))
+            .try_for_each_concurrent(16, |path| async move {
+                sftp.remove_file(path).await?;
+                Ok(())
+            }).await?;
     }
     // BFS discovered parents before children, so reversing gives deepest-first.
     for d in all_dirs.iter().rev() {

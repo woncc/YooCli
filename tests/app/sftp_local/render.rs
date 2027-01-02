@@ -1746,6 +1746,7 @@ fn detached_editor_waits_for_its_own_sftp_save_and_keeps_later_edits() {
         let (commands, mut writes) = tokio::sync::mpsc::unbounded_channel();
         let handles = SftpHandles::default();
         handles.lock().unwrap().insert("t1".into(), SftpHandle {
+            stop: tokio::sync::watch::channel(0).0,
             commands,
             join: runtime.spawn(async {}),
         });
