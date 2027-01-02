@@ -960,3 +960,25 @@ fn sftp_prompt_takes_focus_and_validates_before_submit() {
         assert!(!ui.get_chmod_open());
     }).join().unwrap();
 }
+
+#[test]
+fn stopping_sftp_requires_confirmation_for_the_original_tab() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        let stopped = Rc::new(RefCell::new(String::new()));
+        let observed = stopped.clone();
+        ui.on_sftp_stop(move |id| *observed.borrow_mut() = id.to_string());
+        ui.set_stop_sftp_tab("source".into());
+        settle(&window);
+        key(&window, Key::Tab);
+        key(&window, Key::Backtab);
+        key(&window, Key::Escape);
+        assert!(stopped.borrow().is_empty() && ui.get_stop_sftp_tab().is_empty());
+        settle(&window);
+        ui.set_stop_sftp_tab("source".into());
+        settle(&window);
+        key(&window, Key::Return);
+        assert_eq!(&*stopped.borrow(), "source");
+        assert!(ui.get_stop_sftp_tab().is_empty());
+    }).join().unwrap();
+}

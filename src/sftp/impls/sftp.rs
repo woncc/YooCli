@@ -128,6 +128,9 @@ impl SftpHandle {
     pub fn toggle_tree_node(&self, path: String) {
         let _ = self.commands.send(SftpCommand::ToggleTreeNode(path));
     }
+    pub fn stop_tasks(&self) {
+        self.stop.send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+    }
     pub fn delete(&self, path: String) {
         self.delete_many(vec![path]);
     }
@@ -583,6 +586,18 @@ async fn run_sftp(
         home
     )));
     let mut current_dir = home.clone();
+    // --- Directory tree initialization -------------------------------------
+    // tree_dirs: path -> [(child_name, child_full_path)] for directories only
+    // tree_expanded: set of paths currently shown as expanded
+    let mut tree_dirs: std::collections::HashMap<String, Vec<(String, String)>> =
+        std::collections::HashMap::new();
+    let mut tree_expanded: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    let mut interrupt = stop.clone();
+    let _ = events.send(SessionEvent::SftpBusy(true));
+    tokio::select! {
+        _ = interrupt.changed() => { let _ = events.send(SessionEvent::SftpStopped); }
+        _ = async {
     match navigate_dir(&mut handle, &mut sftp, &home, &session, &jump, &events).await {
         Ok(entries) => {
             // Prefer painting names with the listing: wait briefly for the
@@ -608,13 +623,6 @@ async fn run_sftp(
             let _ = events.send(SessionEvent::SftpError(list_error_msg(&home, &e)));
         }
     }
-
-    // --- Directory tree initialization -------------------------------------
-    // tree_dirs: path -> [(child_name, child_full_path)] for directories only
-    // tree_expanded: set of paths currently shown as expanded
-    let mut tree_dirs: std::collections::HashMap<String, Vec<(String, String)>> =
-        std::collections::HashMap::new();
-    let mut tree_expanded: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     // Fetch root "/" subdirs, then expand path down to home.
     let root_dirs = list_dirs_only_impl(&sftp, "/").await.unwrap_or_default();
@@ -649,21 +657,47 @@ async fn run_sftp(
         let _ = events.send(SessionEvent::SftpTreeUpdate(nodes));
     }
 
+        } => {}
+    }
+    let mut busy = true;
+    let mut operations = tokio::task::JoinSet::new();
     // Own every transfer task. Dropping/aborting the worker cancels transfers
     // too, rather than leaving detached writes alive after an MCP cancellation.
     let mut transfers = tokio::task::JoinSet::new();
 
     // --- Command loop -------------------------------------------------------
     loop {
+        if busy && transfers.is_empty() && operations.is_empty() {
+            busy = false;
+            let _ = events.send(SessionEvent::SftpBusy(false));
+        }
         let cmd = tokio::select! {
-            command = commands.recv() => match command { Some(command) => command, None => break },
+            biased;
+            Ok(()) = interrupt.changed() => None,
             _ = transfers.join_next(), if !transfers.is_empty() => continue,
+            _ = operations.join_next(), if !operations.is_empty() => continue,
+            command = commands.recv() => match command {
+                None | Some(SftpCommand::Close) => break,
+                command => command,
+            },
         };
+        let cancelled = if let Some(cmd) = cmd {
+            if !busy && matches!(&cmd, SftpCommand::ListDir(_) | SftpCommand::RefreshDir(_)
+                | SftpCommand::Download {..} | SftpCommand::DownloadInto {..}
+                | SftpCommand::DownloadArchive {..} | SftpCommand::Upload {..}
+                | SftpCommand::CopyTo {..} | SftpCommand::CopyWithin {..}
+                | SftpCommand::Delete(_) | SftpCommand::MoveInto {..}) {
+                busy = true;
+                let _ = events.send(SessionEvent::SftpBusy(true));
+            }
+            tokio::select! {
+                biased;
+                Ok(()) = interrupt.changed() => true,
+                _ = async {
         match cmd {
-            SftpCommand::Close => break,
-
+            SftpCommand::Close => return,
             SftpCommand::EnrichEntries { path, entries } => {
-                if path != current_dir { continue; }
+                if path != current_dir { return; }
                 let (entries, _) = enrich_entries_with_owners(&handle, &owner_cache, entries).await;
                 // Repaint when any name is available — the deferred home listing
                 // already painted with numbers/placeholders.
@@ -1544,13 +1578,13 @@ async fn run_sftp(
             }
 
             SftpCommand::Delete(paths) => {
-                let Some(first) = paths.first() else { continue };
+                let Some(first) = paths.first() else { return };
                 let dir = parent_dir(first);
                 let (link, fs, tx) = (handle.clone(), sftp.clone(), self_tx.clone());
                 let mut cancel = stop.clone();
                 cancel.borrow_and_update();
                 let _ = events.send(SessionEvent::SftpStatus(t("正在删除…","Deleting…").into()));
-                transfers.spawn(async move {
+                operations.spawn(async move {
                     let message = match operations::delete(&link, &fs, &paths, cancel).await {
                         Ok(()) => format!("{} {}",t("已删除","Deleted"),paths.len()),
                         Err(e) => format!("{}: {e}",t("删除未完成","Delete incomplete")),
@@ -1562,7 +1596,7 @@ async fn run_sftp(
                 if current_dir == dir {
                     match list_dir_impl(&sftp, &dir).await {
                         Ok(entries) => publish_dir_entries(&handle,&owner_cache,&names_ready_rx,&events,dir.clone(),entries).await,
-                        Err(e) => { let _ = events.send(SessionEvent::SftpError(list_error_msg(&dir,&e))); continue; }
+                        Err(e) => { let _ = events.send(SessionEvent::SftpError(list_error_msg(&dir,&e))); return; }
                     }
                     sync_tree_dir(&sftp, &dir, &mut tree_dirs).await;
                     emit_tree(&tree_dirs, &tree_expanded, &events);
@@ -1876,6 +1910,19 @@ async fn run_sftp(
                 cancels.lock().unwrap().remove(&progress.id);
                 progress.emit_final(&events);
             }
+        }
+                } => false,
+            }
+        } else { true };
+        if cancelled {
+            // Native jobs subscribe to the same interrupt and close their own
+            // exec channel. Drop blocked protocol reads and queued file streams.
+            for (_,flag) in cancels.lock().unwrap().drain() {
+                flag.store(true, Ordering::Release);
+            }
+            transfers.abort_all();
+            while transfers.join_next().await.is_some() {}
+            let _ = events.send(SessionEvent::SftpStopped);
         }
     }
 

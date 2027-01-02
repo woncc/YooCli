@@ -1349,7 +1349,34 @@ component LocalPane inherits Rectangle {
 // SftpPanel — left directory tree + right file listing
 // ---------------------------------------------------------------------------
 
+component StopTask inherits Rectangle {
+    in property <bool> busy;
+    callback stop();
+    width: 24px; height: 22px;
+    border-radius: Theme.radius-sm;
+    background: hit.has-hover && root.busy ? Theme.bg-hover : transparent;
+    Rectangle {
+        width: 15px; height: 15px;
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        border-radius: 8px; border-width: 1.5px;
+        border-color: root.busy ? Theme.danger : Theme.text-muted;
+        opacity: root.busy ? 1 : 0.45;
+        Rectangle {
+            width: 6px; height: 6px;
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            background: parent.border-color;
+        }
+    }
+    hit := HintArea {
+        hint: HoverHint.english ? "Stop current operation" : "终止当前操作";
+        mouse-cursor: root.busy ? pointer : default;
+        clicked => { if root.busy { root.stop(); } }
+    }
+}
+
 export component SftpPanel inherits Rectangle {
+    in property <bool> busy;
+    callback stop-request();
     // --- Properties --------------------------------------------------------
     in property <string>  current-path: "/";
     in property <[SftpEntry]>    entries;
@@ -1570,7 +1597,7 @@ export component SftpPanel inherits Rectangle {
     // into the right pane, so the toolbar only carries the tabs, the checked
     // actions and the Split view toggle. It keeps the tab labels and the single
     // 34px row at any dock width.
-    property <bool> narrow-toolbar: root.width < (560px + (root.tree-shown ? root.tree-width + 5px : 0px));
+    property <bool> narrow-toolbar: root.width < (586px + (root.tree-shown ? root.tree-width + 5px : 0px));
 
     property <length> column-menu-x: 8px;
     property <length> column-menu-y: 22px;
@@ -2083,6 +2110,7 @@ export component SftpPanel inherits Rectangle {
                 // Refresh belongs beside the other primary actions, not two
                 // clicks deep in the overflow menu: it is used far more often
                 // than copy/paste-path (#616).
+                if root.narrow-toolbar && !root.dual && root.panel-mode == "files" : StopTask { busy: root.busy; stop => { root.stop-request(); } }
                 if root.narrow-toolbar && !root.dual && root.panel-mode == "files" : Rectangle {
                     width: 24px; height: 22px;
                     border-radius: Theme.radius-sm;
@@ -2244,6 +2272,7 @@ export component SftpPanel inherits Rectangle {
 
                     // Refresh belongs to the remote listing; the narrow layout
                     // offers it through the overflow menu instead.
+                    StopTask { busy: root.busy; stop => { root.stop-request(); } }
                     Rectangle {
                         width: 24px; height: 22px;
                         border-radius: Theme.radius-sm;
@@ -2895,6 +2924,7 @@ export component SftpPanel inherits Rectangle {
                             Text { text: "↑"; color: Theme.text-secondary; font-size: Theme.fs-md;
                                    horizontal-alignment: center; vertical-alignment: center; }
                         }
+                        StopTask { busy: root.busy; stop => { root.stop-request(); } }
                         Rectangle {
                             width: 24px; height: 22px;
                             border-radius: Theme.radius-sm;

@@ -733,6 +733,12 @@ pub(super) fn wire_sftp_callbacks(
     sftp_handles: SftpHandles,
     sftp_last_cwd: SftpLastCwd,
 ) {
+    let stop_handles = sftp_handles.clone();
+    window.on_sftp_stop(move |id| {
+        if let Ok(handles) = stop_handles.lock() {
+            if let Some(h) = handles.get(id.as_str()) { h.stop_tasks(); }
+        }
+    });
     // Remote clipboard (#611): Copy in the file list stashes remote paths here,
     // Paste writes them back into a remote folder instead of uploading local
     // files. Shared by the Copy and Paste callbacks below.

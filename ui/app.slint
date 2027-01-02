@@ -96,6 +96,7 @@ export struct TerminalState {
     sftp-status: string,
     sftp-navigation-errors: int,
     sftp-loading: bool,
+    sftp-busy: bool,
     sftp-tree-nodes: [SftpTreeNode],
     sftp-selected-count: int,   // checked entries in the SFTP panel (#100)
     sftp-sort-key: string,      // ""|"name"|"size"|"modified" (#248)
@@ -1759,7 +1760,7 @@ export component AppWindow inherits Window {
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
         root.transfer-action != 0 ? ModalKind.transfer-key :
-        (root.history-confirm || root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
+        (root.stop-sftp-tab != "" || root.history-confirm || root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
         root.paste-confirm-open ? ModalKind.paste-confirm :
         root.param-prompt-open ? ModalKind.command-params :
         root.qcg-open ? ModalKind.command-group :
@@ -1974,6 +1975,8 @@ export component AppWindow inherits Window {
     // Upload the files / folders on the OS clipboard (#508).
     callback sftp-paste-upload(string /* tab-id */, string /* remote-dir */);
     // Refresh the current directory listing.
+    in-out property <string> stop-sftp-tab;
+    callback sftp-stop(string);
     callback sftp-refresh(string /* tab-id */, string /* path */);
     // Toggle expand/collapse of a tree node (also navigates to that directory).
     callback sftp-tree-expand(string /* tab-id */, string /* path */);
@@ -3371,6 +3374,7 @@ export component AppWindow inherits Window {
                         sftp-status: term.sftp-status;
                         sftp-navigation-errors: term.sftp-navigation-errors;
                         sftp-loading: term.sftp-loading;
+                        sftp-busy: term.sftp-busy;
                         sftp-tree-nodes: term.sftp-tree-nodes;
                         sftp-transfer-targets: root.tabs;
                         sftp-selected-count: term.sftp-selected-count;
@@ -3516,6 +3520,7 @@ export component AppWindow inherits Window {
                         sftp-open-file(path) => { root.sftp-open-file(term.id, path); }
                         sftp-upload-clicked(dir, folder) => { root.sftp-upload-clicked(term.id, dir, folder); }
                         sftp-paste-upload(dir) => { root.sftp-paste-upload(term.id, dir); }
+                        sftp-stop-request => { if term.sftp-busy { root.stop-sftp-tab = term.id; } }
                         sftp-refresh(path) => { root.sftp-refresh(term.id, path); }
                         sftp-tree-expand(path) => { root.sftp-tree-expand(term.id, path); }
                         sftp-toggle-select(i, prior) => { root.sftp-toggle-select(term.id, i, prior); }
@@ -5615,6 +5620,19 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.stop-sftp-tab != "" : ConfirmDialog {
+        width: parent.width; height: parent.height;
+        is-open: true;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.delete-confirm;
+        title: root.lang-en ? "Stop current operation" : "终止当前操作";
+        message: root.lang-en ? "Stop active SFTP tasks in this tab? Completed changes cannot be undone." : "终止此标签页正在进行的 SFTP 任务？已经完成的更改无法撤销。";
+        confirm-label: root.lang-en ? "Stop" : "终止";
+        confirm-on-enter: true;
+        confirm => { root.sftp-stop(root.stop-sftp-tab); root.stop-sftp-tab = ""; }
+        cancel => { root.stop-sftp-tab = ""; }
     }
 
     // --- SFTP prompt dialog (#69): rename / chmod / mkdir / touch ----------

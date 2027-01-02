@@ -73,6 +73,7 @@ fn terminal(
         sftp_filter: "".into(),
         sftp_navigation_errors: 0,
         sftp_status: "/home/me".into(),
+        sftp_busy: false,
         sftp_loading: false,
         sftp_tree_nodes: ModelRc::from(Rc::new(VecModel::default())),
         sftp_selected_count: 0,

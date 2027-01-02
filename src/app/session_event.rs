@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) fn clear_remote_files(t: &mut TerminalState) {
     t.sftp_loading = false;
+    t.sftp_busy = false;
     t.sftp_path = "".into();
     t.sftp_entries = Default::default();
     t.sftp_all_entries = Default::default();
@@ -478,6 +479,25 @@ pub(super) fn apply_session_event_to_window(
                     "".into()
                 };
             });
+        }
+        SessionEvent::SftpBusy(active) => update_terminal(&|row| row.sftp_busy = active),
+        SessionEvent::SftpStopped => {
+            let message: SharedString = t("已终止当前操作","Operation cancelled").into();
+            update_terminal(&|row| {
+                row.sftp_loading = false;
+                row.sftp_status = message.clone();
+            });
+            let list = win.get_transfers();
+            for i in 0..list.row_count() {
+                if let Some(mut item) = list.row_data(i) {
+                    if item.tab_id == tab_id && matches!(item.state,0|3) {
+                        item.state = 4;
+                        item.detail = message.clone();
+                        list.set_row_data(i,item);
+                    }
+                }
+            }
+            win.set_has_active_transfers(list.iter().any(|item|matches!(item.state,0|3)));
         }
         SessionEvent::SftpStatus(msg) => {
             update_terminal(&|t| {
