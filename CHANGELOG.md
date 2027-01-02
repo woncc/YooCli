@@ -1,5 +1,24 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.34] - 2027-01-02
+
+**Windows x64 · SFTP 跨服复制与移动提速（#113）**
+
+- 下载和上传同时进行，数据经本机内存分块转发，无需把整批文件暂存到磁盘。单窗口和跨窗口粘贴都可使用。
+- 两端分别使用独立 SFTP 数据通道，直连和代理沿用各自的并发设置。每批最多同时传输 4 个文件，和普通上传、下载共用连接的并发额度。
+- 保留跨服确认与重名保护。移动前核对整批目标文件大小、源文件大小和修改时间，校验失败或在清理前取消会保留源文件。中断后目标端可能留下部分文件。
+
+<details>
+<summary>English · YooCli v0.8.34</summary>
+
+- Cross-server copies and moves stream through bounded memory on your device. Uploading begins before downloading finishes, with no temporary file staging.
+- Dedicated SFTP channels use each connection’s direct or proxy pipeline. Up to four files run concurrently within existing transfer limits.
+- Confirmation and exclusive creation remain in place. Moves check destination sizes and source metadata before removing originals. Interrupted transfers may leave partial files at the destination.
+
+Windows x64 MSI and ZIP only.
+
+</details>
+
 ## [0.8.33] - 2027-01-02
 
 **Windows x64 · 多窗口文件操作与 SSH 代理**

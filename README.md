@@ -22,7 +22,7 @@
 
 四台 API 服务器里哪一台响应最慢？在一个 **YooCli** 窗口中同时查看主机列表、实时日志、精简 SFTP 文件面板和服务器资源曲线，或切入专注模式 2×2 分屏一键同步排查——下图中 `API 03` 的 `/api/v1/search` 耗时飙升至 `960 ms`，右侧监控侧栏同步显示其 CPU、负载、Top 4 进程与每秒网速/延迟波动。
 
-> **最新发布**：[Windows x64 v0.8.33](https://github.com/woncc/YooCli/releases/tag/v0.8.33) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
+> **最新发布**：[Windows x64 v0.8.34](https://github.com/woncc/YooCli/releases/tag/v0.8.34) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
 
 ![YooCli v0.8.31 主工作区：左侧快速连接分组，中央终端与精简 SFTP 面板，右侧实时资源监控（进程、网卡流量、SSH 延迟、磁盘），底部 8 级自适应状态栏](./docs/screenshots/windows-zh.png)
 
@@ -43,7 +43,7 @@
 
 ## 下载与安装
 
-请在 [Windows 发布页（v0.8.33）](https://github.com/woncc/YooCli/releases/tag/v0.8.33) 或 [macOS 发布页（v0.8.28）](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中下载对应版本：
+请在 [Windows 发布页（v0.8.34）](https://github.com/woncc/YooCli/releases/tag/v0.8.34) 或 [macOS 发布页（v0.8.28）](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中下载对应版本：
 
 | 平台 | 安装包 / 推荐方式 | 便携包 / 源码包 |
 | --- | --- | --- |
@@ -191,14 +191,14 @@ YooCli 为连接管理提供了 **侧栏快速切换** 与 **新标签页首页�
 
 ![SFTP 双栏对照视图：左侧本地目录 /tmp/atlas-deploy 与右侧远端目录 /srv/atlas 对称排布，均带文件名实时过滤与书签栏，底栏自动展开至 8 级完整信息](./docs/screenshots/sftp-dual-zh.png)
 
-### Windows v0.8.33 远端文件操作
+### Windows v0.8.34 远端文件操作
 
 - 同一应用的不同窗口可直接复制、剪切和粘贴远端文件。跨服传输时两端显示进度，任一端都可以终止。重连后请重新复制。
 - 状态栏在忙碌期间显示当前任务，刷新完成后恢复数量。内置编辑器在来源会话右侧打开，关闭时优先返回来源会话。
 - 新建和编辑会话时可以拖动右侧滚动条，单击或长按轨道翻页。SSH 会话支持 SOCKS5 和 HTTP CONNECT，显式配置优先于环境变量 `ALL_PROXY` 和 `all_proxy`。无效代理或跳板链代理冲突会阻止连接。日志中的 `yoocli_route` 可用于核对代理地址。
 - 加载完成后，状态栏显示条目总数、文件夹数和文件数。手动浏览的目录会保留到你在终端显式输入 `cd`，连续粘贴多行命令时等输出平静后再跟随。
 - 在远端列表按 `Ctrl+C` 复制或 `Ctrl+X` 剪切，切到目标目录后按 `Ctrl+V`。同服复制需要服务器支持 SSH 命令和 `cp -a -n`，移动使用 SFTP 重命名，均无需下载到本机。
-- 跨服操作会先确认，再将整批文件暂存到本机。移动会在全部上传并核对大小后清理源文件。仅支持普通文件和目录，请预留足够的本机空间。
+- 跨服确认后，文件经本机内存边下载边上传，无需本地临时副本。每批最多并行传输 4 个文件。移动会在整批传输完成、目标大小和源端信息核对通过后才清理源文件。仅支持普通文件和目录。
 - 删除目录优先在服务器上批量执行。点击上级目录和刷新之间的终止按钮可取消当前标签页的任务。已完成的更改无法撤销，目标目录可能留下部分文件。
 
 ### SFTP 键盘快捷键与多选操作

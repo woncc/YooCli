@@ -22,7 +22,7 @@
 
 Which of four API servers is slow? Keep your host list, live logs, compact SFTP panel, and per-second server metrics visible in one **YooCli** window—or switch into 2×2 Focus mode to investigate side by side. Below, `/api/v1/search` on `API 03` spikes to `960 ms`, while the monitor sidebar tracks its CPU, load, top four processes, network traffic, and SSH latency in real time.
 
-> **Latest releases**: [Windows x64 v0.8.33](https://github.com/woncc/YooCli/releases/tag/v0.8.33) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Full changelog](./CHANGELOG.md)
+> **Latest releases**: [Windows x64 v0.8.34](https://github.com/woncc/YooCli/releases/tag/v0.8.34) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Full changelog](./CHANGELOG.md)
 
 ![YooCli v0.8.31 workspace showing Quick connect sidebar, live SSH terminal, compact SFTP panel, per-second server monitor sidebar, and the 8-tier responsive status bar](./docs/screenshots/windows-en.png)
 
@@ -43,7 +43,7 @@ Which of four API servers is slow? Keep your host list, live logs, compact SFTP 
 
 ## Download and install
 
-Download the matching package from the **Assets** section on the [Windows release page (v0.8.33)](https://github.com/woncc/YooCli/releases/tag/v0.8.33) or the [macOS release page (v0.8.28)](https://github.com/woncc/YooCli/releases/tag/v0.8.28):
+Download the matching package from the **Assets** section on the [Windows release page (v0.8.34)](https://github.com/woncc/YooCli/releases/tag/v0.8.34) or the [macOS release page (v0.8.28)](https://github.com/woncc/YooCli/releases/tag/v0.8.28):
 
 | Platform | Installer / Recommended | Portable archive / Package |
 | --- | --- | --- |
@@ -191,14 +191,14 @@ Keep track of long builds, deployments, or tailing logs without switching back r
 
 ![SFTP dual-pane split view comparing local /tmp/atlas-deploy beside remote /srv/atlas with live filename filters, bookmarks, and the full tier-8 status bar](./docs/screenshots/sftp-dual-en.png)
 
-### Remote file operations in Windows v0.8.33
+### Remote file operations in Windows v0.8.34
 
 - Copy, cut and paste remote items across windows of the same application. Both ends show cross-server progress and can stop the transfer. Copy again after reconnecting.
 - The status bar shows the active operation until refreshes finish. Editors open next to their SSH session and return focus to it on close when available.
 - Drag the session form scrollbar or click and hold the track to page. Explicit SOCKS5 or HTTP CONNECT settings take precedence over `ALL_PROXY` and `all_proxy`. Invalid proxies and conflicting jump routes block the connection. Check `yoocli_route` in the log for proxy endpoints.
 - The status bar shows entry, folder and file counts once a directory loads. The panel keeps your current path until you explicitly enter `cd` and waits for output to settle after a multi-line paste.
 - Copy with `Ctrl+C` or cut with `Ctrl+X`, then paste with `Ctrl+V` in the destination directory. Same-server copies require SSH command execution and `cp -a -n`. Moves use SFTP rename. Both keep the data on the server.
-- Cross-server transfers ask for confirmation and stage the entire batch locally. Allow enough temporary space for all files. Moves remove originals only after all uploads and size checks succeed. Only regular files and directories are supported.
+- After confirmation, cross-server transfers stream up to four files at once through your device without staging temporary copies. Moves remove originals only after the whole batch passes destination size and source metadata checks. Only regular files and directories are supported.
 - Folder deletion uses a server-side command when available. The stop button between Up and Refresh cancels active tasks in the current tab after confirmation. Completed changes remain in place and partial files may remain at the destination.
 
 ### SFTP keyboard navigation & multi-select
