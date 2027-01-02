@@ -520,7 +520,7 @@ async fn clipboard_routes_by_server_identity_and_preserves_cut() {
         let (commands, rx) = mpsc::unbounded_channel();
         (
             SftpHandle {
-                endpoint: vec![(host.into(), port, user.into(), String::new(), String::new())],
+                endpoint: vec![(host.into(), port, user.into(), String::new(), String::new(), String::new())],
                 stop: tokio::sync::watch::channel(0).0,
                 commands,
                 join: tokio::spawn(async {}),
@@ -544,4 +544,75 @@ async fn clipboard_routes_by_server_identity_and_preserves_cut() {
             );
         }
     }
+}
+
+/// Requires two isolated CONNECT listeners routing otherwise unresolvable
+/// fixture names to a pinned loopback SSH server, plus its direct port.
+#[tokio::test]
+#[ignore = "requires isolated direct and proxied SFTP fixtures"]
+async fn isolated_proxy_routes_and_throughput() -> Result<()> {
+    crate::config::configure_profile(&mut vec![
+        "--data-dir".into(),
+        std::env::var("YOOCLI_TEST_SFTP_PROFILE")?,
+    ])?;
+    let mut session = Session::new_empty();
+    session.host = "127.0.0.1".into();
+    session.user = "fixture".into();
+    session.password = crate::config::Secret::new("fixture");
+    session.port = std::env::var("YOOCLI_TEST_SFTP_PORT")?.parse()?;
+    let (events, _rx) = mpsc::unbounded_channel();
+    let mut a = session.clone();
+    let mut b = session.clone();
+    a.host = "a.invalid".into();
+    b.host = "b.invalid".into();
+    a.proxy = std::env::var("YOOCLI_TEST_PROXY_A")?;
+    b.proxy = std::env::var("YOOCLI_TEST_PROXY_B")?;
+    let (one, two) = tokio::join!(
+        crate::ssh::check_proxy_channels(a.clone(), events.clone()),
+        crate::ssh::check_proxy_channels(b.clone(), events.clone())
+    );
+    one?;
+    two?;
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("input");
+    let output = temp.path().join("output");
+    let bytes = vec![0x55; 16 * 1024 * 1024];
+    std::fs::write(&input, &bytes)?;
+    for route in [session, a, b] {
+        let (link, fs) = open_sftp_link(&route, &[], &events).await?;
+        link.handle.send_ping().await?;
+        let remote = format!("/yc-{}", Uuid::new_v4());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        assert!(
+            upload_pipelined(&link, &input, &remote, "input", "up", &events, &cancel, false)
+                .await?
+        );
+        let up = start.elapsed();
+        let start = Instant::now();
+        assert!(
+            download_impl(
+                &link,
+                &remote,
+                output.to_str().unwrap(),
+                "output",
+                "down",
+                &events,
+                &cancel,
+                false,
+                false
+            )
+            .await?
+        );
+        eprintln!(
+            "{} up {:.2} down {:.2} MiB/s",
+            route.host,
+            16.0 / up.as_secs_f64(),
+            16.0 / start.elapsed().as_secs_f64()
+        );
+        assert!(std::fs::read(&output)? == bytes);
+        std::fs::remove_file(&output)?;
+        fs.remove_file(&remote).await?;
+    }
+    Ok(())
 }

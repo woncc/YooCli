@@ -1411,7 +1411,7 @@ async fn connect_ssh(
             addr
         )));
         let (handle, jump_handle) =
-            connect_target_via_jump(jump, &session.host, session.port, config, handler, events)
+            connect_target_via_jump(jump, &session.proxy, &session.host, session.port, config, handler, events)
                 .await
                 .with_context(|| format!("connect {} via jump failed", addr))?;
         return Ok((handle, jump_handle, remote_forwards, x11_state));
@@ -1433,7 +1433,7 @@ where
     H::Error: std::error::Error + Send + Sync + 'static,
 {
     let addr = format!("{}:{}", session.host, session.port);
-    let stream = match crate::ssh::proxy::resolve(&session.proxy) {
+    let stream = match crate::ssh::proxy::resolve(&session.proxy)? {
         Some(p) => {
             let _ = events.send(SessionEvent::Status(format!(
                 "{} {} → {}",
@@ -1445,7 +1445,11 @@ where
                 &format!("proxy connect to {addr}"),
                 crate::ssh::proxy::connect(&p, &session.host, session.port),
             )
-            .await?
+            .await
+            .map(|socket| {
+                tracing::info!(target: "yoocli_route", "SSH tunnel established via {}", crate::ssh::proxy::describe(&p));
+                socket
+            })?
         }
         None => network_stage(
             &format!("TCP connect to {addr}"),
@@ -1453,6 +1457,7 @@ where
         )
         .await?,
     };
+    stream.set_nodelay(true)?;
     let stage = format!("SSH handshake to {addr}");
     let _ = events.send(SessionEvent::Status(stage.clone()));
     connect_ssh_stream(config, stream, handler, &stage).await
@@ -1589,6 +1594,7 @@ pub(crate) async fn agent_auth<H: Handler>(
 /// every ancestor alive until the target session closes; close in reverse order.
 pub(crate) async fn connect_target_via_jump<H>(
     chain: &[Session],
+    target_proxy: &str,
     target_host: &str,
     target_port: u16,
     config: Arc<client::Config>,
@@ -1600,6 +1606,9 @@ where
     H::Error: std::error::Error + Send + Sync + 'static,
 {
     let (jump, ancestors) = chain.split_first().context("empty SSH jump chain")?;
+    let mut routed = jump.clone();
+    routed.proxy = crate::ssh::proxy::jump_route(target_proxy, chain)?.to_owned();
+    let jump = &routed;
     // Connect to this hop through its ancestors. Keep every transport alive,
     // including replacement transports created by keyboard-interactive fallback.
     // `Box::pin` breaks the async recursion (connect_ssh → jump → connect_ssh).
@@ -1790,6 +1799,34 @@ fn ssh_client_config() -> Arc<client::Config> {
     // dropped by NAT / firewall / gateway timeouts.
     apply_keepalive(&mut config);
     Arc::new(config)
+}
+
+#[cfg(test)]
+pub(crate) async fn check_proxy_channels(
+    session: Session, events: UnboundedSender<SessionEvent>,
+) -> Result<()> {
+    let config = ssh_client_config();
+    let (mut handle, mut jumps, mut forwards, mut x11) =
+        connect_ssh(&session, &[], config.clone(), &events).await?;
+    let auth = authenticate_session(&mut handle, &mut jumps, &mut forwards, &mut x11,
+        &session, &[], config, &events).await?;
+    anyhow::ensure!(matches!(auth, AuthResult::Success), "fixture authentication failed");
+    handle.send_ping().await?;
+    let shared = Arc::new(tokio::sync::Mutex::new(handle));
+    for label in ["monitor", "system-info"] {
+        let mut channel = open_auxiliary_channel(&shared, b"echo fixture", label)
+            .await.context("fixture channel")?;
+        let mut replied = false;
+        while let Some(message) = channel.wait().await {
+            match message {
+                ChannelMsg::Data { .. } | ChannelMsg::ExitStatus { .. } => replied = true,
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        anyhow::ensure!(replied, "no auxiliary channel reply");
+    }
+    Ok(())
 }
 
 /// Perform the same SSH handshake and authentication as a real terminal

@@ -203,7 +203,7 @@ fn init_tracing() {
             fmt::layer()
                 .with_ansi(false)
                 .with_writer(logging::CappedWriter::new(cf))
-                .with_filter(quiet_noise(EnvFilter::new("warn")))
+                .with_filter(quiet_noise(EnvFilter::new("warn,yoocli_route=info")))
         });
 
     tracing_subscriber::registry()

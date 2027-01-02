@@ -82,7 +82,7 @@ async fn failed_block_never_leaves_a_hole_on_retry() -> Result<()> {
         raw.init().await?;
         let (events, mut received) = mpsc::unbounded_channel();
         let result = download_stream(
-            &raw,
+            &raw, 32,
             "host",
             "/file",
             local,

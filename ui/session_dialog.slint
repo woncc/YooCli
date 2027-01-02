@@ -846,7 +846,7 @@ export component SessionDialog inherits ModalLayer {
             private-key-inline: root.draft-key-inline,
             private-key-inline-mode: root.draft-key-inline-mode,
             credential-id: root.draft-kind == "ssh" ? root.draft-credential-id : "",
-            proxy: (root.draft-proxy-type == "none" || root.draft-proxy-hostport == "") ? ""
+            proxy: root.draft-proxy-type == "none" ? ""
                  : root.draft-proxy-type == "http" ? "http://" + root.draft-proxy-hostport
                  : "socks5://" + root.draft-proxy-hostport,
             group: root.draft-group,

@@ -234,7 +234,10 @@ pub fn spawn_sftp(
     let self_tx = cmd_tx.clone();
     let endpoint = jump.iter().chain(std::iter::once(&session)).map(|s| (
         s.host.trim().to_ascii_lowercase(), s.port, s.user.clone(), s.sftp_mode.clone(),
-        if s.sftp_mode=="custom" { s.sftp_command.clone() } else { String::new() }
+        if s.sftp_mode=="custom" { s.sftp_command.clone() } else { String::new() },
+        crate::ssh::proxy::resolve(&s.proxy).ok().flatten().map(|p| {
+            format!("{}@{}", p.auth.as_ref().map_or("", |a| a.0.as_str()), crate::ssh::proxy::describe(&p))
+        }).unwrap_or_default()
     )).collect();
     let events_err = events.clone();
     let (stop, stop_rx) = tokio::sync::watch::channel(0);
@@ -329,6 +332,9 @@ async fn open_sftp_link(
     jump: &[Session],
     events: &UnboundedSender<SessionEvent>,
 ) -> Result<(Arc<SftpLink>, Arc<SftpSession>)> {
+    let route = crate::ssh::proxy::jump_route(&session.proxy, jump)?;
+    let proxy = crate::ssh::proxy::resolve(route)?;
+    let proxied = proxy.is_some();
     // Open a dedicated SSH connection for SFTP.
     let mut config = client::Config {
         // Match the shell connection's algorithm set so SFTP reaches the same
@@ -341,6 +347,12 @@ async fn open_sftp_link(
         },
         ..<_>::default()
     };
+    // A 1 MiB request pipeline is capped near 25 MiB/s at 40 ms RTT.
+    // Allow up to 4 MiB per file on tunneled links, still at four files.
+    if proxied {
+        config.window_size = 8 * 1024 * 1024;
+        config.channel_buffer_size = 256;
+    }
     // Keep the idle SFTP connection alive (#160). Without a keepalive, an idle
     // SFTP connection (no file ops for a while) gets silently dropped by
     // NAT / firewall / server idle timeouts; afterwards every operation fails
@@ -359,6 +371,7 @@ async fn open_sftp_link(
         j if !j.is_empty() => {
             let (h, jh) = crate::ssh::connect_target_via_jump(
                 j,
+                &session.proxy,
                 &session.host,
                 session.port,
                 config.clone(),
@@ -381,6 +394,10 @@ async fn open_sftp_link(
             .await?
         }
     };
+
+    if let Some(proxy) = proxy {
+        tracing::info!(target: "yoocli_route", "SFTP tunnel established via {}", crate::ssh::proxy::describe(&proxy));
+    }
 
     // Resolve missing username/password (shares the shell's prompt; the UI
     // de-dupes by session id so SFTP doesn't prompt a second time) (#110).
@@ -410,6 +427,7 @@ async fn open_sftp_link(
                     j if !j.is_empty() => {
                         let (h, jh) = crate::ssh::connect_target_via_jump(
                             j,
+                            &session.proxy,
                             &session.host,
                             session.port,
                             config.clone(),
@@ -518,6 +536,7 @@ async fn open_sftp_link(
     // leaving the command loop free to list/switch directories meanwhile (#116-2).
     let source = format!("{}\0{}\0{}\0{}", session.id, addr, user, elevation.label());
     let link = SftpLink {
+        pipeline: if proxied { 128 } else { 32 },
         handle, elevation, source, _jumps: jumps,
         transfer_slots: Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_TRANSFERS)),
     };
@@ -2032,7 +2051,6 @@ async fn stream_file_impl(
     use futures::stream::FuturesOrdered;
 
     const CHUNK: usize = 32 * 1024;
-    const MAX_INFLIGHT: usize = 32;
 
     // Drag-out files share the per-connection channel budget too (#554). The
     // drag has one Transfers row for all its files, so queueing stays silent.
@@ -2065,7 +2083,7 @@ async fn stream_file_impl(
     let mut eof = false;
     let mut inflight = FuturesOrdered::new();
     loop {
-        while !eof && inflight.len() < MAX_INFLIGHT && (total == 0 || next_off < total) {
+        while !eof && inflight.len() < handle.pipeline && (total == 0 || next_off < total) {
             let off = next_off;
             let want = if total == 0 {
                 CHUNK
@@ -3729,13 +3747,14 @@ async fn download_impl(
     raw.init().await.context("sftp download handshake")?;
 
     download_stream(
-        &raw, &handle.source, remote, local, name, id, events, cancel, resume,
+        &raw, handle.pipeline, &handle.source, remote, local, name, id, events, cancel, resume,
     )
     .await
 }
 
 async fn download_stream(
     raw: &RawSftpSession,
+    pipeline: usize,
     source: &str,
     remote: &str,
     local: &str,
@@ -3748,7 +3767,6 @@ async fn download_stream(
     use tokio::io::AsyncWriteExt;
 
     const CHUNK: usize = 32 * 1024;
-    const MAX_INFLIGHT: usize = 32; // ~1 MB outstanding hides the RTT
 
     let attrs = raw.stat(remote).await.ok().map(|reply| reply.attrs);
     let total = attrs.as_ref().and_then(|a| a.size).unwrap_or(0);
@@ -3786,7 +3804,7 @@ async fn download_stream(
                 cancelled = true;
             }
             // Top up the pipeline with fresh READ requests.
-            while !cancelled && err.is_none() && next_off < total && inflight.len() < MAX_INFLIGHT {
+            while !cancelled && err.is_none() && next_off < total && inflight.len() < pipeline {
                 let off = next_off;
                 let want = (total - off).min(CHUNK as u64) as usize;
                 next_off += want as u64;
@@ -4328,8 +4346,8 @@ async fn upload_pipelined(
 ) -> Result<bool> {
     use tokio::io::AsyncReadExt;
 
-    const CHUNK: usize = 32 * 1024; // safe SFTP write size
-    const MAX_INFLIGHT: usize = 32; // ~1 MB of outstanding writes hides the RTT
+    // Leave room for SFTP framing within one 32 KiB SSH packet.
+    let chunk = if handle.pipeline > 32 { 31 * 1024 } else { 32 * 1024 };
 
     // At most MAX_PARALLEL_TRANSFERS channels at once; the rest wait (#554).
     // Folder batches already emitted their Queued rows during enumeration.
@@ -4344,10 +4362,11 @@ async fn upload_pipelined(
         .await
         .map(|m| m.len())
         .unwrap_or(0);
-    let mut local_file = tokio::fs::File::open(local)
+    let local_file = tokio::fs::File::open(local)
         .await
         .with_context(|| format!("open local {}", local.display()))?;
 
+    let mut local_file = tokio::io::BufReader::with_capacity(8 * chunk, local_file);
     // Dedicated raw SFTP channel for the transfer (keeps the browse session
     // responsive and lets us issue concurrent WRITE requests).
     let stream = handle
@@ -4384,8 +4403,8 @@ async fn upload_pipelined(
             eof = true; // stop reading more; drain what's in flight
         }
         // Top up the pipeline with fresh WRITE requests.
-        while !eof && inflight.len() < MAX_INFLIGHT {
-            let mut buf = vec![0u8; CHUNK];
+        while !eof && inflight.len() < handle.pipeline {
+            let mut buf = vec![0u8; chunk];
             match local_file.read(&mut buf).await {
                 Ok(0) => eof = true,
                 Ok(n) => {
@@ -4462,6 +4481,7 @@ struct SftpClientHandler {
 /// The SFTP connection plus how its SFTP channels are opened (#438). Derefs to
 /// the SSH handle, so helpers that only run plain commands take it as is.
 struct SftpLink {
+    pipeline: usize,
     _jumps: Vec<client::Handle<crate::ssh::ClientHandler>>,
     source: String,
     handle: client::Handle<SftpClientHandler>,

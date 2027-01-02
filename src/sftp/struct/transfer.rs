@@ -255,7 +255,7 @@ pub(crate) fn numbered_name(name: &str, n: u32) -> String {
 
 /// Handle retained by the UI to drive a running SFTP worker.
 pub struct SftpHandle {
-    pub(crate) endpoint: Vec<(String,u16,String,String,String)>,
+    pub(crate) endpoint: Vec<(String, u16, String, String, String, String)>,
     pub(crate) stop: tokio::sync::watch::Sender<u64>,
     pub commands: UnboundedSender<SftpCommand>,
     #[allow(dead_code)]
