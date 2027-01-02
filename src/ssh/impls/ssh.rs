@@ -2872,6 +2872,7 @@ async fn run_session(
     let terminal_encoder = crate::terminal::TerminalEncoding::new(&session.encoding);
     let mut trigger_engine = TriggerEngine::new(&session.triggers);
     let mut fallback = tokio::task::JoinSet::new();
+    let mut intent = super::cwd::DirectoryIntent::default();
     let mut cwd_tracker = CwdTracker::new(prompt_setup_supported);
     let mut interrupt_epoch = 0u64;
 
@@ -2902,10 +2903,34 @@ async fn run_session(
     // --- Main pump ------------------------------------------------------
     loop {
         tokio::select! {
+            _ = async {
+                match intent.idle {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                intent.idle = None;
+                if !follow.load(Ordering::Relaxed) {
+                    intent.pending = false;
+                } else if let Some(path) = intent.path.take() {
+                    intent.pending = false;
+                    let _ = events.send(SessionEvent::CwdChanged(path));
+                } else if let Some(pid) = cwd_tracker.login_pid {
+                    let generation = cwd_tracker.generation;
+                    let transport = handle.clone();
+                    fallback.spawn(async move {
+                        let path = tokio::time::timeout(std::time::Duration::from_secs(3), nested_cwd(&transport, pid)).await.ok().flatten();
+                        (generation, path)
+                    });
+                } else { intent.pending = false; }
+            }
             Some(result) = fallback.join_next(), if !fallback.is_empty() => {
-                if let Ok((generation, Some(path))) = result {
-                    if generation == cwd_tracker.generation && follow.load(Ordering::Relaxed) {
-                        let _ = events.send(SessionEvent::CwdChanged(path));
+                if let Ok((generation, path)) = result {
+                    if generation == cwd_tracker.generation && intent.pending && intent.idle.is_none() {
+                        intent.pending = false;
+                        if let Some(path) = path.filter(|_|follow.load(Ordering::Relaxed)) {
+                            let _ = events.send(SessionEvent::CwdChanged(path));
+                        }
                     }
                 }
             }
@@ -2963,10 +2988,8 @@ async fn run_session(
                         &mut late_prompt_echo_pending,
                     );
                     if !text.is_empty() {
-                        if let Some(cwd) = cwd_tracker.feed(&text) {
-                            fallback.abort_all();
-                            let _ = events.send(SessionEvent::CwdChanged(cwd));
-                        }
+                        fallback.abort_all();
+                        intent.output(cwd_tracker.feed(&text));
                         let _ = events.send(SessionEvent::Output(text));
                     }
                 }
@@ -3035,17 +3058,8 @@ async fn run_session(
                             }
                         }
                         cwd_tracker.input(&bytes);
-                        if let Some(pid) = cwd_tracker.login_pid.filter(|_| follow.load(Ordering::Relaxed)
-                            && bytes.iter().any(|b| matches!(b, b'\r' | b'\n'))) {
-                            fallback.abort_all();
-                            let generation = cwd_tracker.generation;
-                            let transport = handle.clone();
-                            fallback.spawn(async move {
-                                tokio::time::sleep(std::time::Duration::from_millis(420)).await;
-                                let path = tokio::time::timeout(std::time::Duration::from_secs(3), nested_cwd(&transport, pid)).await.ok().flatten();
-                                (generation, path)
-                            });
-                        }
+                        fallback.abort_all();
+                        intent.input(&bytes);
                         let is_interrupt = input_contains_interrupt(&bytes);
                         let bytes = terminal_encoder.encode(&bytes);
                         if let Err(err) = channel.data(&bytes[..]).await {
@@ -3221,11 +3235,8 @@ async fn run_session(
                                     // the prompt shows and the cwd updates.
                                     if !leftover.is_empty() {
                                         let text = terminal_decoder.decode(&leftover);
-                                        if let Some(cwd) = cwd_tracker.feed(&text) {
-                                            fallback.abort_all();
-                                            let _ =
-                                                events.send(SessionEvent::CwdChanged(cwd));
-                                        }
+                                        fallback.abort_all();
+                        intent.output(cwd_tracker.feed(&text));
                                         let _ = events.send(SessionEvent::Output(text));
                                     }
                                 }
@@ -3316,10 +3327,8 @@ async fn run_session(
                         // also report root's absolute directory in OSC 0/2 titles
                         // after sudo discards our hook. Only complete control
                         // strings count; visible prompt text never does.
-                        if let Some(cwd) = cwd_tracker.feed(&text) {
-                            fallback.abort_all();
-                            let _ = events.send(SessionEvent::CwdChanged(cwd));
-                        }
+                        fallback.abort_all();
+                        intent.output(cwd_tracker.feed(&text));
 
                         // Capture commands run in the terminal via our OSC 697
                         // hook, and strip the sequence so it never reaches the
@@ -3348,10 +3357,8 @@ async fn run_session(
                     }
                     Some(ChannelMsg::ExtendedData { data, ext: _ }) => {
                         let text = extended_decoder.decode(&data);
-                        if let Some(cwd) = cwd_tracker.feed(&text) {
-                            fallback.abort_all();
-                            let _ = events.send(SessionEvent::CwdChanged(cwd));
-                        }
+                        fallback.abort_all();
+                        intent.output(cwd_tracker.feed(&text));
                         for (response, append_enter) in trigger_engine.feed(&text) {
                             let mut bytes = response.as_str().as_bytes().to_vec();
                             if append_enter {

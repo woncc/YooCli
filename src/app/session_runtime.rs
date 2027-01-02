@@ -217,11 +217,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                             if !rt.follow_cd.load(std::sync::atomic::Ordering::Relaxed) {
                                 continue;
                             }
-                            // Shared map (not a thread-local) so manual SFTP
-                            // navigation can clear the entry — then the very next
-                            // OSC 7, same directory or not, snaps the panel back to
-                            // the shell's cwd. Unchanged repeats (every prompt
-                            // re-emits OSC 7) are ignored (#59).
+                            // Only an explicit cd that settled can supersede manual navigation.
                             let changed = match rt.sftp_last_cwd.lock() {
                                 Ok(mut m) => {
                                     m.insert(tab_id_pump.clone(), cwd.clone()).as_deref()
@@ -241,7 +237,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                             let sftp_h = rt.sftp_handles.clone();
                             let tid = tab_id_pump.clone();
                             cwd_debounce = Some(rt_pump.spawn(async move {
-                                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                                tokio::task::yield_now().await;
                                 if !follow.load(std::sync::atomic::Ordering::Relaxed)
                                     || current_cwd.lock().unwrap().get(&tid) != Some(&cwd_spawn)
                                 {

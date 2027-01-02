@@ -279,3 +279,78 @@ fn parse_osc7(content: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 #[path = "cwd_tests.rs"]
 mod tests;
+
+// Track only the command prefix, never retain arguments or terminal input.
+#[derive(Default,PartialEq)]
+enum Prefix { #[default] Start, C, Cd, Argument, Other }
+
+#[derive(Default)]
+pub(super) struct DirectoryIntent {
+    prefix: Prefix,
+    pub(super) pending: bool,
+    pub(super) path: Option<String>,
+    pub(super) idle: Option<tokio::time::Instant>,
+}
+
+impl DirectoryIntent {
+    pub(super) fn input(&mut self, bytes: &[u8]) {
+        use Prefix::*;
+        let mut batch = false;
+        let mut submitted = false;
+        let mut bytes = bytes;
+        while !bytes.is_empty() {
+            if bytes.starts_with(b"\x1b[200~") || bytes.starts_with(b"\x1b[201~") {
+                bytes=&bytes[6..]; continue;
+            }
+            let byte=bytes[0];
+            bytes=&bytes[1..];
+            self.prefix = match (&self.prefix,byte) {
+                (_,3) => { *self=Self::default(); batch=false; Start }
+                (_,21) => Start,
+                (_,b'\r'|b'\n') => {
+                    submitted=true;
+                    batch |= matches!(self.prefix,Cd|Argument);
+                    Start
+                }
+                (Start,b' '|b'\t') => Start,
+                (Start,b'c') => C,
+                (C,b'd') => Cd,
+                (Cd,b' '|b'\t') | (Argument,_) => Argument,
+                (C,8|127) => Start,
+                (Cd,8|127) => C,
+                _ => Other,
+            };
+        }
+        if submitted {
+            self.pending=batch;
+            self.path=None;
+        }
+        self.output(None);
+    }
+
+    pub(super) fn output(&mut self, path: Option<String>) {
+        if self.pending {
+            if path.is_some() { self.path=path; }
+            self.idle=Some(tokio::time::Instant::now()+std::time::Duration::from_millis(650));
+        } else { self.idle=None; }
+    }
+}
+
+#[test]
+fn only_interactive_cd_arms_one_idle_refresh() {
+    let mut d=DirectoryIntent::default();
+    for line in ["ls\r", "\r", "bash script.sh\r", "echo cd /tmp\r", "cdrom\r", "sh -c 'cd /tmp'\r"] {
+        d.input(line.as_bytes());
+        d.output(Some("/ignored".into()));
+        assert!(!d.pending && d.idle.is_none());
+    }
+    d.input(b" c"); d.input(b"d /abc\r");
+    assert!(d.pending);
+    d.input(b"\x03");
+    assert!(!d.pending);
+    d.input(b"\x1b[200~cd /a\ncd /b\nls\x1b[201~\r");
+    d.output(Some("/a".into()));
+    d.output(None);
+    d.output(Some("/b".into()));
+    assert_eq!(d.path.as_deref(),Some("/b"));
+}

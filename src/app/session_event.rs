@@ -480,7 +480,18 @@ pub(super) fn apply_session_event_to_window(
             });
         }
         SessionEvent::SftpStatus(msg) => {
-            update_terminal(&|t| t.sftp_status = msg.clone().into());
+            update_terminal(&|t| {
+                t.sftp_status = if !t.sftp_loading && !msg.is_empty() && msg == t.sftp_path.as_str() {
+                    let total = t.sftp_all_entries.row_count();
+                    let dirs = t.sftp_all_entries.iter().filter(|e| e.is_dir).count();
+                    let files = total - dirs;
+                    if win.get_lang_en() {
+                        format!("{total} items ({dirs} folders, {files} files)")
+                    } else {
+                        format!("共 {total} 项（{dirs} 文件夹, {files} 文件）")
+                    }
+                } else { msg.clone() }.into();
+            });
         }
         SessionEvent::SftpError(msg) => {
             // Show the reason and stop the spinner; leave the current listing in
