@@ -1,5 +1,28 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.32] - 2027-01-02
+
+**Windows x64 · SFTP 文件操作**
+
+- 目录加载完成后，状态栏显示总数、文件夹数和文件数。终端输入 `cd` 后等输出平静再跟随，空回车和普通命令不会把手动浏览的目录切走。#104
+- 删除目录优先使用独立 SSH 通道批量执行。服务器拒绝执行命令时，改用 SFTP 并发删除文件。#105
+- 返回上级与刷新之间新增终止按钮。确认后停止当前标签页的 SFTP 任务，已完成的更改不会回滚。#106
+- 远端文件列表支持 Ctrl+X 剪切、Ctrl+V 粘贴。同服复制使用远端 `cp`，移动使用 SFTP 重命名，重名时另取名称。跨服操作需确认本机临时空间占用，移动仅在整批上传和大小核对成功后清理源文件。#107
+
+跨服传输支持普通文件和目录，遇到链接或特殊文件会中止。中断后目标端可能保留部分文件。仅提供 Windows x64 MSI 与 ZIP，Apple 芯片 Mac 请使用 [v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28)。
+
+<details>
+<summary>English · YooCli v0.8.32</summary>
+
+- See file and folder counts once a directory loads. Terminal tracking waits for output to settle after an explicit `cd`.
+- Delete in the background over SSH, with concurrent SFTP removal when the server rejects commands.
+- Stop active SFTP operations from the toolbar after confirmation. Completed changes cannot be undone.
+- Cut remote files with Ctrl+X and paste with Ctrl+V. Same-server copies use remote `cp` and moves use SFTP rename. Cross-server transfers require confirmation and temporary local space. A move removes sources only after all uploads and size checks succeed.
+
+Cross-server transfers support regular files and folders. Links and special files stop the operation. Interrupted transfers may leave partial files at the destination. Windows x64 MSI and ZIP only.
+
+</details>
+
 ## [0.8.31] - 2026-12-30
 
 **Windows x64 · 多窗口操作与 SFTP**

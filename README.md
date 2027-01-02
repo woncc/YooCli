@@ -22,7 +22,7 @@
 
 四台 API 服务器里哪一台响应最慢？在一个 **YooCli** 窗口中同时查看主机列表、实时日志、精简 SFTP 文件面板和服务器资源曲线，或切入专注模式 2×2 分屏一键同步排查——下图中 `API 03` 的 `/api/v1/search` 耗时飙升至 `960 ms`，右侧监控侧栏同步显示其 CPU、负载、Top 4 进程与每秒网速/延迟波动。
 
-> **最新发布**：[Windows x64 v0.8.31](https://github.com/woncc/YooCli/releases/tag/v0.8.31) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
+> **最新发布**：[Windows x64 v0.8.32](https://github.com/woncc/YooCli/releases/tag/v0.8.32) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [完整更新日志](./CHANGELOG.md)
 
 ![YooCli v0.8.31 主工作区：左侧快速连接分组，中央终端与精简 SFTP 面板，右侧实时资源监控（进程、网卡流量、SSH 延迟、磁盘），底部 8 级自适应状态栏](./docs/screenshots/windows-zh.png)
 
@@ -43,7 +43,7 @@
 
 ## 下载与安装
 
-请在 [Windows 发布页（v0.8.31）](https://github.com/woncc/YooCli/releases/tag/v0.8.31) 或 [macOS 发布页（v0.8.28）](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中下载对应版本：
+请在 [Windows 发布页（v0.8.32）](https://github.com/woncc/YooCli/releases/tag/v0.8.32) 或 [macOS 发布页（v0.8.28）](https://github.com/woncc/YooCli/releases/tag/v0.8.28) 的 **Assets** 中下载对应版本：
 
 | 平台 | 安装包 / 推荐方式 | 便携包 / 源码包 |
 | --- | --- | --- |
@@ -191,6 +191,13 @@ YooCli 为连接管理提供了 **侧栏快速切换** 与 **新标签页首页�
 
 ![SFTP 双栏对照视图：左侧本地目录 /tmp/atlas-deploy 与右侧远端目录 /srv/atlas 对称排布，均带文件名实时过滤与书签栏，底栏自动展开至 8 级完整信息](./docs/screenshots/sftp-dual-zh.png)
 
+### Windows v0.8.32 远端文件操作
+
+- 加载完成后，状态栏显示条目总数、文件夹数和文件数。手动浏览的目录会保留到你在终端显式输入 `cd`，连续粘贴多行命令时等输出平静后再跟随。
+- 在远端列表按 `Ctrl+C` 复制或 `Ctrl+X` 剪切，切到目标目录后按 `Ctrl+V`。同服复制需要服务器支持 SSH 命令和 `cp -a -n`，移动使用 SFTP 重命名，均无需下载到本机。
+- 跨服操作会先确认，再将整批文件暂存到本机。移动会在全部上传并核对大小后清理源文件。仅支持普通文件和目录，请预留足够的本机空间。
+- 删除目录优先在服务器上批量执行。点击上级目录和刷新之间的终止按钮可取消当前标签页的任务。已完成的更改无法撤销，目标目录可能留下部分文件。
+
 ### SFTP 键盘快捷键与多选操作
 
 在本地或远端文件列表获得焦点时，可直接全键盘高效操作：
@@ -330,7 +337,7 @@ YooCli 为连接管理提供了 **侧栏快速切换** 与 **新标签页首页�
 | 导航 / 翻页 / 进入或打开 | `↑` `↓` / `PgUp` `PgDn` / `Enter` | `↑` `↓` / `PgUp` `PgDn` / `↩` |
 | 返回上级目录 | `Backspace` | `⌫` |
 | 切换单行多选 / 连续区间多选 / 全选 | `Ctrl+单击` / `Shift+单击或方向键` / `Ctrl+A` | `⌘+单击` / `Shift+单击或方向键` / `⌘A` |
-| 复制 / 粘贴上传 / 重命名（远端） | `Ctrl+C` / `Ctrl+V` / `F2` | `⌘C` / `⌘V` / `F2` |
+| 复制 / 剪切 / 粘贴上传 / 重命名（远端） | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `F2` | `⌘C` / — / `⌘V` / `F2` |
 | 删除所选或当前行（弹出确认框，本地删除不可撤销） | `Delete` | `Delete` 或 `⌘⌫` |
 | 路径栏自动补全 | `Tab` / `↑` `↓` / `Enter` / `Esc` | `Tab` / `↑` `↓` / `↩` / `Esc` |
 | 新建 / 重命名 / 删除弹窗内切换控件、确认、取消 | `Tab` `Shift+Tab` / `Enter` / `Esc` | `Tab` `Shift+Tab` / `↩` / `Esc` |

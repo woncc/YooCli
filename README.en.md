@@ -22,7 +22,7 @@
 
 Which of four API servers is slow? Keep your host list, live logs, compact SFTP panel, and per-second server metrics visible in one **YooCli** window—or switch into 2×2 Focus mode to investigate side by side. Below, `/api/v1/search` on `API 03` spikes to `960 ms`, while the monitor sidebar tracks its CPU, load, top four processes, network traffic, and SSH latency in real time.
 
-> **Latest releases**: [Windows x64 v0.8.31](https://github.com/woncc/YooCli/releases/tag/v0.8.31) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Full changelog](./CHANGELOG.md)
+> **Latest releases**: [Windows x64 v0.8.32](https://github.com/woncc/YooCli/releases/tag/v0.8.32) · [macOS ARM64 v0.8.28](https://github.com/woncc/YooCli/releases/tag/v0.8.28) · [Full changelog](./CHANGELOG.md)
 
 ![YooCli v0.8.31 workspace showing Quick connect sidebar, live SSH terminal, compact SFTP panel, per-second server monitor sidebar, and the 8-tier responsive status bar](./docs/screenshots/windows-en.png)
 
@@ -43,7 +43,7 @@ Which of four API servers is slow? Keep your host list, live logs, compact SFTP 
 
 ## Download and install
 
-Download the matching package from the **Assets** section on the [Windows release page (v0.8.31)](https://github.com/woncc/YooCli/releases/tag/v0.8.31) or the [macOS release page (v0.8.28)](https://github.com/woncc/YooCli/releases/tag/v0.8.28):
+Download the matching package from the **Assets** section on the [Windows release page (v0.8.32)](https://github.com/woncc/YooCli/releases/tag/v0.8.32) or the [macOS release page (v0.8.28)](https://github.com/woncc/YooCli/releases/tag/v0.8.28):
 
 | Platform | Installer / Recommended | Portable archive / Package |
 | --- | --- | --- |
@@ -191,6 +191,13 @@ Keep track of long builds, deployments, or tailing logs without switching back r
 
 ![SFTP dual-pane split view comparing local /tmp/atlas-deploy beside remote /srv/atlas with live filename filters, bookmarks, and the full tier-8 status bar](./docs/screenshots/sftp-dual-en.png)
 
+### Remote file operations in Windows v0.8.32
+
+- The status bar shows entry, folder and file counts once a directory loads. The panel keeps your current path until you explicitly enter `cd` and waits for output to settle after a multi-line paste.
+- Copy with `Ctrl+C` or cut with `Ctrl+X`, then paste with `Ctrl+V` in the destination directory. Same-server copies require SSH command execution and `cp -a -n`. Moves use SFTP rename. Both keep the data on the server.
+- Cross-server transfers ask for confirmation and stage the entire batch locally. Allow enough temporary space for all files. Moves remove originals only after all uploads and size checks succeed. Only regular files and directories are supported.
+- Folder deletion uses a server-side command when available. The stop button between Up and Refresh cancels active tasks in the current tab after confirmation. Completed changes remain in place and partial files may remain at the destination.
+
 ### SFTP keyboard navigation & multi-select
 
 - **Selection**: `Ctrl`-click (`⌘`-click on macOS) toggles individual rows while keeping highlights, checkboxes, and counts in sync; `Shift`-click or `Shift+↑/↓/PgUp/PgDn` selects a contiguous range from the anchor; `Ctrl+A` (`⌘A`) checks or clears every row.
@@ -325,7 +332,7 @@ Configure portable backups under **Settings → Backup & restore** and **Setting
 | Navigate / page / open or enter folder | `↑` `↓` / `PgUp` `PgDn` / `Enter` | `↑` `↓` / `PgUp` `PgDn` / `↩` |
 | Parent folder | `Backspace` | `⌫` |
 | Toggle item / select range / select all | `Ctrl+click` / `Shift+click or arrows` / `Ctrl+A` | `⌘+click` / `Shift+click or arrows` / `⌘A` |
-| Copy / paste upload / rename (remote list) | `Ctrl+C` / `Ctrl+V` / `F2` | `⌘C` / `⌘V` / `F2` |
+| Copy / cut / paste or upload / rename (remote list) | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `F2` | `⌘C` / — / `⌘V` / `F2` |
 | Delete selected or focused item (confirmation required; local deletion is permanent) | `Delete` | `Delete` or `⌘⌫` |
 | Path bar auto-completion | `Tab` / `↑` `↓` / `Enter` / `Esc` | `Tab` / `↑` `↓` / `↩` / `Esc` |
 | Inside New / Rename / Delete dialogs | `Tab` `Shift+Tab` / `Enter` / `Esc` | `Tab` `Shift+Tab` / `↩` / `Esc` |
