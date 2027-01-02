@@ -73,6 +73,8 @@ fn terminal(
         sftp_filter: "".into(),
         sftp_navigation_errors: 0,
         sftp_status: "/home/me".into(),
+        sftp_notice: Default::default(),
+        sftp_activity: Default::default(),
         sftp_busy: false,
         sftp_loading: false,
         sftp_tree_nodes: ModelRc::from(Rc::new(VecModel::default())),
@@ -1496,10 +1498,14 @@ fn editor_open_clears_only_its_own_sftp_progress() {
             &ui, &editor, 0, "t1", event, &Default::default(), &Default::default(),
             &Default::default(), &Default::default(), &Default::default(),
         );
-        send(SessionEvent::SftpBusy(true));
+        send(SessionEvent::SftpBusy(Some("Refreshing…".into())));
+        send(SessionEvent::SftpEntries { path: "/home/me".into(), entries: vec![] });
+        send(SessionEvent::SftpStatus("/home/me".into()));
+        assert_eq!(ui.get_terminals().row_data(0).unwrap().sftp_activity, "Refreshing…");
         assert!(ui.get_terminals().row_data(0).unwrap().sftp_busy);
-        send(SessionEvent::SftpStopped);
-        send(SessionEvent::SftpBusy(false));
+        send(SessionEvent::SftpBusy(None));
+        let idle = ui.get_terminals().row_data(0).unwrap();
+        assert!(idle.sftp_activity.is_empty() && idle.sftp_status.contains("0 "));
         assert!(!ui.get_terminals().row_data(0).unwrap().sftp_busy);
         send(SessionEvent::SftpStatus("/home/me".into()));
         let row=ui.get_terminals().row_data(0).unwrap();

@@ -97,7 +97,7 @@ pub enum SftpCommand {
     },
     /// Delete a remote file (falls back to removing an empty directory).
     Delete(Vec<String>),
-    Changed { dir: String, message: String },
+    Changed { dir: String, message: Result<String, String> },
     /// Download a file to a temp dir and open it with the OS default app
     /// ("Open/Edit externally", #81). When `edit` is set, watch the temp copy
     /// and re-upload on every change. `with` = which program opens it (#553).

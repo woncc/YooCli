@@ -1766,6 +1766,8 @@ pub(super) fn wire_session_callbacks(
                     )
                     .into()
                 },
+                sftp_notice: Default::default(),
+                sftp_activity: Default::default(),
                 sftp_busy: false,
                 sftp_loading: has_sftp && store.borrow().sftp_enabled(),
                 sftp_tree_nodes: ModelRc::from(std::rc::Rc::new(

@@ -1,5 +1,16 @@
 use super::*;
 
+fn directory_summary(row: &TerminalState, english: bool) -> SharedString {
+    let total = row.sftp_all_entries.row_count();
+    let dirs = row.sftp_all_entries.iter().filter(|e| e.is_dir).count();
+    let files = total - dirs;
+    if english {
+        format!("{total} items ({dirs} folders, {files} files)")
+    } else {
+        format!("共 {total} 项（{dirs} 文件夹, {files} 文件）")
+    }.into()
+}
+
 pub(super) fn clear_remote_files(t: &mut TerminalState) {
     t.sftp_loading = false;
     t.sftp_busy = false;
@@ -423,6 +434,7 @@ pub(super) fn apply_session_event_to_window(
             update_terminal(&|t| {
                 t.sftp_path = path.clone().into();
                 t.sftp_all_entries = all_entries.clone();
+                t.sftp_status = directory_summary(t, win.get_lang_en());
                 t.sftp_entries = model.clone();
                 t.sftp_loading = false;
                 // Reset the multi-select counter (#sftp-entries-selection).
@@ -480,11 +492,42 @@ pub(super) fn apply_session_event_to_window(
                 };
             });
         }
-        SessionEvent::SftpBusy(active) => update_terminal(&|row| row.sftp_busy = active),
+        SessionEvent::SftpBusy(activity) => {
+            update_terminal(&|row| {
+                row.sftp_busy = activity.is_some();
+                row.sftp_activity = activity.as_deref().unwrap_or_default().into();
+                if activity.is_some() {
+                    row.sftp_status = Default::default();
+                    row.sftp_notice = Default::default();
+                } else {
+                    row.sftp_status = if row.sftp_notice.is_empty() {
+                        directory_summary(row, win.get_lang_en())
+                    } else {
+                        row.sftp_notice.clone()
+                    };
+                    if !row.sftp_notice.is_empty() {
+                        let (weak, id, notice) = (win.as_weak(), row.id.clone(), row.sftp_notice.clone());
+                        slint::Timer::single_shot(std::time::Duration::from_secs(4), move || {
+                            let Some(window) = weak.upgrade() else { return };
+                            let rows = window.get_terminals();
+                            for (i, mut tab) in rows.iter().enumerate() {
+                                if tab.id == id && !tab.sftp_busy && tab.sftp_status == notice {
+                                    tab.sftp_status = directory_summary(&tab, window.get_lang_en());
+                                    rows.set_row_data(i, tab);
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+            win.window().request_redraw();
+        }
         SessionEvent::SftpStopped => {
             let message: SharedString = t("已终止当前操作","Operation cancelled").into();
             update_terminal(&|row| {
                 row.sftp_loading = false;
+                row.sftp_notice = message.clone();
                 row.sftp_status = message.clone();
             });
             let list = win.get_transfers();
@@ -502,21 +545,19 @@ pub(super) fn apply_session_event_to_window(
         SessionEvent::SftpStatus(msg) => {
             update_terminal(&|t| {
                 t.sftp_status = if !t.sftp_loading && !msg.is_empty() && msg == t.sftp_path.as_str() {
-                    let total = t.sftp_all_entries.row_count();
-                    let dirs = t.sftp_all_entries.iter().filter(|e| e.is_dir).count();
-                    let files = total - dirs;
-                    if win.get_lang_en() {
-                        format!("{total} items ({dirs} folders, {files} files)")
-                    } else {
-                        format!("共 {total} 项（{dirs} 文件夹, {files} 文件）")
-                    }
-                } else { msg.clone() }.into();
+                    directory_summary(t, win.get_lang_en())
+                } else { msg.clone().into() };
             });
         }
+        SessionEvent::SftpNotice(msg) => update_terminal(&|row| {
+            row.sftp_notice = msg.clone().into();
+            row.sftp_status = row.sftp_notice.clone();
+        }),
         SessionEvent::SftpError(msg) => {
             // Show the reason and stop the spinner; leave the current listing in
             // place so a failed navigation doesn't blank the panel (#112).
             update_terminal(&|t| {
+                t.sftp_notice = msg.clone().into();
                 t.sftp_status = msg.clone().into();
                 t.sftp_navigation_errors = t.sftp_navigation_errors.wrapping_add(1);
                 t.sftp_loading = false;
@@ -596,7 +637,7 @@ pub(super) fn apply_session_event_to_window(
                     local,
                     local_net_hist,
                 );
-                update_terminal(&|t| t.sftp_status = error.clone().into());
+                update_terminal(&|t| { t.sftp_notice = error.clone().into(); t.sftp_status = error.clone().into(); });
             }
         }
         SessionEvent::SftpDownloadInstead { path } => {

@@ -589,7 +589,7 @@ async fn run_sftp(
     let mut tree_expanded: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     let mut interrupt = stop.clone();
-    let _ = events.send(SessionEvent::SftpBusy(true));
+    let _ = events.send(SessionEvent::SftpBusy(Some(t("正在加载…", "Loading…").into())));
     tokio::select! {
         _ = interrupt.changed() => { let _ = events.send(SessionEvent::SftpStopped); }
         _ = async {
@@ -662,9 +662,9 @@ async fn run_sftp(
 
     // --- Command loop -------------------------------------------------------
     loop {
-        if busy && transfers.is_empty() && operations.is_empty() {
+        if busy && transfers.is_empty() && operations.is_empty() && commands.is_empty() {
             busy = false;
-            let _ = events.send(SessionEvent::SftpBusy(false));
+            let _ = events.send(SessionEvent::SftpBusy(None));
         }
         let cmd = tokio::select! {
             biased;
@@ -677,13 +677,29 @@ async fn run_sftp(
             },
         };
         let cancelled = if let Some(cmd) = cmd {
-            if !busy && matches!(&cmd, SftpCommand::ListDir(_) | SftpCommand::RefreshDir(_)
-                | SftpCommand::Download {..} | SftpCommand::DownloadInto {..}
-                | SftpCommand::DownloadArchive {..} | SftpCommand::Upload {..}
-                | SftpCommand::Paste {..} | SftpCommand::Relay {..}
-                | SftpCommand::Delete(_) | SftpCommand::MoveInto {..}) {
+            let activity = match &cmd {
+                SftpCommand::ListDir(_) => t("正在加载…", "Loading…"),
+                SftpCommand::RefreshDir(_) | SftpCommand::Changed { .. } => t("正在刷新…", "Refreshing…"),
+                SftpCommand::Download { .. } | SftpCommand::DownloadInto { .. } |
+                SftpCommand::DownloadArchive { .. } | SftpCommand::StreamFile { .. } |
+                SftpCommand::WalkForExport { .. } => t("正在下载…", "Downloading…"),
+                SftpCommand::Upload { .. } | SftpCommand::UploadEdited { .. } |
+                SftpCommand::PutPaste { .. } => t("正在上传…", "Uploading…"),
+                SftpCommand::Paste { cut: true, .. } | SftpCommand::MoveInto { .. } => t("正在移动…", "Moving…"),
+                SftpCommand::Paste { .. } => t("正在复制…", "Copying…"),
+                SftpCommand::Relay { .. } => t("正在传输…", "Transferring…"),
+                SftpCommand::Delete(_) => t("正在删除…", "Deleting…"),
+                SftpCommand::OpenTemp { .. } | SftpCommand::ReadText { .. } |
+                SftpCommand::OpenOrDownload { .. } => t("正在打开…", "Opening…"),
+                SftpCommand::WriteText { .. } => t("正在保存…", "Saving…"),
+                SftpCommand::Rename { .. } => t("正在重命名…", "Renaming…"),
+                SftpCommand::Chmod { .. } => t("正在修改权限…", "Changing permissions…"),
+                SftpCommand::MkDir(_) | SftpCommand::TouchFile(_) => t("正在创建…", "Creating…"),
+                _ => "",
+            };
+            if !activity.is_empty() && (!busy || (operations.is_empty() && transfers.is_empty())) {
                 busy = true;
-                let _ = events.send(SessionEvent::SftpBusy(true));
+                let _ = events.send(SessionEvent::SftpBusy(Some(activity.into())));
             }
             tokio::select! {
                 biased;
@@ -864,7 +880,7 @@ async fn run_sftp(
                                 ));
                             }
                             Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("下载失败", "Download failed")
                                 )));
@@ -926,7 +942,7 @@ async fn run_sftp(
                                     2,
                                     &e.to_string(),
                                 );
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("下载失败", "Download failed")
                                 )));
@@ -975,7 +991,7 @@ async fn run_sftp(
                                 collect_download_jobs(&sftp, remote, &root_local, &mut jobs).await
                             {
                                 enumerate_failed += 1;
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("下载失败", "Download failed")
                                 )));
@@ -1121,7 +1137,7 @@ async fn run_sftp(
                         }
                         Err(e) => {
                             emit_transfer(&events, &id, &arc_name, false, 0, 0, 2, &e.to_string());
-                            let _ = events.send(SessionEvent::SftpStatus(format!(
+                            let _ = events.send(SessionEvent::SftpNotice(format!(
                                 "{}: {e}",
                                 t("下载失败", "Download failed")
                             )));
@@ -1174,7 +1190,7 @@ async fn run_sftp(
                         let dirname = match local_file_name_utf8(&local) {
                             Ok(name) => name,
                             Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("上传失败", "Upload failed")
                                 )));
@@ -1238,7 +1254,7 @@ async fn run_sftp(
                                 )));
                             }
                             Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("上传失败", "Upload failed")
                                 )));
@@ -1248,7 +1264,7 @@ async fn run_sftp(
                         let filename = match local_file_name_utf8(&local) {
                             Ok(name) => name,
                             Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("上传失败", "Upload failed")
                                 )));
@@ -1341,7 +1357,7 @@ async fn run_sftp(
                                     2,
                                     &e.to_string(),
                                 );
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
+                                let _ = events.send(SessionEvent::SftpNotice(format!(
                                     "{}: {e}",
                                     t("上传失败", "Upload failed")
                                 )));
@@ -1391,7 +1407,7 @@ async fn run_sftp(
                         }
                         Ok(false) => {}
                         Err(e) => {
-                            let _ = events.send(SessionEvent::SftpStatus(format!(
+                            let _ = events.send(SessionEvent::SftpNotice(format!(
                                 "{}: {e}",
                                 t("上传修改失败", "Failed to re-upload changes")
                             )));
@@ -1413,9 +1429,9 @@ async fn run_sftp(
                     let source = paths.first().map(|p| parent_dir(p)).unwrap_or_default();
                     let result = operations::paste(&link, &fs, &paths, &dir, cut, same, &target, cancel, target_stop).await;
                     let message = match result {
-                        Ok(()) if cut => t("移动完成","Move completed").to_string(),
-                        Ok(()) => t("复制完成","Copy completed").to_string(),
-                        Err(e) => format!("{}: {e:#}",t("操作未完成","Operation incomplete")),
+                        Ok(()) if cut => Ok(t("移动完成","Move completed").to_string()),
+                        Ok(()) => Ok(t("复制完成","Copy completed").to_string()),
+                        Err(e) => Err(format!("{}: {e:#}",t("操作未完成","Operation incomplete"))),
                     };
                     if !tx.same_channel(&target) || (cut && source != dir) {
                         let _ = tx.send(SftpCommand::Changed { dir: source, message: message.clone() });
@@ -1493,11 +1509,7 @@ async fn run_sftp(
                     }
                 }
                 let done = format!("{} {} {}", t("已移动", "Moved"), moved, t("项", "items"));
-                let _ = events.send(SessionEvent::SftpStatus(if failed.is_empty() {
-                    done
-                } else {
-                    format!("{done}: {}", failed.join("; "))
-                }));
+                let _ = events.send(if failed.is_empty() { SessionEvent::SftpStatus(done) } else { SessionEvent::SftpNotice(format!("{done}: {}", failed.join("; "))) });
             }
 
             SftpCommand::Delete(paths) => {
@@ -1509,8 +1521,8 @@ async fn run_sftp(
                 let _ = events.send(SessionEvent::SftpStatus(t("正在删除…","Deleting…").into()));
                 operations.spawn(async move {
                     let message = match operations::delete(&link, &fs, &paths, cancel).await {
-                        Ok(()) => format!("{} {}",t("已删除","Deleted"),paths.len()),
-                        Err(e) => format!("{}: {e}",t("删除未完成","Delete incomplete")),
+                        Ok(()) => Ok(format!("{} {}",t("已删除","Deleted"),paths.len())),
+                        Err(e) => Err(format!("{}: {e}",t("删除未完成","Delete incomplete"))),
                     };
                     let _ = tx.send(SftpCommand::Changed { dir, message });
                 });
@@ -1524,7 +1536,7 @@ async fn run_sftp(
                     sync_tree_dir(&sftp, &dir, &mut tree_dirs).await;
                     emit_tree(&tree_dirs, &tree_expanded, &events);
                 }
-                let _ = events.send(SessionEvent::SftpStatus(message));
+                let _ = events.send(match message { Ok(msg) => SessionEvent::SftpStatus(msg), Err(msg) => SessionEvent::SftpNotice(msg) });
             }
 
             SftpCommand::Rename { from, to } => {
@@ -1550,7 +1562,7 @@ async fn run_sftp(
                         emit_tree(&tree_dirs, &tree_expanded, &events);
                     }
                     Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
+                        let _ = events.send(SessionEvent::SftpNotice(format!(
                             "{}: {e}",
                             t("重命名失败", "Rename failed")
                         )));
@@ -1574,7 +1586,7 @@ async fn run_sftp(
                         )));
                     }
                     Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
+                        let _ = events.send(SessionEvent::SftpNotice(format!(
                             "{}: {e}",
                             t("修改权限失败", "chmod failed")
                         )));
@@ -1599,7 +1611,7 @@ async fn run_sftp(
                         emit_tree(&tree_dirs, &tree_expanded, &events);
                     }
                     Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
+                        let _ = events.send(SessionEvent::SftpNotice(format!(
                             "{}: {e}",
                             t("新建文件夹失败", "Create folder failed")
                         )));
@@ -1630,7 +1642,7 @@ async fn run_sftp(
                             )));
                         }
                         Err(e) => {
-                            let _ = events.send(SessionEvent::SftpStatus(format!(
+                            let _ = events.send(SessionEvent::SftpNotice(format!(
                                 "{}: {e}",
                                 t("新建文件失败", "Create file failed")
                             )));
@@ -1721,7 +1733,7 @@ async fn run_sftp(
                         }
                     }
                     Err(e) => {
-                        let _ = events.send(SessionEvent::SftpStatus(format!(
+                        let _ = events.send(SessionEvent::SftpNotice(format!(
                             "{}: {e}",
                             t("打开失败", "Open failed")
                         )));

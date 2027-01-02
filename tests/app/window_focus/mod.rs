@@ -44,6 +44,8 @@ fn terminal_state() -> TerminalState {
         sftp_filter: "".into(),
         sftp_navigation_errors: 0,
         sftp_status: "".into(),
+        sftp_notice: Default::default(),
+        sftp_activity: Default::default(),
         sftp_busy: false,
         sftp_loading: false,
         sftp_tree_nodes: ModelRc::from(Rc::new(VecModel::default())),

@@ -97,6 +97,8 @@ export struct TerminalState {
     sftp-navigation-errors: int,
     sftp-loading: bool,
     sftp-busy: bool,
+    sftp-activity: string,
+    sftp-notice: string,
     sftp-tree-nodes: [SftpTreeNode],
     sftp-selected-count: int,   // checked entries in the SFTP panel (#100)
     sftp-sort-key: string,      // ""|"name"|"size"|"modified" (#248)
@@ -3375,7 +3377,7 @@ export component AppWindow inherits Window {
                         sftp-filter: term.sftp-filter;
                         sftp-suggestions: term.sftp-suggest.entries;
                         sftp-local-suggestions: term.sftp-local-suggest.entries;
-                        sftp-status: term.sftp-status;
+                        sftp-status: term.sftp-busy ? term.sftp-activity : term.sftp-status;
                         sftp-navigation-errors: term.sftp-navigation-errors;
                         sftp-loading: term.sftp-loading;
                         sftp-busy: term.sftp-busy;
