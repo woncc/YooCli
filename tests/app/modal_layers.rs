@@ -982,3 +982,26 @@ fn stopping_sftp_requires_confirmation_for_the_original_tab() {
         assert!(ui.get_stop_sftp_tab().is_empty());
     }).join().unwrap();
 }
+
+#[test]
+fn cross_server_paste_requires_explicit_keyboard_confirmation() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        let choices = Rc::new(RefCell::new(Vec::new()));
+        let observed = choices.clone();
+        ui.on_relay_decision(move |accepted| observed.borrow_mut().push(accepted));
+        for cut in [false,true] {
+            ui.set_relay_cut(cut);
+            ui.set_relay_open(true);
+            settle(&window);
+            key(&window, Key::Tab);
+            key(&window, Key::Escape);
+            settle(&window);
+            ui.set_relay_open(true);
+            settle(&window);
+            key(&window, Key::Return);
+            settle(&window);
+        }
+        assert_eq!(*choices.borrow(),[false,true,false,true]);
+    }).join().unwrap();
+}

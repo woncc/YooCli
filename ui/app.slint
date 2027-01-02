@@ -1760,7 +1760,7 @@ export component AppWindow inherits Window {
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
         root.transfer-action != 0 ? ModalKind.transfer-key :
-        (root.stop-sftp-tab != "" || root.history-confirm || root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
+        (root.relay-open || root.stop-sftp-tab != "" || root.history-confirm || root.confirm-delete-open || root.list-delete-open) ? ModalKind.delete-confirm :
         root.paste-confirm-open ? ModalKind.paste-confirm :
         root.param-prompt-open ? ModalKind.command-params :
         root.qcg-open ? ModalKind.command-group :
@@ -1999,6 +1999,10 @@ export component AppWindow inherits Window {
     // Copy/Paste pair copies within the same connection.
     callback sftp-move-into(string /* tab-id */, string /* remote-path */, string /* remote-dir */);
     callback sftp-move-selected-into(string /* tab-id */, string /* remote-dir */);
+    in-out property <bool> relay-open;
+    in-out property <bool> relay-cut;
+    callback relay-decision(bool);
+    callback sftp-cut(string,string);
     callback sftp-copy-remote(string /* tab-id */, string /* remote-path */);
     callback sftp-copy-remote-selected(string /* tab-id */);
     callback sftp-view(string /* tab-id */, string /* path */);
@@ -3539,6 +3543,7 @@ export component AppWindow inherits Window {
                         sftp-copy-selected-to-target(target) => { root.sftp-copy-selected-to-target(term.id, target); }
                         sftp-move-into(path, dir) => { root.sftp-move-into(term.id, path, dir); }
                         sftp-move-selected-into(dir) => { root.sftp-move-selected-into(term.id, dir); }
+                        sftp-cut(path) => { root.sftp-cut(term.id,path); }
                         sftp-copy-remote(path) => { root.sftp-copy-remote(term.id, path); }
                         sftp-copy-remote-selected() => { root.sftp-copy-remote-selected(term.id); }
                         // Confirm before deleting the checked entries (#100), reusing
@@ -5620,6 +5625,23 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.relay-open : ConfirmDialog {
+        width: parent.width; height: parent.height;
+        is-open: true;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.delete-confirm;
+        title: root.relay-cut ? (root.lang-en ? "Move between servers" : "跨服务器移动确认")
+            : (root.lang-en ? "Copy between servers" : "跨服务器复制确认");
+        message: (root.lang-en ? "Files will be downloaded to temporary local storage and uploaded to the other server. This can take time and disk space."
+            : "文件将先下载到本机临时目录，再上传到另一台服务器。此操作会占用本机磁盘空间，可能耗时较长。")
+            + (root.relay-cut ? (root.lang-en ? " Source files will be deleted only after all uploads succeed." : "全部上传成功后才会删除源文件。") : "")
+            + (root.lang-en ? " Continue?" : "是否继续？");
+        confirm-label: root.lang-en ? "Continue" : "继续";
+        confirm-on-enter: true;
+        confirm => { root.relay-open = false; root.relay-decision(true); }
+        cancel => { root.relay-open = false; root.relay-decision(false); }
     }
 
     if root.stop-sftp-tab != "" : ConfirmDialog {

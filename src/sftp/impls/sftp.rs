@@ -102,24 +102,14 @@ impl SftpHandle {
             conflict,
         });
     }
-    pub fn copy_to(
-        &self,
-        remotes: Vec<String>,
-        target: UnboundedSender<SftpCommand>,
-        target_dir: String,
-    ) {
-        let _ = self.commands.send(SftpCommand::CopyTo {
-            remotes,
-            target,
-            target_dir,
-        });
+    pub fn same_server(&self, other: &Self) -> bool {
+        self.commands.same_channel(&other.commands) || (!self.endpoint.is_empty() && self.endpoint.iter().all(|e|!e.2.is_empty()) && self.endpoint == other.endpoint)
     }
-    /// Paste remote entries back into this session's `target_dir` (#611).
-    pub fn copy_within(&self, remotes: Vec<String>, target_dir: String) {
-        let _ = self.commands.send(SftpCommand::CopyWithin {
-            remotes,
-            target_dir,
-        });
+    pub fn paste(&self, target: &Self, paths: Vec<String>, dir: String, cut: bool) -> bool {
+        self.commands.send(SftpCommand::Paste {
+            paths, dir, cut, same: self.same_server(target),
+            target: target.commands.clone(), target_stop: target.stop.subscribe(),
+        }).is_ok()
     }
     /// Move remote entries into `dir` — a remote row dropped on a folder (#611).
     pub fn move_into(&self, paths: Vec<String>, dir: String) {
@@ -242,6 +232,10 @@ pub fn spawn_sftp(
 ) -> SftpHandle {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let self_tx = cmd_tx.clone();
+    let endpoint = jump.iter().chain(std::iter::once(&session)).map(|s| (
+        s.host.trim().to_ascii_lowercase(), s.port, s.user.clone(), s.sftp_mode.clone(),
+        if s.sftp_mode=="custom" { s.sftp_command.clone() } else { String::new() }
+    )).collect();
     let events_err = events.clone();
     let (stop, stop_rx) = tokio::sync::watch::channel(0);
     let join = runtime.spawn(crate::ssh::inherit_automation_cancellation(async move {
@@ -250,6 +244,7 @@ pub fn spawn_sftp(
         }
     }));
     SftpHandle {
+        endpoint,
         stop,
         commands: cmd_tx,
         join,
@@ -685,7 +680,7 @@ async fn run_sftp(
             if !busy && matches!(&cmd, SftpCommand::ListDir(_) | SftpCommand::RefreshDir(_)
                 | SftpCommand::Download {..} | SftpCommand::DownloadInto {..}
                 | SftpCommand::DownloadArchive {..} | SftpCommand::Upload {..}
-                | SftpCommand::CopyTo {..} | SftpCommand::CopyWithin {..}
+                | SftpCommand::Paste {..} | SftpCommand::Relay {..}
                 | SftpCommand::Delete(_) | SftpCommand::MoveInto {..}) {
                 busy = true;
                 let _ = events.send(SessionEvent::SftpBusy(true));
@@ -1405,101 +1400,29 @@ async fn run_sftp(
                 });
             }
 
-            SftpCommand::CopyTo {
-                remotes,
-                target,
-                target_dir,
-            } => {
-                let sftp = sftp.clone();
-                let handle = handle.clone();
-                let events = events.clone();
-                let cancels_done = cancels.clone();
-                transfers.spawn(async move {
-                    let label = format!("{} {}", remotes.len(), t("项", "items"));
-                    let _ = events.send(SessionEvent::SftpStatus(format!(
-                        "{} {}...",
-                        t("复制到其他会话", "Copying to another session"),
-                        label
-                    )));
-                    for remote in remotes {
-                        match stage_remote_for_copy(
-                            &sftp,
-                            &handle,
-                            &remote,
-                            &events,
-                            &cancels_done,
-                        )
-                        .await
-                        {
-                            Ok((local, cleanup_root)) => {
-                                let _ = target.send(SftpCommand::Upload {
-                                    local,
-                                    remote_dir: target_dir.clone(),
-                                    cleanup_after: Some(cleanup_root),
-                                    // Copying between sessions replaces by design:
-                                    // the user picked "copy here", not "ask me".
-                                    conflict: UploadConflict::Replace,
-                                });
-                            }
-                            Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
-                                    "{}: {e}",
-                                    t("复制失败", "Copy failed")
-                                )));
-                            }
-                        }
+            SftpCommand::Relay { session, finished } => {
+                if session.send(super::transfer::RelaySession(sftp.clone())).is_ok() {
+                    operations.spawn(async move { let _ = finished.await; });
+                }
+            }
+            SftpCommand::Paste { paths, dir, cut, same, target, target_stop } => {
+                let (link, fs, tx) = (handle.clone(), sftp.clone(), self_tx.clone());
+                let mut cancel = stop.clone();
+                cancel.borrow_and_update();
+                operations.spawn(async move {
+                    let source = paths.first().map(|p| parent_dir(p)).unwrap_or_default();
+                    let result = operations::paste(&link, &fs, &paths, &dir, cut, same, &target, cancel, target_stop).await;
+                    let message = match result {
+                        Ok(()) if cut => t("移动完成","Move completed").to_string(),
+                        Ok(()) => t("复制完成","Copy completed").to_string(),
+                        Err(e) => format!("{}: {e:#}",t("操作未完成","Operation incomplete")),
+                    };
+                    if !tx.same_channel(&target) || (cut && source != dir) {
+                        let _ = tx.send(SftpCommand::Changed { dir: source, message: message.clone() });
                     }
+                    let _ = target.send(SftpCommand::Changed { dir, message });
                 });
             }
-
-            SftpCommand::CopyWithin {
-                remotes,
-                target_dir,
-            } => {
-                // Paste of remote entries into the same session (#611). Shares
-                // CopyTo's staging so folders travel as folders; KeepBoth makes a
-                // paste next to the original a duplicate instead of an overwrite.
-                let sftp = sftp.clone();
-                let handle = handle.clone();
-                let events = events.clone();
-                let cancels_done = cancels.clone();
-                let commands = self_tx.clone();
-                transfers.spawn(async move {
-                    let _ = events.send(SessionEvent::SftpStatus(format!(
-                        "{} {} {}...",
-                        t("复制", "Copying"),
-                        remotes.len(),
-                        t("项", "items")
-                    )));
-                    for remote in remotes {
-                        match stage_remote_for_copy(
-                            &sftp,
-                            &handle,
-                            &remote,
-                            &events,
-                            &cancels_done,
-                        )
-                        .await
-                        {
-                            Ok((local, cleanup_root)) => {
-                                let _ = commands.send(SftpCommand::Upload {
-                                    local,
-                                    remote_dir: target_dir.clone(),
-                                    cleanup_after: Some(cleanup_root),
-                                    conflict: UploadConflict::KeepBoth,
-                                });
-                            }
-                            Err(e) => {
-                                let _ = events.send(SessionEvent::SftpStatus(format!(
-                                    "{}: {e}",
-                                    t("复制失败", "Copy failed")
-                                )));
-                            }
-                        }
-                    }
-                });
-            }
-
             SftpCommand::MoveInto { paths, dir } => {
                 // A remote row dropped on a folder (#611). `rename` is the move
                 // primitive; a name already taken at the destination is refused
@@ -3130,60 +3053,6 @@ async fn cleanup_import_path(path: &Path) {
     if let Err(e) = res {
         tracing::debug!("failed to clean temporary SFTP copy {:?}: {e}", path);
     }
-}
-
-async fn stage_remote_for_copy(
-    sftp: &SftpSession,
-    handle: &SftpLink,
-    remote: &str,
-    events: &UnboundedSender<SessionEvent>,
-    cancels: &Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-) -> Result<(PathBuf, PathBuf)> {
-    let cleanup_root =
-        std::env::temp_dir().join(format!("meatshell-remote-copy-{}", Uuid::new_v4()));
-    tokio::fs::create_dir_all(&cleanup_root)
-        .await
-        .with_context(|| format!("failed to create temp dir {}", cleanup_root.display()))?;
-
-    let name = sanitize_filename(&base_name(remote));
-    let local_path = cleanup_root.join(&name);
-    let local_parent = cleanup_root.to_string_lossy().to_string();
-    let is_dir = sftp
-        .metadata(remote)
-        .await
-        .ok()
-        .map(|m| (m.permissions.unwrap_or(0) & 0o170_000) == 0o040_000)
-        .unwrap_or(false);
-    let no_cancel = Arc::new(AtomicBool::new(false));
-    let id = Uuid::new_v4().to_string();
-
-    if is_dir {
-        tokio::fs::create_dir_all(&local_path)
-            .await
-            .with_context(|| format!("failed to create temp dir {}", local_path.display()))?;
-        let empty = list_dir_impl(sftp, remote)
-            .await
-            .map(|entries| entries.is_empty())
-            .unwrap_or(false);
-        if !empty {
-            // A staging copy must be complete before it is forwarded to the
-            // target session: batch failures/cancels are errors here, not tallies.
-            let outcome =
-                download_dir(sftp, handle, remote, &local_parent, events, cancels, false).await?;
-            if outcome.failed > 0 || outcome.cancelled > 0 {
-                anyhow::bail!(
-                    "folder copy incomplete: {} failed, {} cancelled",
-                    outcome.failed,
-                    outcome.cancelled
-                );
-            }
-        }
-    } else {
-        let local = local_path.to_string_lossy().to_string();
-        download_impl(handle, remote, &local, &name, &id, events, &no_cancel, false, false).await?;
-    }
-
-    Ok((local_path, cleanup_root))
 }
 
 /// A friendlier message for a failed directory listing, calling out the common

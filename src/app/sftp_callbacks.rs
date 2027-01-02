@@ -5,6 +5,7 @@ use super::*;
 /// pastes, they copied local files afterwards and Paste uploads those instead.
 #[derive(Clone, Debug)]
 pub(super) struct RemoteClip {
+    pub cut: bool,
     pub tab_id: String,
     pub paths: Vec<String>,
     pub local_snapshot: Vec<std::path::PathBuf>,
@@ -745,6 +746,33 @@ pub(super) fn wire_sftp_callbacks(
     let remote_clip: Rc<std::cell::RefCell<Option<RemoteClip>>> =
         Rc::new(std::cell::RefCell::new(None));
 
+    let pending: PendingPaste = Rc::new(RefCell::new(None));
+    {
+        let weak=window.as_weak();
+        let pending=pending.clone();
+        let handles=sftp_handles.clone();
+        window.on_relay_decision(move |accepted| {
+            let Some(request)=pending.borrow_mut().take() else{return};
+            if accepted {
+                if let Some(w)=weak.upgrade() { request(&w,&handles); }
+            }
+        });
+    }
+    {
+        let weak=window.as_weak();
+        let clip=remote_clip.clone();
+        window.on_sftp_cut(move |id, path| {
+            let Some(w)=weak.upgrade() else{return};
+            let paths=if path.is_empty() {
+                let terms=w.get_terminals();
+                let Some(model)=terms.as_any().downcast_ref::<VecModel<TerminalState>>() else{return};
+                collect_sftp_selected(model,id.as_str())
+            } else {vec![path.to_string()]};
+            if paths.is_empty(){return}
+            *clip.borrow_mut()=Some(RemoteClip{cut:true,tab_id:id.to_string(),paths,local_snapshot:clipboard_upload_paths()});
+            set_sftp_status(&w,&id,t("已剪切，请在目标目录粘贴","Cut. Paste into the destination folder"));
+        });
+    }
     // Command-bar remote path picker (#251): browse the session's folders and
     // insert a path into the command input. All state lives on the tab row.
     {
@@ -1007,6 +1035,7 @@ pub(super) fn wire_sftp_callbacks(
         let sftp_handles = sftp_handles.clone();
         let remote_clip = remote_clip.clone();
         let weak = window.as_weak();
+        let pending=pending.clone();
         window.on_sftp_paste_upload(move |tab_id: SharedString, remote_dir: SharedString| {
             let Some(w) = weak.upgrade() else { return };
             let tab_id = tab_id.to_string();
@@ -1019,7 +1048,8 @@ pub(super) fn wire_sftp_callbacks(
             match paste_source(clip.as_ref(), &locals) {
                 PasteSource::Remote => {
                     if let Some(clip) = clip {
-                        paste_remote(&w, &sftp_handles, &tab_id, &remote_dir, &clip);
+                        if clip.cut {remote_clip.borrow_mut().take();}
+                        paste_remote(&w, &sftp_handles, &tab_id, &remote_dir, clip, &pending);
                     }
                     return;
                 }
@@ -1392,37 +1422,27 @@ pub(super) fn wire_sftp_callbacks(
 
     // Context menu → 查看 (read-only) / 编辑 (editable). Both load the file's
     // text into the built-in editor instead of an external app (#70).
-    // SFTP remote-to-remote copy (#203): stage through a local temp directory,
-    // then upload into the target session's current SFTP directory.
+    // The target submenu and Paste share the same confirmation and routing.
     {
         let sftp_handles = sftp_handles.clone();
         let weak = window.as_weak();
+        let pending=pending.clone();
         window.on_sftp_copy_to_target(
             move |tab_id: SharedString, remote_path: SharedString, target_id: SharedString| {
                 let Some(w) = weak.upgrade() else { return };
                 let paths = vec![remote_path.to_string()];
                 let dirs = terminal_sftp_paths(&w);
-                let target_dir = dirs
-                    .get(target_id.as_str())
-                    .cloned()
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or_else(|| "/".to_string());
-                if let Ok(handles) = sftp_handles.lock() {
-                    let Some(src) = handles.get(tab_id.as_str()) else {
-                        return;
-                    };
-                    let Some(dst) = handles.get(target_id.as_str()) else {
-                        return;
-                    };
-                    src.copy_to(paths, dst.commands.clone(), target_dir);
-                    w.set_download_open(true);
-                }
+                let Some(dir)=dirs.get(target_id.as_str()).filter(|d|!d.is_empty()) else{return};
+                paste_remote(&w,&sftp_handles,&target_id,dir,RemoteClip {
+                    tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
+                },&pending);
             },
         );
     }
     {
         let sftp_handles = sftp_handles.clone();
         let weak = window.as_weak();
+        let pending=pending.clone();
         window.on_sftp_copy_selected_to_target(
             move |tab_id: SharedString, target_id: SharedString| {
                 let Some(w) = weak.upgrade() else { return };
@@ -1435,21 +1455,10 @@ pub(super) fn wire_sftp_callbacks(
                     return;
                 }
                 let dirs = terminal_sftp_paths(&w);
-                let target_dir = dirs
-                    .get(target_id.as_str())
-                    .cloned()
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or_else(|| "/".to_string());
-                if let Ok(handles) = sftp_handles.lock() {
-                    let Some(src) = handles.get(tab_id.as_str()) else {
-                        return;
-                    };
-                    let Some(dst) = handles.get(target_id.as_str()) else {
-                        return;
-                    };
-                    src.copy_to(paths, dst.commands.clone(), target_dir);
-                    w.set_download_open(true);
-                }
+                let Some(dir)=dirs.get(target_id.as_str()).filter(|d|!d.is_empty()) else{return};
+                paste_remote(&w,&sftp_handles,&target_id,dir,RemoteClip {
+                    tab_id:tab_id.to_string(), paths, cut:false, local_snapshot:Vec::new(),
+                },&pending);
                 clear_sftp_selection(tm, tab_id.as_str());
             },
         );
@@ -1468,6 +1477,7 @@ pub(super) fn wire_sftp_callbacks(
             // Snapshot the OS clipboard so a later local copy takes precedence
             // over this remote one (see `paste_source`).
             *remote_clip.borrow_mut() = Some(RemoteClip {
+                cut: false,
                 tab_id: tab_id.to_string(),
                 paths: vec![path.clone()],
                 local_snapshot: clipboard_upload_paths(),
@@ -1499,6 +1509,7 @@ pub(super) fn wire_sftp_callbacks(
             }
             let count = paths.len();
             *remote_clip.borrow_mut() = Some(RemoteClip {
+                cut: false,
                 tab_id: tab_id.to_string(),
                 paths,
                 local_snapshot: clipboard_upload_paths(),
@@ -1847,42 +1858,62 @@ pub(super) fn remote_name(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
 }
 
-/// Paste remote entries that were copied with the list's Copy (#611). Same
-/// session → `CopyWithin`; a tab that copied into this one → the existing
-/// cross-session `CopyTo`.
-fn paste_remote(w: &AppWindow, handles: &SftpHandles, tab_id: &str, dir: &str, clip: &RemoteClip) {
-    let Ok(handles) = handles.lock() else { return };
-    let Some(src) = handles.get(clip.tab_id.as_str()) else {
+type PendingPaste = Rc<RefCell<Option<Box<dyn FnOnce(&AppWindow, &SftpHandles)>>>>;
+
+fn paste_remote(
+    w: &AppWindow,
+    handles: &SftpHandles,
+    tab_id: &str,
+    dir: &str,
+    clip: RemoteClip,
+    pending: &PendingPaste,
+) {
+    let (source, target, same) = {
+        let Ok(map) = handles.lock() else { return };
+        let (Some(src), Some(dst)) = (map.get(&clip.tab_id), map.get(tab_id)) else {
+            set_sftp_status(
+                w,
+                tab_id,
+                t("会话已关闭，请重新复制", "Session closed. Copy again"),
+            );
+            return;
+        };
+        (
+            src.commands.clone(),
+            dst.commands.clone(),
+            src.same_server(dst),
+        )
+    };
+    let dir = dir.to_owned();
+    let id = tab_id.to_owned();
+    let cut = clip.cut;
+    let start = move |w: &AppWindow, handles: &SftpHandles| {
+        let sent = handles.lock().is_ok_and(|map| {
+            let (Some(src), Some(dst)) = (map.get(&clip.tab_id), map.get(&id)) else {
+                return false;
+            };
+            source.same_channel(&src.commands)
+                && target.same_channel(&dst.commands)
+                && src.paste(dst, clip.paths, dir, cut)
+        });
         set_sftp_status(
             w,
-            tab_id,
-            t(
-                "复制来源的会话已关闭，请重新复制后再粘贴。",
-                "The session those items were copied from is closed; copy them again.",
-            ),
+            &id,
+            if sent {
+                t("正在粘贴…", "Pasting…")
+            } else {
+                t("会话已变化，请重新复制", "Session changed. Copy again")
+            },
         );
-        return;
     };
-    let count = clip.paths.len();
-    if clip.tab_id == tab_id {
-        src.copy_within(clip.paths.clone(), dir.to_string());
+    if same {
+        start(w, handles);
     } else {
-        let Some(dst) = handles.get(tab_id) else { return };
-        src.copy_to(clip.paths.clone(), dst.commands.clone(), dir.to_string());
+        *pending.borrow_mut() = Some(Box::new(start));
+        w.set_relay_cut(cut);
+        w.set_relay_open(true);
     }
-    w.set_download_open(true);
-    set_sftp_status(
-        w,
-        tab_id,
-        &format!(
-            "{} {} {} → {dir}",
-            t("正在粘贴", "Pasting"),
-            count,
-            t("项", "items")
-        ),
-    );
 }
-
 
 /// Show `message` in the SFTP status line of `tab_id`.
 pub(super) fn set_sftp_status(w: &AppWindow, tab_id: &str, message: &str) {
@@ -1991,6 +2022,7 @@ mod paste_upload_tests {
 
     fn clip(paths: &[&str], snapshot: &[&str]) -> RemoteClip {
         RemoteClip {
+            cut: false,
             tab_id: "tab".into(),
             paths: paths.iter().map(|p| p.to_string()).collect(),
             local_snapshot: snapshot.iter().map(PathBuf::from).collect(),

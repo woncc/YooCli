@@ -3236,7 +3236,7 @@ async fn run_session(
                                     if !leftover.is_empty() {
                                         let text = terminal_decoder.decode(&leftover);
                                         fallback.abort_all();
-                        intent.output(cwd_tracker.feed(&text));
+                                        intent.output(cwd_tracker.feed(&text));
                                         let _ = events.send(SessionEvent::Output(text));
                                     }
                                 }

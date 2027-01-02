@@ -22,6 +22,9 @@ slint::slint! {
         preferred-width: 720px; preferred-height: 520px;
         in-out property <[SftpEntry]> items;
         in-out property <int> count;
+        in-out property <bool> running-task;
+        in-out property <length> panel-width: 400px;
+        in-out property <bool> split;
         callback toggle(int, int);
         public function mac-command(pressed: bool) {
             Theme.is-mac = true;
@@ -67,7 +70,11 @@ slint::slint! {
         }
         panel := SftpPanel {
             x: 0px; y: 0px;
-            width: 400px; height: 400px;
+            width: root.panel-width; height: 400px;
+            dual: root.split;
+            busy: root.running-task;
+            stop-request => { root.actions += "stop "; }
+            cut(path) => { root.actions += "cut " + path; }
             // No tree beside the list: the rows start at the panel's left edge.
             show-tree: false;
             entries: root.items;
@@ -265,6 +272,12 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         let release = |key: Key| window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
         ui.set_actions("".into());
         click(150., y);
+        press(Key::Control);
+        window.dispatch_event(WindowEvent::KeyPressed {text: "x".into()});
+        window.dispatch_event(WindowEvent::KeyReleased {text: "x".into()});
+        release(Key::Control);
+        assert_eq!(ui.get_actions(), "cut /srv/src");
+        ui.set_actions("".into());
         press(Key::F5);
         release(Key::F5);
         press(Key::DownArrow);
@@ -360,6 +373,31 @@ fn a_remote_row_dropped_on_a_folder_row_moves_there() {
         click(150., y);
         release(Key::Shift);
         assert_eq!(ui.get_actions(),"1-0 ");
+
+        // Locate the stop glyph by the pixels which switch from muted to red.
+        let paint = |busy| {
+            ui.set_running_task(busy);
+            slint::platform::update_timers_and_animations();
+            let mut buf = vec![slint::Rgb8Pixel::default();720*520];
+            window.request_redraw();
+            window.draw_if_needed(|r| {r.render(&mut buf,720);});
+            buf
+        };
+        for (width,split) in [(400.,false),(700.,false),(700.,true)] {
+            ui.set_panel_width(width);
+            ui.set_split(split);
+            let idle=paint(false);
+            let active=paint(true);
+            let pos=(0..720*130).find(|&i| active[i]!=idle[i] && active[i].r > active[i].g.saturating_add(35))
+                .unwrap_or_else(||panic!("missing stop indicator for {width}, split={split}"));
+            let (x,y)=((pos%720) as f32,(pos/720) as f32);
+            ui.set_actions("".into());
+            click(x,y);
+            assert_eq!(ui.get_actions(),"stop ");
+            paint(false);
+            click(x,y);
+            assert_eq!(ui.get_actions(),"stop ");
+        }
     })
     .join()
     .unwrap();

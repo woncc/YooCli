@@ -1496,6 +1496,14 @@ fn editor_open_clears_only_its_own_sftp_progress() {
             &ui, &editor, 0, "t1", event, &Default::default(), &Default::default(),
             &Default::default(), &Default::default(), &Default::default(),
         );
+        send(SessionEvent::SftpBusy(true));
+        assert!(ui.get_terminals().row_data(0).unwrap().sftp_busy);
+        send(SessionEvent::SftpStopped);
+        send(SessionEvent::SftpBusy(false));
+        assert!(!ui.get_terminals().row_data(0).unwrap().sftp_busy);
+        send(SessionEvent::SftpStatus("/home/me".into()));
+        let row=ui.get_terminals().row_data(0).unwrap();
+        assert!(row.sftp_status.contains("items") || row.sftp_status.contains("共 "));
         let open = |edit| SessionEvent::SftpFileText {
             path: "/demo.txt".into(), name: "demo.txt".into(), content: "demo".into(),
             edit, error: String::new(),
@@ -1747,6 +1755,7 @@ fn detached_editor_waits_for_its_own_sftp_save_and_keeps_later_edits() {
         let (commands, mut writes) = tokio::sync::mpsc::unbounded_channel();
         let handles = SftpHandles::default();
         handles.lock().unwrap().insert("t1".into(), SftpHandle {
+            endpoint: vec![],
             stop: tokio::sync::watch::channel(0).0,
             commands,
             join: runtime.spawn(async {}),

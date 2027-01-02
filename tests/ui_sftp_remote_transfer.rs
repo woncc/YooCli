@@ -74,7 +74,7 @@ fn both_shells_forward_the_remote_transfer_callbacks() {
         "a drop on a folder must send SftpCommand::MoveInto"
     );
     assert!(
-        CALLBACKS.contains("src.copy_within(") && CALLBACKS.contains("src.copy_to("),
+        CALLBACKS.contains("src.same_server(dst)") && CALLBACKS.contains("src.paste(dst,") && CALLBACKS.contains("window.on_relay_decision"),
         "a paste must copy within the session, or across sessions when the entry \
          came from another tab"
     );

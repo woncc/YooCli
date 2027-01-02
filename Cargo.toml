@@ -90,6 +90,7 @@ directories = "5"
 chrono = { version = "0.4", features = ["serde"] }
 sysinfo = "0.33"
 uuid = { version = "1", features = ["v4", "serde"] }
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-util", "net", "time", "fs", "signal"] }
 # russh 0.61 brings RUSTSEC-2026-0154's fix and ssh-key 0.7, which accepts the
 # 1024-bit RSA host keys of older servers (#564). `ring` stays the crypto

@@ -116,3 +116,356 @@ fn batch_delete_quotes_literal_names_and_rejects_root() {
     assert!(command.starts_with("exec rm -rf -- '/tmp/demo/a'\\''0'"));
     assert!(command.ends_with("9999'"));
 }
+
+type Stop = tokio::sync::watch::Receiver<u64>;
+
+async fn destination(fs: &SftpSession, dir: &str, name: &str) -> Result<String> {
+    let dir = dir.trim_end_matches('/');
+    for i in 0..1000 {
+        let candidate = if i == 0 {
+            name.to_owned()
+        } else {
+            numbered_name(name, i)
+        };
+        let path = format!("{dir}/{candidate}");
+        checked(&path)?;
+        match fs.symlink_metadata(&path).await {
+            Ok(_) => continue,
+            Err(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
+                return Ok(path)
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    anyhow::bail!("Too many name conflicts")
+}
+
+async fn same_server(
+    link: &SftpLink,
+    fs: &SftpSession,
+    paths: &[String],
+    dir: &str,
+    cut: bool,
+    mut stop: Stop,
+) -> Result<()> {
+    for path in paths {
+        let path = checked(path)?;
+        if cut && parent_dir(path) == dir {
+            continue;
+        }
+        let dest = destination(fs, dir, path.rsplit('/').next().unwrap_or(path)).await?;
+        anyhow::ensure!(
+            !dest.starts_with(&format!("{path}/")),
+            "Cannot paste inside the source"
+        );
+        anyhow::ensure!(!stop.has_changed().unwrap_or(true), "Cancelled");
+        if cut {
+            tokio::select! {
+                biased;
+                _=stop.changed()=>anyhow::bail!("Cancelled"),
+                result=fs.rename(path,&dest)=>result?,
+            }
+        } else {
+            let cmd = format!("exec cp -a -n -- {} {}", sh_quote(path), sh_quote(&dest));
+            anyhow::ensure!(
+                native(link, &cmd, &mut stop).await?,
+                "Server does not support native copy"
+            );
+            fs.symlink_metadata(&dest)
+                .await
+                .context("Verify remote copy")?;
+        }
+    }
+    Ok(())
+}
+
+struct Entry {
+    source: String,
+    target: String,
+    local: Option<PathBuf>,
+    size: u64,
+    modified: Option<u32>,
+}
+
+// Use opaque local names, never interpret a remote filename as a Windows path.
+async fn relay(
+    src: &SftpSession,
+    dst: &SftpSession,
+    paths: &[String],
+    dir: &str,
+    cut: bool,
+    mut stop: Stop,
+    mut target_stop: Stop,
+) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let tmp = tempfile::Builder::new()
+        .prefix("yoocli-transfer-")
+        .tempdir()?;
+    let mut entries = Vec::<Entry>::new();
+    let transfer = async {
+        for path in paths {
+            let path = checked(path)?;
+            let target = destination(dst, dir, path.rsplit('/').next().unwrap_or(path)).await?;
+            let mut todo = vec![(path.to_owned(), target)];
+            while let Some((source, target)) = todo.pop() {
+                let meta = src.symlink_metadata(&source).await?;
+                let size = meta.size.unwrap_or(0);
+                let local = if meta.is_dir() {
+                    for child in src.read_dir(&source).await? {
+                        let name = child.file_name();
+                        if name == "." || name == ".." {
+                            continue;
+                        }
+                        anyhow::ensure!(
+                            !name.is_empty()
+                                && !name.contains('/')
+                                && !name.contains('\0')
+                                && !name.contains('\u{fffd}'),
+                            "Invalid remote name"
+                        );
+                        todo.push((format!("{source}/{name}"), format!("{target}/{name}")));
+                    }
+                    None
+                } else {
+                    anyhow::ensure!(
+                        meta.is_regular() && meta.size.is_some(),
+                        "Unsupported file type: {source}"
+                    );
+                    let file = tmp.path().join(entries.len().to_string());
+                    let mut input = src.open(&source).await?;
+                    let mut out = tokio::fs::File::create(&file).await?;
+                    let copied = tokio::io::copy(&mut input, &mut out).await?;
+                    out.flush().await?;
+                    anyhow::ensure!(copied == size, "Incomplete download: {source}");
+                    Some(file)
+                };
+                entries.push(Entry {
+                    source,
+                    target,
+                    local,
+                    size,
+                    modified: meta.mtime,
+                });
+            }
+        }
+        for item in &entries {
+            if let Some(file) = &item.local {
+                let mut input = tokio::fs::File::open(file).await?;
+                let mut out = dst
+                    .open_with_flags(
+                        &item.target,
+                        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+                    )
+                    .await?;
+                let copied = tokio::io::copy(&mut input, &mut out).await?;
+                out.shutdown().await?;
+                anyhow::ensure!(
+                    copied == item.size
+                        && dst.metadata(&item.target).await?.size == Some(item.size),
+                    "Incomplete upload: {}",
+                    item.target
+                );
+            } else {
+                dst.create_dir(&item.target).await?;
+            }
+        }
+        if cut {
+            for item in &entries {
+                let meta = src.symlink_metadata(&item.source).await?;
+                anyhow::ensure!(
+                    meta.mtime == item.modified
+                        && if item.local.is_some() {
+                            meta.is_regular() && meta.size == Some(item.size)
+                        } else {
+                            meta.is_dir()
+                        },
+                    "Source changed: {}",
+                    item.source
+                );
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+    tokio::select! {
+        biased;
+        _=stop.changed()=>anyhow::bail!("Cancelled"),
+        _=target_stop.changed()=>anyhow::bail!("Cancelled"),
+        result=transfer=>result?,
+    }
+    tmp.close()?;
+    // Only commit after the complete batch has been verified. Never recursively
+    // remove a source directory: new files added during transfer must survive.
+    if cut {
+        anyhow::ensure!(
+            !stop.has_changed().unwrap_or(true) && !target_stop.has_changed().unwrap_or(true),
+            "Cancelled"
+        );
+        for item in entries.iter().rev() {
+            if item.local.is_some() {
+                src.remove_file(&item.source).await?;
+            } else {
+                src.remove_dir(&item.source).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn paste(
+    link: &SftpLink,
+    src: &SftpSession,
+    paths: &[String],
+    dir: &str,
+    cut: bool,
+    same: bool,
+    target: &UnboundedSender<SftpCommand>,
+    mut stop: Stop,
+    mut target_stop: Stop,
+) -> Result<()> {
+    if dir != "/" {
+        checked(dir)?;
+    }
+    anyhow::ensure!(!paths.is_empty(), "Empty selection");
+    if same && stop.same_channel(&target_stop) {
+        return same_server(link, src, paths, dir, cut, stop).await;
+    }
+    let (session, rx) = tokio::sync::oneshot::channel();
+    let (_done, finished) = tokio::sync::oneshot::channel();
+    target
+        .send(SftpCommand::Relay { session, finished })
+        .map_err(|_| anyhow!("Target disconnected"))?;
+    let dst = tokio::select! {
+        biased;
+        _=stop.changed()=>anyhow::bail!("Cancelled"),
+        _=target_stop.changed()=>anyhow::bail!("Cancelled"),
+        result=rx=>result?,
+    };
+    if same {
+        // Forward either tab's cancellation to the active exec channel.
+        let (signal, rx) = tokio::sync::watch::channel(0);
+        let op = same_server(link, src, paths, dir, cut, rx);
+        tokio::pin!(op);
+        tokio::select! {
+            biased;
+            _=stop.changed()=>{},
+            _=target_stop.changed()=>{},
+            result=&mut op=>return result,
+        }
+        signal.send_replace(1);
+        op.await
+    } else {
+        relay(src, &dst.0, paths, dir, cut, stop, target_stop).await
+    }
+}
+
+// Run separately with two disposable, pinned loopback SFTP roots. The second
+// endpoint refuses exec, simulating an SFTP-only account.
+#[tokio::test]
+#[ignore = "requires isolated loopback SFTP fixtures"]
+async fn isolated_file_operations() -> Result<()> {
+    let dir = std::env::var("YOOCLI_TEST_SFTP_PROFILE")?;
+    crate::config::configure_profile(&mut vec!["--data-dir".into(), dir])?;
+    let mut session = Session::new_empty();
+    session.host = "127.0.0.1".into();
+    session.user = "fixture".into();
+    session.password = crate::config::Secret::new("fixture");
+    let (events, _rx) = mpsc::unbounded_channel();
+    session.port = std::env::var("YOOCLI_TEST_SFTP_PORT")?.parse()?;
+    let (link, src) = open_sftp_link(&session, &[], &events).await?;
+    session.port = std::env::var("YOOCLI_TEST_SFTP_SECOND")?.parse()?;
+    let (restricted, dst) = open_sftp_link(&session, &[], &events).await?;
+    let (tx, stop) = tokio::sync::watch::channel(0);
+    let (other, stop2) = tokio::sync::watch::channel(0);
+    let path = format!("/yc-{}", Uuid::new_v4());
+    for fs in [&src, &dst] {
+        fs.create_dir(&path).await?;
+    }
+    let file = format!("{path}/test '文");
+    let folder = format!("{path}/sub");
+    src.create_dir(&folder).await?;
+    use tokio::io::AsyncWriteExt;
+    let mut initial = src.create(&file).await.context("create fixture")?;
+    initial.write_all(b"original").await?;
+    initial.shutdown().await?;
+    let files = vec![file.clone()];
+    same_server(&link, &src, &files, &folder, false, stop.clone()).await?;
+    let copy = format!("{folder}/test '文");
+    assert_eq!(src.read(&copy).await?, b"original");
+    same_server(&link, &src, &[copy.clone()], &path, true, stop.clone()).await?;
+    assert!(src.metadata(&copy).await.is_err());
+    assert_eq!(src.read(format!("{path}/test '文 (1)")).await?, b"original");
+    assert!(relay(
+        &src,
+        &dst,
+        &files,
+        "/missing",
+        true,
+        stop.clone(),
+        stop2.clone()
+    )
+    .await
+    .is_err());
+    assert_eq!(src.read(&file).await?, b"original");
+    let cancelled = relay(&src, &dst, &files, &path, true, stop.clone(), stop2.clone());
+    tokio::pin!(cancelled);
+    tokio::select! {
+        biased;
+        _=&mut cancelled=>panic!("transfer finished before the first server response"),
+        _=tokio::task::yield_now()=>{other.send_replace(1);}
+    }
+    assert!(cancelled.await.is_err());
+    assert_eq!(src.read(&file).await?, b"original");
+    relay(
+        &src,
+        &dst,
+        &files,
+        &path,
+        true,
+        stop.clone(),
+        other.subscribe(),
+    )
+    .await?;
+    assert!(src.metadata(&file).await.is_err());
+    assert_eq!(dst.read(&file).await?, b"original");
+    delete(&restricted, &dst, &[path.clone()], stop.clone()).await?;
+    assert!(dst.metadata(&path).await.is_err());
+    let start = Instant::now();
+    delete(&link, &src, &[path.clone()], stop).await?;
+    eprintln!("remote removal {:?}", start.elapsed());
+    assert!(src.metadata(&path).await.is_err());
+    drop(tx);
+    Ok(())
+}
+
+#[tokio::test]
+async fn clipboard_routes_by_server_identity_and_preserves_cut() {
+    fn fixture(host: &str, port: u16, user: &str) -> (SftpHandle, UnboundedReceiver<SftpCommand>) {
+        let (commands, rx) = mpsc::unbounded_channel();
+        (
+            SftpHandle {
+                endpoint: vec![(host.into(), port, user.into(), String::new(), String::new())],
+                stop: tokio::sync::watch::channel(0).0,
+                commands,
+                join: tokio::spawn(async {}),
+            },
+            rx,
+        )
+    }
+    let (src, mut queue) = fixture("host", 22, "user");
+    let (alias, _) = fixture("host", 22, "user");
+    assert!(src.same_server(&src) && src.same_server(&alias));
+    for peer in [
+        fixture("other", 22, "user").0,
+        fixture("host", 2222, "user").0,
+        fixture("host", 22, "other").0,
+    ] {
+        assert!(!src.same_server(&peer));
+        for cut in [false, true] {
+            assert!(src.paste(&peer, vec!["/a".into()], "/b".into(), cut));
+            assert!(
+                matches!(queue.try_recv(),Ok(SftpCommand::Paste{same:false,cut:editing,..}) if editing==cut)
+            );
+        }
+    }
+}

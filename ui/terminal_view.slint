@@ -564,6 +564,7 @@ export component TerminalView inherits Rectangle {
     // Remote → remote inside one session (#611).
     callback sftp-move-into(string, string);
     callback sftp-move-selected-into(string);
+    callback sftp-cut(string);
     callback sftp-copy-remote(string);
     callback sftp-copy-remote-selected();
     callback sftp-view(string);
@@ -3115,6 +3116,7 @@ export component TerminalView inherits Rectangle {
             copy-selected-to-target(target) => { root.sftp-copy-selected-to-target(target); }
             move-into(path, dir) => { root.sftp-move-into(path, dir); }
             move-selected-into(dir) => { root.sftp-move-selected-into(dir); }
+            cut(path) => { root.sftp-cut(path); }
             copy-remote(path)   => { root.sftp-copy-remote(path); }
             copy-remote-selected() => { root.sftp-copy-remote-selected(); }
             view(path)          => { root.sftp-view(path); }

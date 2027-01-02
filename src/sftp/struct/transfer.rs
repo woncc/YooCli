@@ -9,6 +9,13 @@ use tokio::task::JoinHandle;
 // Public types
 // ---------------------------------------------------------------------------
 
+pub struct RelaySession(pub Arc<russh_sftp::client::SftpSession>);
+impl std::fmt::Debug for RelaySession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RelaySession")
+    }
+}
+
 /// Commands sent to the SFTP worker task from the UI thread.
 #[derive(Debug)]
 pub enum SftpCommand {
@@ -68,20 +75,17 @@ pub enum SftpCommand {
     /// The local name may include a host prefix, so deriving the remote name
     /// from it would overwrite the wrong file (#318).
     UploadEdited { local: PathBuf, remote: String },
-    /// Copy remote entries from this session into another SFTP session.
-    CopyTo {
-        remotes: Vec<String>,
+    Paste {
+        paths: Vec<String>,
+        dir: String,
+        cut: bool,
+        same: bool,
         target: UnboundedSender<SftpCommand>,
-        target_dir: String,
+        target_stop: tokio::sync::watch::Receiver<u64>,
     },
-    /// Copy remote entries into another folder of the *same* session (#611):
-    /// a paste of remote paths that were copied in this session. Going through
-    /// the same staging + upload path as `CopyTo` means folders work too, and
-    /// `KeepBoth` makes a paste next to the original a duplicate (`a (1).txt`)
-    /// instead of an overwrite.
-    CopyWithin {
-        remotes: Vec<String>,
-        target_dir: String,
+    Relay {
+        session: tokio::sync::oneshot::Sender<RelaySession>,
+        finished: tokio::sync::oneshot::Receiver<()>,
     },
     /// Move remote entries into a folder of the same session (#611): a row
     /// dragged onto a folder. `rename` is the move primitive; a destination
@@ -250,6 +254,7 @@ pub(crate) fn numbered_name(name: &str, n: u32) -> String {
 
 /// Handle retained by the UI to drive a running SFTP worker.
 pub struct SftpHandle {
+    pub(crate) endpoint: Vec<(String,u16,String,String,String)>,
     pub(crate) stop: tokio::sync::watch::Sender<u64>,
     pub commands: UnboundedSender<SftpCommand>,
     #[allow(dead_code)]

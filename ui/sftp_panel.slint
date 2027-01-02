@@ -1833,6 +1833,7 @@ export component SftpPanel inherits Rectangle {
 
     callback move-into(string /* remote path */, string /* destination folder */);
     callback move-selected-into(string /* destination folder */);
+    callback cut(string);
     callback copy-remote(string /* remote path */);
     callback copy-remote-selected();
 
@@ -3252,6 +3253,12 @@ export component SftpPanel inherits Rectangle {
                                         && (event.text == "v" || event.text == "V"))) {
                                 root.paste-upload(root.current-path);
                                 accept
+                            } else if ((event.text == "x" || event.text == "X")
+                                    && (event.modifiers.control || Theme.file-primary)
+                                    && !event.modifiers.alt && !(event.modifiers.shift || Theme.file-shift)) {
+                                if root.selected-count > 0 { root.cut(""); }
+                                else if valid { root.cut(root.entries[root.selected-row].full-path); }
+                                accept
                             } else if ((event.text == "c" || event.text == "C")
                                     && (event.modifiers.control || Theme.file-primary)
                                     && !event.modifiers.alt && !(event.modifiers.shift || Theme.file-shift)) {
@@ -3715,6 +3722,13 @@ export component SftpPanel inherits Rectangle {
                                             root.copy-remote(root.menu-target);
                                         }
                                     }
+                                    hovered => { root.open-submenu = ""; }
+                                    close-menu => { file-menu.close(); }
+                                }
+                                SftpMenuItem {
+                                    label: HoverHint.english ? "Move (Cut)" : "移动（剪切）";
+                                    enabled: root.menu-target != "";
+                                    clicked => { root.cut(root.menu-on-selection ? "" : root.menu-target); }
                                     hovered => { root.open-submenu = ""; }
                                     close-menu => { file-menu.close(); }
                                 }
