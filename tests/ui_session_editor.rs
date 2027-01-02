@@ -637,3 +637,36 @@ fn x11_forwarding_fields_reach_saved_draft_and_invalidate_snapshot() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn session_scroll_thumb_keeps_grab_offset_and_tracks_wheel() {
+    std::thread::spawn(|| {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Backend { window: window.clone(), clipboard: Rc::default() })).unwrap();
+        let ui = ShortDialogFixture::new().unwrap();
+        ui.show().unwrap();
+        window.set_size(slint::PhysicalSize::new(700, 600));
+        let frame = || {
+            slint::platform::update_timers_and_animations();
+            let mut pixels = vec![Rgb8Pixel::default(); 700 * 600];
+            window.request_redraw();
+            window.draw_if_needed(|r| { r.render(&mut pixels, 700); });
+            pixels
+        };
+        frame();
+        let a = frame();
+        let content = |p: &[Rgb8Pixel]| (100..490).flat_map(|y| p[700*y+155..700*y+545].iter().copied()).collect::<Vec<_>>();
+        press(&window, 564., 95.);
+        let b = frame();
+        assert_eq!(content(&a),content(&b));
+        window.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(564., 250.) });
+        let c = frame();
+        assert!(content(&b) != content(&c));
+        release(&window, 564., 250.);
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(564., 250.), delta_x: 0., delta_y: 120.,
+        });
+        let d = frame();
+        assert!(content(&c) != content(&d));
+    }).join().unwrap();
+}

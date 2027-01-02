@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { JumpCombo } from "jump_combo.slint";
 import { ModalLayer } from "modal.slint";
 import { ComboBox, CheckBox } from "std-widgets.slint";
-import { LabeledInput, PrimaryButton, GhostButton, IconButton } from "widgets.slint";
+import { MonitorScroll, LabeledInput, PrimaryButton, GhostButton, IconButton } from "widgets.slint";
 
 // One SSH port-forward row shown in the session dialog (#56). `summary` is a
 // ready-to-display line like "-L 127.0.0.1:8080 → host:80".
@@ -1003,18 +1003,18 @@ export component SessionDialog inherits ModalLayer {
             background: Theme.border-subtle;
         }
 
-        flick := Flickable {
+        flick := MonitorScroll {
             // Keep mouse grabs with text selections and jump handles. Wheel
             // scrolling still works, as in the terminal tab strip (#408).
             interactive: false;
             width: 100%;
             vertical-stretch: 1;
-            content-width: self.width;
+            page-overlap: 0px;
             content-height: max(self.height, body.preferred-height, body-end.y + 8px);
             body := VerticalLayout {
                 x: 0px;
                 y: 0px;
-                width: flick.width;
+                width: flick.available-width;
                 height: self.preferred-height;
                 alignment: start;
                 padding-left: 20px;

@@ -580,11 +580,15 @@ export component PageTrack inherits TouchArea {
 
 // Both detached monitors share one offset for wheel, page keys and thumb.
 export component MonitorScroll inherits Rectangle {
+    in property <bool> interactive: true;
+    in property <length> page-overlap: 20px;
+    out property <length> available-width: viewport.width;
     in property <length> content-height;
     in-out property <length> content-y <=> viewport.content-y;
     property <length> extent: max(0px, root.content-height - root.height);
     changed extent => { root.content-y = clamp(root.content-y, -root.extent, 0px); }
     viewport := Flickable {
+        interactive: root.interactive;
         // Keep the gutter stable. Wrapped text height depends on this width.
         width: max(0px, parent.width - 12px);
         height: parent.height;
@@ -606,7 +610,7 @@ export component MonitorScroll inherits Rectangle {
         grab := PageTrack {
             top: thumb.y;
             size: thumb.height;
-            page: max(1px, root.height - 20px) / max(1px, root.extent);
+            page: max(1px, root.height - root.page-overlap) / max(1px, root.extent);
             seek(ratio) => { root.content-y = -root.extent * ratio; }
             scroll-event(e) => { root.content-y = clamp(root.content-y + e.delta-y, -root.extent, 0px); accept }
         }
