@@ -1,5 +1,30 @@
 # YooCli 更新日志 · Changelog
 
+## [0.8.33] - 2027-01-02
+
+**Windows x64 · 多窗口文件操作与 SSH 代理**
+
+- SFTP 忙碌时持续显示正在执行的操作，刷新结束后再显示目录统计。#108
+- 支持在一个 YooCli 窗口复制或剪切远端文件，在另一个窗口粘贴。跨服时两端都显示传输进度，来源连接变化后需重新复制。#109
+- 新建和编辑会话使用统一的滚动条，支持拖动、单击翻页和长按连续翻页。#110
+- SSH 和 SFTP 的代理配置无效、代理拒绝连接或跳板链代理冲突时停止连接。加大代理链路的传输窗口，日志记录代理地址，不记录认证信息。#111
+- 内置编辑器在来源 SSH 标签右侧打开，最新文档紧邻来源。关闭当前文档优先回到来源会话。#112
+
+会话支持 SOCKS5 和 HTTP CONNECT。原先填写 `https://` 的配置不再按明文 HTTP 连接，请核实代理服务实际支持的协议。仅提供 Windows x64 MSI 与 ZIP。
+
+<details>
+<summary>English · YooCli v0.8.33</summary>
+
+- SFTP keeps the active operation visible until work and refreshes finish, then restores folder counts.
+- Copy or cut across YooCli windows. Cross-server transfers show progress on both ends. Copy again if the source reconnects.
+- Session forms support dragging the scrollbar and clicking or holding the track to page.
+- SSH and SFTP stop on invalid, rejected or conflicting proxy routes. Tunneled transfers use a larger window. Logs show proxy endpoints without credentials.
+- New editor tabs open beside their SSH owner. Closing the active document returns focus to that session when available.
+
+Supported session proxies are SOCKS5 and HTTP CONNECT. Check legacy `https://` settings as they are no longer treated as plaintext HTTP. Windows x64 MSI and ZIP only.
+
+</details>
+
 ## [0.8.32] - 2027-01-02
 
 **Windows x64 · SFTP 文件操作**
